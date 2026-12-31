@@ -256,6 +256,7 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **`std:life/genes`**, and `std:life/fauna_genes` on top of it: a chromosome is a struct with tags. See [the page](doc/API/std/life.md#stdlifegenes).
 - [x] **`std:life/texture_genes`**: sixteen families, `random`, `preset`, `breed`. See [the page](doc/API/std/life.md#stdlifetexture_genes).
 - [x] **`std:life/flora_genes`**: sixteen kinds, large ones for `foliage` and small ones for `groundcover`. See [the page](doc/API/std/life.md#stdlifeflora_genes).
+- [x] **`std:life/building_genes`**: sixteen uses in 32 cultures, from huts to cathedrals, with `loki:csg`. See [the page](doc/API/std/life.md#stdlifebuilding_genes).
 - [ ] **`std:life/biome`** (M): `climate`, `palette`, `life`. `biome.kit(g)` makes the species, `plants_at` and `animals_at` say what lives where, `Atlas` lays biomes side by side, pins fix any part by hand, the 14 of `shiny.biomes()` as presets, and a code of 48 hex digits with a version.
 - [ ] **`examples/3d/biome`** (S): a small valley with everything alive; keys for a new one, mutate, breed two, copy the code.
 - [ ] **`apps/noise_fly`** (S): "Random" as a world, with its code in the menu.

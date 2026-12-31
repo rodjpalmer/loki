@@ -1,6 +1,6 @@
 # API — Standard Library: Living Things (`std:life/*`)
 
-Animals and plants, written in Loki, in [`std/life`](../../../std/life). None of them needs a window.
+Animals, plants and what people build, written in Loki, in [`std/life`](../../../std/life). None of them needs a window.
 
 See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:game/*`)](game.md), [Earth (`std:earth/*`)](earth.md), [UI (`std:ui/*`)](ui.md), [2D (`std:2d/*`)](2d.md), [3D (`std:3d/*`)](3d.md), [Audio (`std:audio/*`)](audio.md).
 
@@ -11,6 +11,7 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
 | [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
 | [`std:life/flora_genes`](#stdlifeflora_genes) | plants from three `u64`s: trees, cactus, coral, grass, their children, and where they grow |
+| [`std:life/building_genes`](#stdlifebuilding_genes) | houses, shops, towers, castles and temples of 32 cultures from three `u64`s, cut with `loki:csg` |
 | [`std:life/tufts`](#stdlifetufts) | the shapes of small plants for `std:3d/groundcover` |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
@@ -171,6 +172,42 @@ Plants from three `u64`s. The large ones are grown by [`std:life/foliage`](#stdl
 | `crossover`, `mutate`, `breed`, `similarity`, `decode`, `encode`, `all`, `of`, `to_hex`, `from_hex`, `describe` | as for textures. The kind stays unless `lock_kind` is false. `FORM`, `LEAF` and `HABIT` are the tables of genes |
 
 A tree takes 1 to 16 ms and has 1,000 to 8,000 triangles, a willow up to 13,000: keep the plants you made, and draw them many times.
+
+## `std:life/building_genes`
+
+```c
+import "loki:csg";
+import "loki:math";
+import "std:life/building_genes";
+
+math.Rng rng = math.rng(7);
+building_genes.Genome g = building_genes.random(rng, int(building_genes.Use.Temple));
+building_genes.Building b = building_genes.build(g);
+for (csg.MeshData m : b.parts) print(m.material, m.triangle_count);       // g3d.mesh(m.vertices, m.indices)
+print(building_genes.describe(g), b.high, building_genes.to_hex(g));
+building_genes.Genome there = building_genes.moved(g, .Japanese);         // the same one in another country
+```
+
+Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Earth and four of fantasy. Every value gives a building, and no window is needed. Walls, windows and doors are cut with [`loki:csg`](../media/csg.md). It stands around 0, 0 on `y = 0` with its door to `+z`, one unit is a metre, and it reaches 1.5 m into the ground, for slopes. How genes work is in [`std:life/genes`](#stdlifegenes). [examples/3d/buildings](../../../examples/3d/buildings/buildings.loki) shows random ones to choose and breed, one building in 24 cultures, and whole towns.
+
+| API | Notes |
+|---|---|
+| `struct Genome { u64 plan; u64 style; u64 skin; }` | whose it is, what for, its size, wings and towers; where it differs from its culture; colours, lit windows and ruin. Swap them freely |
+| `enum Culture` | `English`, `Nordic`, `Alpine`, `Hanseatic`, `Mediterranean`, `Greek`, `Roman`, `Gothic`, `French`, `Russian`, `Ottoman`, `Arab`, `Persian`, `Sahel`, `African`, `Egyptian`, `Mughal`, `Dravidian`, `Thai`, `Tibetan`, `Chinese`, `Japanese`, `Oceanic`, `Maya`, `Pueblo`, `Colonial`, `Deco`, `Modern`, and from `EARTH` on `Elven`, `Dwarven`, `Orcish`, `Cyber` |
+| `enum Use` | `Hut`, `House`, `Manor`, `Shop`, `Inn`, `Workshop`, `Barn`, `Tower`, `Castle`, `Hall`, `Palace`, `Temple`, `Shrine`, `Market`, `Gate`, `Monument` |
+| `Building build(g, lod = 0, rooms = false, solids = false)` | `lod` 0: all, 1: without trimmings, 2: only the masses. `rooms`: hollow, with open doors and windows. `solids`: keeps them for collisions |
+| `class Building` | `csg.MeshData[] parts`, one for each material; `Lamp[] lamps` with `x, y, z, colour`; `wide, deep, high`, centred; `triangles`; `solids` for `csg.collide_solid`, until `free()`. They belong to the function that made them |
+| `string[] materials()`, `texture.Recipe skin(material)`, `float tile_size(material)` | the 21 materials that parts can have. Textures are nearly white, as the meshes have the colours: a whole town shares them. `lit` and `glow` are for `g3d.Material.glow` |
+| `Genome random(rng, use = -1, culture = -1, strange = 0.2)`, `natural(g, rng)` | `strange` is how often one is from fantasy, or mixes the ways of several |
+| `Genome moved(g, culture)` | the same building, as others would make it |
+| `Genome neighbour(g, rng, use = -1)` | another one of the same town: its culture and colours in another size. Without a `use` mostly houses and shops |
+| `float suits(culture, warmth, water, altitude)` | 0 to 1: how much a place is like its home, with the numbers of `flora_genes.suits` |
+| `Genome preset(name)`, `preset_names()` | 45: `cottage`, `castle`, `cathedral`, `blue_mosque`, `pagoda`, `step_pyramid`, `skyscraper`, `ruined_abbey`... |
+| `Genome plain(use, culture, seed = 5)`, `like(use, culture, shape, width, floors, rise, towers, tiers)` | with all genes in the middle; with those that show most |
+| `int tone(g)` | the colour of its walls, for maps |
+| `crossover`, `mutate`, `breed`, `similarity`, `decode`, `encode`, `all`, `of`, `to_hex`, `from_hex`, `describe` | as for plants. The use stays unless `lock_use` is false. `PLAN`, `STYLE` and `SKIN` are the tables of genes |
+
+A house takes 5 to 20 ms and has 500 to 3,000 triangles, a palace up to 300 ms and 20,000: build large ones in a spawned function, or with `lod` 1. `parts` can be sent to another function, `solids` can't.
 
 ## `std:life/tufts`
 

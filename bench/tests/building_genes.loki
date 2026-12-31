@@ -1,0 +1,144 @@
+// std:life/building_genes: any 192 bits are a building that stands on the ground, within a budget.
+import "loki:csg";
+import "loki:math";
+import "loki:texture";
+import b "std:life/building_genes";
+
+// Empty if every corner is a number, colours can be shown and all materials are known
+string wrong(b.Building x) {
+    map[string]bool known = {};
+    for (string n : b.materials()) known[n] = true;
+    if (x.parts.len == 0) return "it is empty";
+    for (csg.MeshData m : x.parts) {
+        if (!known.has(m.material)) return "no such material: " + m.material;
+        float[] v = m.vertices;
+        if (v.len != m.vertex_count * 12 || m.indices.len != m.triangle_count * 3) return "counts are wrong";
+        for (int i = 0; i < v.len; i += 12) {
+            if (!(abs(v[i]) < 90.0 && v[i + 1] > -4.0 && v[i + 1] < 250.0 && abs(v[i + 2]) < 90.0)) return format("a corner is at {} {} {}", v[i], v[i + 1], v[i + 2]);
+            float n = v[i + 3] * v[i + 3] + v[i + 4] * v[i + 4] + v[i + 5] * v[i + 5];
+            if (!(n > 0.9 && n < 1.1)) return format("a normal is {} long", sqrt(n));
+            if (!(abs(v[i + 6]) < 400.0 && abs(v[i + 7]) < 400.0)) return "a texture is far away";
+            for (int c = 8; c < 11; c++) if (!(v[i + c] >= 0.0 && v[i + c] <= 1.0)) return format("a colour is {}", v[i + c]);
+        }
+        for (int i : m.indices) if (i < 0 || i >= m.vertex_count) return "a triangle has no corner";
+    }
+    return "";
+}
+
+test "the bits come back" {
+    math.Rng rng = math.rng(1);
+    for (int i = 0; i < 100; i++) {
+        b.Genome g = b.random(rng, -1, -1, 1.0);
+        assert(b.encode(b.decode(g)) == g);
+        assert((b.from_hex(b.to_hex(g)) catch b.Genome{}) == g);
+    }
+}
+
+test "nothing and everything are buildings too" {
+    u64 none = 0;
+    for (u64 bits : [none, ~none]) {
+        b.Genome g = b.Genome{ .plan = bits, .style = bits, .skin = bits };
+        b.Building x = b.build(g);
+        assert(wrong(x) == "", wrong(x));
+        assert(b.describe(g).len > 0);
+    }
+}
+
+test "every use in every culture" {
+    for (int i = 0; i < 16 * 32; i++) {
+        b.Genome g = b.plain(b.Use(i / 32), b.Culture(i % 32), i % 64);
+        b.Building x = b.build(g, i % 3);
+        assert(wrong(x) == "", b.describe(g) + ": " + wrong(x));
+        assert(x.high > 2.0 && x.high < 200.0 && x.wide > 1.5 && x.deep > 0.4, format("{}: {} {} {}", b.describe(g), x.wide, x.deep, x.high));
+    }
+}
+
+test "any genes: sound, and within the budget" {
+    math.Rng rng = math.rng(3);
+    for (int i = 0; i < 112; i++) {
+        b.Genome g = b.random(rng, i % 16, -1, 1.0);
+        assert(int(b.use(g)) == i % 16);
+        b.Building x = b.build(g);
+        string who = b.describe(g) + " " + b.to_hex(g);
+        assert(wrong(x) == "", who + ": " + wrong(x));
+        assert(x.triangles > 10 && x.triangles < 45000, format("{} has {} triangles", who, x.triangles));
+        b.Building far = b.build(g, 2);
+        assert(far.triangles <= x.triangles && far.triangles < 3500, format("{} has {} far away", who, far.triangles));
+    }
+}
+
+test "one can walk in" {
+    b.Building x = b.build(b.preset("cottage"), 0, true, true);
+    b.Building shut = b.build(b.preset("cottage"), 0, false, true);
+    float open_way = 99.0;
+    float shut_way = 99.0;
+    for (csg.Solid s : x.solids) {
+        csg.Hit h = csg.raycast_solid(s, 0, 1.2, 9, 0, 0, -1, 30);
+        if (h.hit) open_way = min(open_way, h.t);
+    }
+    for (csg.Solid s : shut.solids) {
+        csg.Hit h = csg.raycast_solid(s, 0, 1.2, 9, 0, 0, -1, 30);
+        if (h.hit) shut_way = min(shut_way, h.t);
+    }
+    assert(open_way > shut_way + 3.0, format("{} {}", open_way, shut_way));
+    x.free();
+    shut.free();
+    assert(x.solids.len == 0);
+}
+
+test "presets are what they are called" {
+    for (string n : b.preset_names()) { b.Building x = b.build(b.preset(n), 1); assert(wrong(x) == "", n); }
+    assert(b.use(b.preset("castle")) == .Castle && b.culture(b.preset("pagoda")) == .Chinese);
+    assert(b.preset("nothing like it") == b.preset("cottage"));
+    assert(b.describe(b.preset("cathedral")) == "Gothic church" && b.describe(b.preset("ruined_abbey")) == "ruined Gothic church");
+    assert(b.build(b.preset("skyscraper"), 2).high > 80.0);
+    assert(b.build(b.preset("ruined_abbey"), 1).high < b.build(b.preset("cathedral"), 1).high * 0.75);
+}
+
+test "the same building in another country" {
+    b.Genome g = b.moved(b.preset("cottage"), .Japanese);
+    assert(b.culture(g) == .Japanese && b.use(g) == .House && b.describe(g) == "Japanese house");
+    assert(b.moved(g, .English) == b.preset("cottage"));
+}
+
+test "a town, and where it is" {
+    math.Rng rng = math.rng(6);
+    b.Genome g = b.preset("adobe");
+    for (int i = 0; i < 40; i++) assert(b.culture(b.neighbour(g, rng)) == .Pueblo);
+    assert(b.use(b.neighbour(g, rng, int(b.Use.Temple))) == .Temple);
+    assert(b.HOMES.len == 32 && b.WAYS.len == 32 && b.PEOPLES.len == 32);
+    assert(b.suits(.Arab, 0.9, 0.1, 0.2) > 0.95 && b.suits(.Nordic, 0.9, 0.1, 0.2) < 0.1);
+    assert(b.suits(.Tibetan, 0.2, 0.3, 0.9) > b.suits(.Oceanic, 0.2, 0.3, 0.9));
+}
+
+test "children are between their parents, and uses keep to themselves" {
+    math.Rng rng = math.rng(5);
+    b.Genome p = b.preset("castle");
+    b.Genome q = b.preset("teahouse");
+    assert(b.similarity(p, p) > 0.999 && b.similarity(p, q) < 0.75);
+    for (int i = 0; i < 20; i++) {
+        b.Use u = b.use(b.breed(p, q, rng));
+        assert(u == .Castle || u == .House);
+        p = b.mutate(p, rng, 0.3);
+        assert(b.use(p) == .Castle);
+    }
+}
+
+test "materials are light, for the colours of the meshes" {
+    for (string n : b.materials()) {
+        texture.Image img = texture.tile(b.skin(n), 32);
+        int sum = 0;
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) sum += (img.color(x, y) >> 8) & 255;
+        assert(sum / 1024 > 140, format("{} is dark: {}", n, sum / 1024));
+    }
+}
+
+test "seeds give what they always gave" {
+    math.Rng rng = math.rng(77);
+    int s = 7;
+    for (int i = 0; i < 64; i++) {
+        b.Building x = b.build(b.random(rng, i % 16), 1);
+        s = (s * 33 + x.triangles * 7 + int(x.high * 100.0 + 0.5) + b.tone(b.random(rng))) & 0xFFFFFFF;
+    }
+    assert(s == 83925923, format("{}", s));
+}

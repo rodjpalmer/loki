@@ -41,6 +41,7 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 | `life/fauna_genes` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:life/fauna` & `std:art/shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
 | `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `preset`, `breed`, `mutate`, `describe` |
 | `life/flora_genes` | plants from three `u64`s for `life/foliage` and `3d/groundcover`: sixteen kinds, `random`, `preset`, `breed`, `suits` |
+| `life/building_genes` | buildings from three `u64`s: sixteen uses, 32 cultures; `random`, `preset`, `moved`, `neighbour`, `breed` |
 | `life/tufts`       | the shapes of small plants: blades, leaves, ears |
 | `life/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
 

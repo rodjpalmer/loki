@@ -1,0 +1,1993 @@
+// std:life/building_genes - buildings from three numbers: huts, houses, shops, town halls, castles and
+// temples, as 28 cultures of the Earth and four of fantasy make them. It needs no window.
+//
+//     math.Rng rng = math.rng(7);
+//     building_genes.Genome g = building_genes.random(rng, int(building_genes.Use.Temple));
+//     building_genes.Building b = building_genes.build(g);
+//     for (csg.MeshData m : b.parts) g3d.mesh(m.vertices, m.indices);     // m.material: see skin()
+//
+// Three chromosomes of 64 bits, which can be swapped freely:
+//     plan  - whose it is, what it is for, how large, its wings and towers
+//     style - where it is different from what its culture does: roof, windows, columns, domes
+//     skin  - walls, colours, lit windows, wear and ruin
+//
+// The culture is a gene, too: change it alone, and the same building stands in another country. Every
+// value gives a building. It stands around x = 0, z = 0 on y = 0 with its door to +z, and reaches
+// down a little, for slopes. Walls, windows and doors are cut with loki:csg. How genes are crossed,
+// changed and written is in std:life/genes.
+
+import "loki:csg";
+import "loki:math";
+import "loki:texture";
+import "std:art/shiny";
+import "std:life/genes";
+
+enum Culture {
+    English, Nordic, Alpine, Hanseatic, Mediterranean, Greek, Roman, Gothic, French, Russian, Ottoman, Arab, Persian, Sahel, African, Egyptian,
+    Mughal, Dravidian, Thai, Tibetan, Chinese, Japanese, Oceanic, Maya, Pueblo, Colonial, Deco, Modern, Elven, Dwarven, Orcish, Cyber
+}
+const int EARTH = 28;               // so many of them are of this world
+
+enum Use { Hut, House, Manor, Shop, Inn, Workshop, Barn, Tower, Castle, Hall, Palace, Temple, Shrine, Market, Gate, Monument }
+
+enum Roof { Flat, Gable, Hip, Mansard, Stepped, Curled, Cone, Barrel, Shed, Dome }
+enum Opening { Square, Round, Pointed, Horseshoe, Slit, Band, Porthole }
+enum Column { None, Post, Round, Heavy }
+enum Dome { Half, Onion, Bulb, Cone, Spire }
+enum Faith { Steeple, Classical, Domes, Onions, Pyramid, Pagoda, Gopuram, Stupa, Mud, Raised, Stave, Stones, Spires }
+
+struct Genome {
+    u64 plan;
+    u64 style;
+    u64 skin;
+}
+
+struct PlanGenes {
+    @bits(5) @choice          int culture;       // Culture
+    @bits(4) @choice @kind    int use;           // Use
+    @bits(3) @choice          int shape;         // 0..2 one block, L, T, U, a court, round
+    @bits(4)                  int width;
+    @bits(3)                  int depth;
+    @bits(3)                  int floors;
+    @bits(3)                  int storey;        // low .. high rooms
+    @bits(3)                  int towers;        // 0..3 as its kind, then more
+    @bits(3)                  int rise;          // of towers, tiers and domes
+    @bits(2)                  int plinth;
+    @bits(3)                  int tiers;
+    @bits(2) @choice          int porch;
+    @bits(6) @choice          int seed;
+    @bits(20) @choice         int spare;         // without a meaning so far
+}
+
+// What a gene leaves to the culture is `plain`
+struct StyleGenes {
+    @bits(4) @choice @plain(5) int roof;         // 0..5 its own, else a Roof
+    @bits(3)                  int pitch;
+    @bits(3)                  int eaves;
+    @bits(3)                  int curl;
+    @bits(4) @choice @plain(8) int window;       // 0..8 its own, else an Opening
+    @bits(3)                  int window_wide;
+    @bits(3)                  int window_high;
+    @bits(3)                  int spacing;
+    @bits(3) @choice @plain(3) int columns;      // 0..3 its own, else a Column
+    @bits(3) @choice @plain(2) int dome;         // 0..2 its own, else a Dome
+    @bits(2) @choice @plain(2) int frame;        // 3: timbers on the walls, whoever built it
+    @bits(2) @choice @plain(2) int crown;        // 3: battlements
+    @bits(2) @showy           int spikes;        // on roofs: 0..1 none
+    @bits(2)                  int balcony;       // 0..1 none
+    @bits(2)                  int chimney;
+    @bits(2)                  int batter;        // how much walls lean in
+    @bits(3)                  int ornament;
+    @bits(17) @choice         int spare;         // without a meaning so far
+}
+
+struct SkinGenes {
+    @bits(4) @choice @plain(8) int wall;         // 0..8 its own, else one of WALLS
+    @bits(3) @choice @plain(5) int wall_paint;   // 0..5 one of its own, else the hue below
+    @bits(5) @wheel           int wall_hue;
+    @bits(2)                  int wall_sat;
+    @bits(3)                  int wall_val;
+    @bits(3) @choice @plain(5) int roof_paint;
+    @bits(5) @wheel           int roof_hue;
+    @bits(2)                  int roof_sat;
+    @bits(3)                  int roof_val;
+    @bits(3) @choice @plain(5) int trim_paint;
+    @bits(4) @wheel           int trim_hue;
+    @bits(2)                  int light;         // all of it a little darker .. lighter
+    @bits(3)                  int lit;           // how many windows have light
+    @bits(3) @showy           int glow;          // lines of light: 0..5 none
+    @bits(5) @wheel           int glow_hue;
+    @bits(3) @showy           int ruin;          // 0..5 whole
+    @bits(11) @choice         int spare;         // without a meaning so far
+}
+
+const genes.Locus[] PLAN = genes.table(type_of(PlanGenes));
+const genes.Locus[] STYLE = genes.table(type_of(StyleGenes));
+const genes.Locus[] SKIN = genes.table(type_of(SkinGenes));
+
+struct Decoded {
+    PlanGenes plan;
+    StyleGenes style;
+    SkinGenes skin;
+}
+
+Decoded decode(Genome g) {
+    return Decoded{ .plan = genes.decode<PlanGenes>(PLAN, g.plan), .style = genes.decode<StyleGenes>(STYLE, g.style), .skin = genes.decode<SkinGenes>(SKIN, g.skin) };
+}
+
+Genome encode(Decoded d) {
+    return Genome{ .plan = genes.encode(PLAN, d.plan), .style = genes.encode(STYLE, d.style), .skin = genes.encode(SKIN, d.skin) };
+}
+
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.plan, g.style, g.skin];
+}
+
+Genome of(u64[] c) {
+    return Genome{ .plan = c[0], .style = c[1], .skin = c[2] };
+}
+
+Culture culture(Genome g) {
+    return Culture(genes.read(g.plan, PLAN[0]));
+}
+
+Use use(Genome g) {
+    return Use(genes.read(g.plan, PLAN[1]));
+}
+
+// The same building, as others would make it
+Genome moved(Genome g, Culture to) {
+    return g with { plan = genes.write(g.plan, PLAN[0], int(to)) };
+}
+
+// ---------------------------------------------------------------------------
+// How each culture builds
+// ---------------------------------------------------------------------------
+
+struct Ways {
+    string wall, upper, base, roof;     // materials: ground floor, the floors above, what it stands on
+    int[] walls, roofs, trims;          // colours to choose from
+    Roof top;
+    float pitch;                        // metres up on a metre in
+    float eaves, curl;
+    Opening window;
+    float wide, high, gap;              // windows, and from one to the next
+    Opening door;
+    Column column;
+    float storey;
+    float batter;                       // walls lean in so far on a metre up
+    float stilts;
+    bool frame, crown, chimney;
+    Dome dome;
+    Faith faith;
+}
+
+const Ways[] WAYS = [
+    // English
+    Ways{"brick", "plaster", "rubble", "tile", [0x9A5A44, 0xE8DEC8, 0xB08868], [0x7A4A38, 0x5C5650, 0x8A5A3C], [0x4A3424, 0x3A2C22, 0xF0EADC], .Gable, 1.05, 0.45, 0.0, .Square, 1.0, 1.2, 2.4, .Square, .Post, 2.8, 0.0, 0.0, true, false, true, .Spire, .Steeple},
+    // Nordic
+    Ways{"log", "log", "rubble", "shingle", [0x8A4030, 0x6A4A32, 0xC09848], [0x4A443C, 0x566044, 0x3A342E], [0xF0ECE0, 0x3A2A1E, 0xC8A050], .Gable, 1.35, 0.7, 0.0, .Square, 0.8, 0.9, 2.8, .Square, .Post, 2.7, 0.0, 0.3, false, false, true, .Spire, .Stave},
+    // Alpine
+    Ways{"plaster", "board", "rubble", "shingle", [0xF0E8D8, 0xE8DCC0, 0xD8D0C0], [0x6A5644, 0x584A3E, 0x7A4A38], [0x7A4A2A, 0x5A3820, 0x3E6A3A], .Gable, 0.48, 1.5, 0.0, .Square, 0.9, 1.1, 2.3, .Round, .Post, 2.7, 0.0, 0.0, false, false, true, .Onion, .Steeple},
+    // Hanseatic
+    Ways{"brick", "brick", "block", "tile", [0x8E4434, 0xA0583C, 0x6E3A30], [0xA04C30, 0x4A4440, 0x8A3A28], [0xF0E8D8, 0xE0D4BC, 0x2E4A3A], .Stepped, 1.3, 0.1, 0.0, .Square, 0.95, 1.6, 1.8, .Round, .None, 3.1, 0.0, 0.0, false, false, true, .Spire, .Steeple},
+    // Mediterranean
+    Ways{"plaster", "plaster", "rubble", "tile", [0xF4ECDC, 0xE8B878, 0xE8C8A8], [0xC06A40, 0xB05834, 0xCC8050], [0x3A6A9A, 0x4A7A5A, 0x8A5A3A], .Hip, 0.36, 0.6, 0.0, .Round, 0.9, 1.5, 2.8, .Round, .Round, 3.0, 0.0, 0.0, false, false, false, .Half, .Steeple},
+    // Greek
+    Ways{"marble", "marble", "block", "tile", [0xF4F0E4, 0xE8E0CC, 0xECDCC0], [0xC87850, 0xB86848, 0xD8D0C0], [0xF4F0E4, 0x2E5A9A, 0xB04A34], .Gable, 0.28, 0.5, 0.0, .Square, 0.9, 1.5, 3.0, .Square, .Round, 3.6, 0.0, 0.0, false, false, false, .Half, .Classical},
+    // Roman
+    Ways{"block", "brick", "block", "tile", [0xE8DCC0, 0xB87850, 0xDCC8A0], [0xB85A38, 0xA85030, 0xC87850], [0xF0E8D8, 0x9A3028, 0xD8C8A0], .Gable, 0.34, 0.5, 0.0, .Round, 1.1, 1.8, 2.8, .Round, .Round, 3.6, 0.0, 0.0, false, false, false, .Half, .Classical},
+    // Gothic
+    Ways{"block", "block", "block", "slate", [0xB8B0A0, 0xA09888, 0xC8BEA8], [0x4A5058, 0x5A5A5E, 0x3E4A4A], [0xD0C8B8, 0x8A8478, 0x5A2A2A], .Gable, 1.7, 0.2, 0.0, .Pointed, 1.0, 2.3, 2.6, .Pointed, .Round, 3.8, 0.0, 0.0, false, false, true, .Spire, .Steeple},
+    // French
+    Ways{"block", "plaster", "block", "slate", [0xE8DCC4, 0xF0E4CC, 0xDCC8AC], [0x4E5A68, 0x5A6470, 0x46505A], [0xF4F0E4, 0x7A90A8, 0xD0B878], .Mansard, 1.0, 0.25, 0.0, .Square, 1.1, 1.9, 2.2, .Round, .Round, 3.4, 0.0, 0.0, false, false, true, .Half, .Domes},
+    // Russian
+    Ways{"log", "log", "block", "shingle", [0x7A5638, 0x8E6A44, 0xF0ECE0], [0x5A5048, 0x3E6A4A, 0x8A3A2E], [0xF4F0E4, 0x3A7AB0, 0xD8A838], .Gable, 1.2, 0.6, 0.0, .Square, 0.8, 1.2, 2.3, .Round, .Post, 2.8, 0.0, 0.0, false, false, true, .Onion, .Onions},
+    // Ottoman
+    Ways{"block", "plaster", "block", "tile", [0xE0D8C4, 0xE8D0B0, 0xC8A088], [0xA85A40, 0x7A8A98, 0x9A5038], [0x6A4430, 0xF0E8D8, 0x3A7A88], .Hip, 0.36, 1.0, 0.0, .Pointed, 0.85, 1.6, 1.9, .Pointed, .Round, 3.0, 0.0, 0.0, false, false, false, .Half, .Domes},
+    // Arab
+    Ways{"plaster", "plaster", "block", "plaster", [0xE8D4AC, 0xF4ECDC, 0xD8B888], [0xE0CCA4, 0xF0E8D8, 0xD0B080], [0x3A6A8A, 0x7A4A2A, 0x3A7A6A], .Flat, 0.3, 0.0, 0.0, .Horseshoe, 0.75, 1.5, 2.9, .Horseshoe, .Round, 3.3, 0.02, 0.0, false, true, false, .Half, .Domes},
+    // Persian
+    Ways{"brick", "brick", "block", "glazed", [0xD8B888, 0xC8A070, 0xE0C8A0], [0x2A8AA8, 0x3A9AA0, 0x2A5AA0], [0x2A7AA8, 0x30A0A0, 0xE8D8A8], .Flat, 0.3, 0.0, 0.0, .Pointed, 0.9, 1.9, 2.5, .Pointed, .Post, 3.5, 0.0, 0.0, false, false, false, .Bulb, .Domes},
+    // Sahel
+    Ways{"mud", "mud", "mud", "mud", [0xB8845A, 0xA87048, 0xC89868], [0xB08054, 0xA07048, 0xC09060], [0x5A3E28, 0xE8D8B8, 0x4A3020], .Flat, 0.3, 0.0, 0.0, .Slit, 0.35, 0.8, 3.2, .Square, .None, 3.0, 0.07, 0.0, false, true, false, .Cone, .Mud},
+    // African
+    Ways{"mud", "mud", "mud", "thatch", [0xA86A44, 0xC89060, 0x8A5236], [0xC8A868, 0xB09050, 0xA88848], [0xF0E8D8, 0x3A2A20, 0xB04A2A], .Cone, 0.95, 0.9, 0.0, .Slit, 0.4, 0.7, 3.4, .Square, .Post, 2.6, 0.02, 0.0, false, false, false, .Cone, .Stones},
+    // Egyptian
+    Ways{"block", "mud", "block", "mud", [0xDCC08C, 0xD0B07C, 0xE8D4A8], [0xD0B480, 0xC8A870, 0xE0C898], [0x3A7A9A, 0xB04A30, 0xD8A840], .Flat, 0.3, 0.0, 0.0, .Slit, 0.5, 1.0, 3.2, .Square, .Heavy, 3.8, 0.10, 0.0, false, false, false, .Half, .Classical},
+    // Mughal
+    Ways{"block", "marble", "block", "marble", [0xB8644A, 0xF0E8DC, 0xC87858], [0xF4F0E8, 0xE8DCC8, 0xD8A890], [0xF8F4EC, 0x3A7A6A, 0xD8A848], .Flat, 0.3, 0.8, 0.0, .Pointed, 1.0, 2.0, 2.4, .Pointed, .Round, 3.8, 0.0, 0.0, false, true, false, .Bulb, .Domes},
+    // Dravidian
+    Ways{"carved", "carved", "block", "carved", [0xC8A878, 0xB89468, 0xD8B890], [0xC8A070, 0xD07850, 0x60A098], [0xE0A050, 0x4A9A9A, 0xC85A5A], .Flat, 0.4, 0.6, 0.0, .Square, 0.7, 1.2, 2.6, .Square, .Heavy, 3.3, 0.0, 0.0, false, false, false, .Bulb, .Gopuram},
+    // Thai
+    Ways{"plaster", "board", "block", "glazed", [0xF4F0E4, 0xA8683C, 0xE8DCC0], [0xC04A28, 0x2E7A4A, 0xD08028], [0xD8A830, 0xA03028, 0x2E6A4A], .Curled, 1.25, 0.9, 0.7, .Square, 0.8, 1.6, 2.2, .Square, .Round, 3.2, 0.0, 1.3, false, false, false, .Spire, .Pagoda},
+    // Tibetan
+    Ways{"plaster", "plaster", "rubble", "board", [0xF4F0E8, 0xF0E8D8, 0xA04030], [0x7A3028, 0x5A2A24, 0x8A6A40], [0x8A2A24, 0xD8A838, 0x2A2A2E], .Flat, 0.3, 0.3, 0.0, .Square, 1.0, 1.5, 2.1, .Square, .Heavy, 3.0, 0.08, 0.0, false, false, false, .Spire, .Stupa},
+    // Chinese
+    Ways{"plaster", "board", "block", "glazed", [0xD8CCB8, 0xA83A2C, 0xB8B0A4], [0x5A6058, 0xC89A30, 0x3E6A5A], [0xB03026, 0x2E6A5A, 0xD8A838], .Curled, 0.75, 1.3, 1.0, .Square, 1.2, 1.4, 2.4, .Square, .Round, 3.2, 0.0, 0.0, false, false, false, .Spire, .Pagoda},
+    // Japanese
+    Ways{"plaster", "plaster", "rubble", "slate", [0xF0EADC, 0xE8DCC4, 0x7A5A40], [0x4A4E54, 0x5A5650, 0x6A5640], [0x3E2C20, 0x5A4030, 0xB83A28], .Curled, 0.7, 1.2, 0.35, .Square, 1.5, 1.4, 2.3, .Square, .Post, 2.8, 0.0, 0.5, true, false, false, .Spire, .Raised},
+    // Oceanic
+    Ways{"thatch", "board", "rubble", "thatch", [0xB89060, 0x8A5A3A, 0xA88050], [0xA88850, 0x907040, 0xB89860], [0x7A2A1E, 0xF0E8D8, 0x2A2420], .Gable, 1.9, 1.0, 0.0, .Slit, 0.7, 0.8, 3.0, .Square, .Post, 2.6, 0.0, 1.5, false, false, false, .Cone, .Raised},
+    // Maya
+    Ways{"block", "carved", "block", "carved", [0xD8CCB0, 0xC8B898, 0xB85A40], [0xC8B898, 0xB8A888, 0xB05038], [0xB04A34, 0x3A8A7A, 0xD8C8A0], .Flat, 0.3, 0.2, 0.0, .Slit, 0.6, 0.9, 3.0, .Square, .Heavy, 3.4, 0.06, 0.0, false, false, false, .Cone, .Pyramid},
+    // Pueblo
+    Ways{"mud", "mud", "mud", "mud", [0xC89068, 0xB87A54, 0xD8A880], [0xC08860, 0xB07650, 0xD0A078], [0x6A4630, 0x3A7A8A, 0x4A6A9A], .Flat, 0.3, 0.0, 0.0, .Square, 0.6, 0.7, 2.9, .Square, .None, 2.7, 0.04, 0.0, false, false, false, .Half, .Steeple},
+    // Colonial
+    Ways{"board", "board", "brick", "shingle", [0xF0ECE0, 0x8AA0A8, 0xD8C088], [0x4E5458, 0x5A4A42, 0x3E5A50], [0xFFFFFF, 0x2E4A5A, 0x7A2E28], .Gable, 0.85, 0.45, 0.0, .Square, 0.95, 1.6, 2.3, .Square, .Round, 3.0, 0.0, 0.0, false, false, true, .Spire, .Steeple},
+    // Deco
+    Ways{"concrete", "concrete", "marble", "metal", [0xE0D0B0, 0xD8C0A8, 0xB8A890], [0x5A7A70, 0xB08A48, 0x6A6A6A], [0xC89A40, 0x2A3A3A, 0x3A7A7A], .Flat, 0.4, 0.0, 0.0, .Square, 0.9, 2.1, 1.7, .Square, .None, 3.6, 0.0, 0.0, false, false, false, .Spire, .Steeple},
+    // Modern
+    Ways{"concrete", "metal", "concrete", "metal", [0xD8D8D4, 0xF0F0EC, 0x8A9298], [0x6A7076, 0x50565C, 0x9AA0A4], [0x2A2E32, 0xF0F0F0, 0xC05A30], .Flat, 0.2, 0.0, 0.0, .Band, 1.6, 2.0, 2.4, .Square, .Post, 3.5, 0.0, 0.0, false, false, false, .Half, .Spires},
+    // Elven
+    Ways{"marble", "marble", "marble", "slate", [0xF0F4EC, 0xE0ECE4, 0xE8E0F0], [0x4A9A8A, 0x6A7AB0, 0x7AA050], [0xD8C880, 0xA8D8C8, 0xF8F8F0], .Curled, 1.9, 0.6, 0.8, .Pointed, 0.8, 2.4, 2.2, .Pointed, .Round, 3.9, 0.0, 0.0, false, false, false, .Spire, .Spires},
+    // Dwarven
+    Ways{"block", "block", "rubble", "block", [0x8A8680, 0x9A8A74, 0x6E7278], [0x5A5A5E, 0x6A6058, 0x4A5A5A], [0xD8A030, 0x9A4A2A, 0x4A7A8A], .Mansard, 0.7, 0.4, 0.0, .Square, 0.8, 1.0, 2.8, .Pointed, .Heavy, 3.2, 0.06, 0.0, false, true, true, .Cone, .Domes},
+    // Orcish
+    Ways{"board", "thatch", "rubble", "thatch", [0x5A4634, 0x6A5444, 0x4A3A30], [0x5A4A38, 0x4A3E34, 0x6A3A2A], [0xE0D4B8, 0x7A2018, 0x2A2220], .Cone, 1.2, 0.8, 0.0, .Slit, 0.4, 0.9, 3.0, .Pointed, .Post, 2.9, 0.09, 0.0, false, true, false, .Cone, .Stones},
+    // Cyber
+    Ways{"metal", "metal", "concrete", "metal", [0x4A5260, 0x3A3E4A, 0x7A8490], [0x2E3440, 0x3E4654, 0x5A3A5A], [0x30E0F0, 0xF04AB0, 0xF0C030], .Flat, 0.3, 0.2, 0.0, .Band, 1.4, 1.3, 2.6, .Square, .Post, 3.3, 0.0, 0.0, false, false, false, .Half, .Spires}
+];
+
+const string SOFT = "~";            // 126, behind the material of a solid that shall look round
+const string[] WALLS = ["brick", "plaster", "block", "board", "mud", "marble", "concrete"];      // skin.wall 9 .. 15
+
+// The materials that a part can be made of. Each has one texture for all buildings: skin(material)
+string[] materials() {
+    return ["brick", "plaster", "block", "rubble", "board", "log", "mud", "marble", "carved", "concrete", "metal", "tile", "shingle", "slate", "thatch", "glazed", "trim", "door", "glass", "lit", "glow"];
+}
+
+// Metres of one repeat of its texture
+float tile_size(string material) {
+    switch (material) {
+        case "brick":            return 1.6;
+        case "block":            return 3.0;
+        case "log", "board":     return 2.0;
+        case "tile", "shingle":  return 2.4;
+        case "slate", "glazed":  return 2.0;
+        case "trim", "door":     return 1.0;
+        default:                 return 2.6;
+    }
+}
+
+// The texture of a material, nearly white: the meshes have the colours. So a whole town needs about
+// twenty textures. "lit" and "glow" shine by themselves: g3d.Material.glow
+texture.Recipe skin(string material) {
+    texture.Recipe r;
+    switch (material) {
+        case "brick":
+            texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = 6, .down = 16, .width = 0.09 };
+            r = texture.Recipe{ .relief = 1.0, .layers = [
+                texture.Layer{ .colors = [0xB8B4AC], .dull = 0.9 },
+                brick with { mask = true },
+                texture.Layer{ .pattern = .Noise, .across = 9, .octaves = 4, .colors = [0xC8C4C0, 0xF0ECE8] },
+                brick with { mask = true }, brick with { per_cell = true, colors = [0xB0ACA8, 0xFFFFFF], blend = .Multiply, amount = 0.7 },
+                brick with { soft = 0.12, bare = true, height = 0.16 }
+            ] };
+        case "block":
+            texture.Layer block = texture.Layer{ .pattern = .Bricks, .across = 3, .down = 6, .width = 0.045 };
+            r = texture.Recipe{ .relief = 0.9, .layers = [
+                texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 5, .colors = [0xCAC8C4, 0xFFFFFF], .height = 0.05 },
+                block with { per_cell = true, colors = [0xC8C6C2, 0xFFFFFF], blend = .Multiply, amount = 0.7 },
+                block with { invert = true, colors = [0x908C86], amount = 0.8, height = -0.14 }
+            ] };
+        case "rubble":
+            texture.Layer stone = texture.Layer{ .pattern = .Cracks, .across = 7, .jitter = 0.85, .width = 0.09, .soft = 0.1, .invert = true };
+            r = texture.Recipe{ .relief = 1.2, .layers = [
+                texture.Layer{ .colors = [0x807C76], .dull = 0.9 }, stone with { mask = true },
+                stone with { pattern = .Cells, invert = false, per_cell = true, colors = [0xB4B0AA, 0xE0DCD6, 0xFFFFFF] },
+                stone with { soft = 0.35, bare = true, height = 0.28 }
+            ] };
+        case "board", "door": r = planks(6);
+        case "trim":          r = planks(3);
+        case "log":
+            r = texture.Recipe{ .relief = 1.2, .layers = [
+                texture.Layer{ .pattern = .Noise, .across = 2, .down = 30, .octaves = 4, .warp = 0.3, .colors = [0xB0A8A0, 0xFFFFFF], .height = 0.04 },
+                texture.Layer{ .pattern = .Waves, .across = 0, .down = 7, .power = 0.5, .colors = [0x6A645E, 0xFFFFFF], .blend = .Multiply, .height = 0.35 }
+            ] };
+        case "mud", "plaster":
+            float rough = material == "mud" ? 1.0 : 0.35;
+            r = texture.Recipe{ .relief = rough, .layers = [
+                texture.Layer{ .pattern = .Noise, .across = 4, .octaves = 5, .colors = [0xD4D2CE, 0xFFFFFF], .height = 0.08, .dull = 0.9 },
+                texture.Layer{ .pattern = .Billow, .across = 14, .octaves = 3, .colors = [0xB8B4AE, 0xFFFFFF], .blend = .Multiply, .amount = 0.25 * rough + 0.05, .height = 0.06 }
+            ] };
+        case "marble": r = texture.Recipe{ .relief = 0.3, .layers = [
+            texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 5, .colors = [0xE4E2E0, 0xFFFFFF], .dull = -0.4 },
+            texture.Layer{ .pattern = .Waves, .across = 2, .down = 1, .warp = 0.9, .warp_across = 3, .power = 16.0, .colors = [0xC0C0C4], .amount = 0.3 }
+        ] };
+        case "carved":
+            texture.Layer tier = texture.Layer{ .pattern = .Tiles, .across = 5, .down = 5, .width = 0.12, .soft = 0.06 };
+            r = texture.Recipe{ .relief = 1.4, .layers = [
+                texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 4, .colors = [0xB8B4AE, 0xFFFFFF] },
+                tier with { bare = true, height = 0.3 },
+                texture.Layer{ .pattern = .Rings, .across = 5, .down = 5, .octaves = 2, .width = 0.4, .soft = 0.15, .colors = [0x8A847C], .amount = 0.7, .height = -0.2 },
+                texture.Layer{ .pattern = .Waves, .across = 0, .down = 10, .colors = [0x908A82, 0xFFFFFF], .blend = .Multiply, .amount = 0.5, .height = 0.1 }
+            ] };
+        case "concrete": r = texture.Recipe{ .relief = 0.4, .layers = [
+            texture.Layer{ .pattern = .Noise, .across = 4, .octaves = 5, .colors = [0xD8D8D6, 0xFFFFFF], .height = 0.03 },
+            texture.Layer{ .pattern = .Tiles, .across = 2, .down = 2, .width = 0.012, .invert = true, .colors = [0x808080], .amount = 0.6, .height = -0.08 }
+        ] };
+        case "metal": r = texture.Recipe{ .relief = 0.7, .layers = [
+            texture.Layer{ .pattern = .Noise, .across = 3, .down = 40, .octaves = 2, .colors = [0xD8DADC, 0xFFFFFF], .dull = -0.6 },
+            texture.Layer{ .pattern = .Tiles, .across = 3, .down = 3, .width = 0.03, .invert = true, .colors = [0x50545A], .amount = 0.8, .height = -0.15 }
+        ] };
+        case "tile", "glazed", "slate", "shingle":
+            texture.Layer row = texture.Layer{ .pattern = .Bricks, .across = 8, .down = 10, .width = 0.07 };
+            r = texture.Recipe{ .relief = material == "slate" ? 0.7 : 1.2, .layers = [
+                row with { per_cell = true, colors = [0xBCB8B4, 0xFFFFFF], dull = material == "glazed" ? -0.7 : 0.4 },
+                texture.Layer{ .pattern = .Ramp, .across = 1, .down = 10, .colors = [0xFFFFFF, 0x9A9692], .blend = .Multiply, .amount = 0.7, .height = 0.12 },
+                row with { invert = true, colors = [0x5A5652], amount = 0.8, height = -0.15 }
+            ] };
+        case "thatch": r = texture.Recipe{ .relief = 1.3, .layers = [
+            texture.Layer{ .pattern = .Noise, .across = 60, .down = 5, .octaves = 3, .colors = [0x9A948A, 0xFFFFFF], .height = 0.12, .dull = 0.9 },
+            texture.Layer{ .pattern = .Ramp, .across = 1, .down = 4, .colors = [0xFFFFFF, 0x9A948A], .blend = .Multiply, .amount = 0.7, .height = 0.1 }
+        ] };
+        case "glass": r = texture.Recipe{ .relief = 0.2, .layers = [texture.Layer{ .pattern = .Noise, .across = 3, .octaves = 2, .colors = [0xC8D0D8, 0xFFFFFF], .dull = -0.9 }] };
+        default: r = texture.Recipe{ .layers = [texture.Layer{ .colors = [0xFFFFFF] }] };
+    }
+    return material == "glass" || material == "lit" || material == "glow" ? r : r.plus(shiny.speckled(128, 0.10));
+}
+
+texture.Recipe planks(int n) {
+    texture.Layer board = texture.Layer{ .pattern = .Bricks, .across = 1, .down = n, .width = 0.05 };
+    return texture.Recipe{ .relief = 0.9, .layers = [
+        texture.Layer{ .pattern = .Noise, .across = 2, .down = 44, .octaves = 4, .warp = 0.4, .warp_across = 3, .colors = [0xBCB6AE, 0xFFFFFF], .height = 0.03 },
+        board with { per_cell = true, colors = [0xC4C0BA, 0xFFFFFF], blend = .Multiply },
+        board with { invert = true, colors = [0x6A645E], amount = 0.8, height = -0.2 }
+    ] };
+}
+
+// ---------------------------------------------------------------------------
+// The builder
+// ---------------------------------------------------------------------------
+
+struct Lamp {
+    float x, y, z;
+    int colour;                     // 0xRRGGBB
+}
+
+class Building {
+    csg.MeshData[] parts;           // one for each material; corners have the colours
+    csg.Solid[] solids;             // only if asked for: csg.collide_solid and slide_solid. free() them
+    Lamp[] lamps;                   // beside doors and on masts
+    float wide, deep, high;         // how much room it takes
+    int triangles;
+
+    void free() {
+        for (csg.Solid s : solids) csg.free_solid(s);
+        solids = [];
+    }
+}
+
+// All that the parts of one building have in common
+class Mason {
+    PlanGenes p;
+    StyleGenes s;
+    SkinGenes k;
+    Ways w;
+    math.Rng rng;
+    int lod;                        // 0: all, 1: no trimmings, 2: only its masses
+    bool rooms;                     // hollow, with open doors and windows
+    csg.Solid[] done;
+    Lamp[] lamps;
+    int wall, upper, roof, trim, base, glow;            // colours
+    Roof top;
+    Opening window;
+    Column column;
+    Dome dome;
+    float storey, pitch, eaves, curl, batter;
+    float grow;                     // of towers and tiers
+    int windows;                    // cut so far
+
+    float any(float low, float high) {
+        return rng.next_range(low, high);
+    }
+
+    // Takes a solid, colours it and keeps it
+    void keep(csg.Solid s, string material, int colour) {
+        done.push(painted(s, material, colour));
+    }
+
+    void box(string material, int colour, float x, float y, float z, float w, float h, float d) {
+        if (w <= 0.0 || h <= 0.0 || d <= 0.0) return;
+        keep(put(csg.box(w, h, d, material), x, y + h * 0.5, z), material, colour);
+    }
+
+    // Round, or with few sides; stands on y
+    void pole(string material, int colour, float x, float y, float z, float low, float high, float h, int sides = 0) {
+        if (h <= 0.0) return;
+        int n = sides > 0 ? sides : lod == 0 ? 10 : 6;
+        keep(put(high < 0.02 ? csg.cone(low, h, n, material) : csg.frustum(low, high, h, n, material), x, y + h * 0.5, z), material, colour);
+    }
+}
+
+csg.Solid put(csg.Solid s, float x, float y, float z) {
+    csg.Solid out = csg.translate(s, x, y, z);
+    csg.free_solid(s);
+    return out;
+}
+
+csg.Solid turn(csg.Solid s, float pitch, float yaw, float roll) {
+    csg.Solid out = csg.rotate(s, pitch, yaw, roll);
+    csg.free_solid(s);
+    return out;
+}
+
+csg.Solid cut(csg.Solid a, csg.Solid b) {
+    csg.Solid out = csg.difference(a, b);
+    csg.free_solid(a);
+    csg.free_solid(b);
+    return out;
+}
+
+csg.Solid painted(csg.Solid s, string material, int c) {
+    csg.Solid out = csg.paint(s, material, (c >> 16) & 255, (c >> 8) & 255, c & 255);
+    csg.free_solid(s);
+    return out;
+}
+
+// An outline of x, y pairs, `d` deep along z
+csg.Solid slab(string material, float[] outline, float d) {
+    return turn(csg.linear_extrude(outline, d, 0, 1, 1, material), 90, 0, 0);
+}
+
+// Rings of points, one above the other, closed at both ends. All have as many points, going round
+// from +x to -z
+csg.Solid loft(string material, float[][] rings) {
+    int n = rings[0].len / 3;
+    float[] points = [];
+    int[] faces = [];
+    int[] sizes = [];
+    for (float[] ring : rings) for (float v : ring) points.push(v);
+    for (int r = 0; r + 1 < rings.len; r++) for (int i = 0; i < n; i++) {
+        int a = r * n + i;
+        int b = r * n + (i + 1) % n;
+        for (int v : [a, b, b + n, a, b + n, a + n]) faces.push(v);
+        sizes.push(3);
+        sizes.push(3);
+    }
+    for (int end = 0; end < 2; end++) {
+        float[] ring = rings[end == 0 ? 0 : rings.len - 1];
+        float x = 0.0;
+        float y = 0.0;
+        float z = 0.0;
+        for (int i = 0; i < n; i++) { x += ring[i * 3]; y += ring[i * 3 + 1]; z += ring[i * 3 + 2]; }
+        int middle = points.len / 3;
+        points.push(x / n); points.push(y / n); points.push(z / n);
+        int first = end == 0 ? 0 : (rings.len - 1) * n;
+        for (int i = 0; i < n; i++) {
+            int a = first + i;
+            int b = first + (i + 1) % n;
+            for (int v : end == 0 ? [b, a, middle] : [a, b, middle]) faces.push(v);
+            sizes.push(3);
+        }
+    }
+    return csg.polyhedron(points, faces, sizes, material);
+}
+
+// Four corners
+float[] ring4(float w, float d, float y) {
+    float x = max(w * 0.5, 0.01);
+    float z = max(d * 0.5, 0.01);
+    return [x, y, z, x, y, -z, -x, y, -z, -x, y, z];
+}
+
+// The outline of a door or window, from its sill up
+float[] outline(Opening o, float w, float h, int lod) {
+    float r = w * 0.5;
+    int parts = lod == 0 ? 6 : 3;
+    switch (o) {
+        case .Round, .Horseshoe:
+            float[] out = o == .Round ? [-r, 0.0, r, 0.0] : [-r * 0.78, 0.0, r * 0.78, 0.0, r * 0.78, h - r * 1.62];
+            for (int i = 0; i <= parts; i++) {
+                float a = (o == .Round ? 0.0 : -0.35) + (o == .Round ? PI : PI + 0.7) * float(i) / float(parts);
+                out.push(cos(a) * r);
+                out.push(h - r + sin(a) * r);
+            }
+            if (o == .Horseshoe) { out.push(-r * 0.78); out.push(h - r * 1.62); }
+            return out;
+        case .Pointed:
+            float[] out = [-r, 0.0, r, 0.0];
+            int half = imax(parts / 2, 2);
+            for (int side = 0; side < 2; side++) for (int i = side; i <= half; i++) {
+                float t = side == 0 ? float(i) / half : 1.0 - float(i) / half;          // up on the right, down on the left
+                float a = t * PI / 3.0;
+                float x = r * (2.0 * cos(a) - 1.0);
+                out.push(side == 0 ? x : -x);
+                out.push(h - w * 0.866 + w * sin(a));
+            }
+            return out;
+        case .Porthole: return circle(r, h * 0.5);
+        default: return [-r, 0.0, r, 0.0, r, h, -r, h];
+    }
+}
+
+float[] circle(float r, float y) {
+    float[] out = [];
+    for (int i = 0; i < 10; i++) {
+        out.push(r * cos(TAU * (float(i) + 0.5) / 10.0));
+        out.push(y + r * sin(TAU * (float(i) + 0.5) / 10.0));
+    }
+    return out;
+}
+
+// Walls of some floors, with their windows cut
+class Body {
+    float x, z, y;                  // the middle of its floor
+    float w, d;
+    int floors;
+    float storey;
+    bool door;                      // in front, to +z
+    bool shop;                      // the ground floor is mostly windows
+    bool blind;                     // no windows
+    float lean;                     // each wall, over the whole height
+    float below;                    // reaches down into the ground
+    float jetty;                    // the upper floors stand out by so much
+}
+
+Body body(Mason m, float x, float z, float y, float w, float d, int floors, bool door = false) {
+    return Body{ .x = x, .z = z, .y = y, .w = w, .d = d, .floors = imax(floors, 1), .storey = m.storey, .door = door, .lean = m.batter * m.storey * imax(floors, 1), .below = y < 0.1 ? 1.5 : 0.1 };
+}
+
+float top_of(Body b) {
+    return b.y + b.storey * b.floors;
+}
+
+float top_w(Body b) {
+    return b.w - b.lean * 2.0 + b.jetty * 2.0;
+}
+
+float top_d(Body b) {
+    return b.d - b.lean * 2.0 + b.jetty * 2.0;
+}
+
+void walls(Mason m, Body b) {
+    bool two = b.floors > 1 && (m.w.upper != m.w.wall || b.jetty > 0.0) && b.lean == 0.0;
+    if (two) {
+        section(m, b, 0, 1, m.w.wall, m.wall);
+        section(m, b, 1, b.floors, m.w.upper, m.upper);
+    } else section(m, b, 0, b.floors, m.w.wall, m.wall);
+    timbers(m, b);
+}
+
+// Floors `first` up to `last` as one solid
+void section(Mason m, Body b, int first, int last, string material, int colour) {
+    float out = first > 0 ? b.jetty : 0.0;
+    float w = b.w + out * 2.0;
+    float d = b.d + out * 2.0;
+    float y0 = b.y + b.storey * first - (first == 0 ? b.below : 0.0);
+    float y1 = b.y + b.storey * last;
+    csg.Solid s = b.lean > 0.0 ? loft(material, [ring4(w, d, y0), ring4(w - b.lean * 2.0, d - b.lean * 2.0, y1)]) : put(csg.box(w, y1 - y0, d, material), 0, (y0 + y1) * 0.5, 0);
+    s = painted(s, material, colour);
+    if (m.rooms && w > 2.4 && d > 2.4) {
+        for (int f = first; f < last; f++) {
+            float in = 0.35 + b.lean;
+            csg.Solid room = put(painted(csg.box(w - in * 2.0, b.storey - 0.25, d - in * 2.0, "plaster"), "plaster", 0xE8E0D0), 0, b.y + b.storey * f + (b.storey - 0.25) * 0.5 + 0.02, 0);
+            s = cut(s, room);
+        }
+        if (last - first > 1 && w > 5.0) for (int f = first; f + 1 < last; f++) s = cut(s, put(painted(csg.box(3.2, 1.0, 1.0, "board"), "board", m.trim), 0, b.y + b.storey * (f + 1), -d * 0.5 + 1.0 + b.lean));
+    }
+    if (m.lod < 2) {
+        csg.Solid[] holes = [];
+        for (int side = 0; side < 4; side++) for (int f = first; f < last; f++) holes = openings(m, b, side, f, w, d, holes);
+        if (holes.len > 0) {
+            csg.Solid h = csg.union_all(holes);
+            for (csg.Solid one : holes) csg.free_solid(one);
+            s = cut(s, h);
+        }
+    }
+    m.done.push(put(s, b.x, 0, b.z));
+}
+
+// Adds the windows of one side and floor to the holes, and the door
+csg.Solid[] openings(Mason m, Body b, int side, int floor, float w, float d, csg.Solid[] holes) {
+    float len = side % 2 == 0 ? w : d;
+    float high = b.y + b.storey * floor;
+    float away = (side % 2 == 0 ? d : w) * 0.5 - (b.lean * (float(floor) + 0.5) / b.floors);
+    float deep = m.rooms ? 1.6 : 0.36;
+    bool door = b.door && side == 0 && floor == 0;
+    float door_w = clamp(len * 0.16, 1.0, 3.0);
+    float door_h = min(b.storey * 0.8, door_w * 2.2);
+    if (door) {
+        csg.Solid leaf = painted(slab("door", outline(m.w.door, door_w, door_h, m.lod), deep), "door", m.trim);
+        holes.push(put(leaf, 0, high, away));
+        m.lamps.push(Lamp{ .x = b.x + door_w * 0.5 + 0.4, .y = high + door_h * 0.85, .z = b.z + away + 0.3, .colour = 0xFFD090 });
+        if (m.lod == 0) frame(m, m.w.door, door_w, door_h, b.x, high, b.z + away);
+    }
+    if (b.blind) return holes;
+    float wide = m.w.wide * knob(m.s.window_wide, 7, 0.7, 1.45);
+    float tall = min(m.w.high * knob(m.s.window_high, 7, 0.75, 1.3), b.storey * 0.74);
+    float gap = max(m.w.gap * knob(m.s.spacing, 7, 0.75, 1.5), wide + 0.45);
+    Opening shape = m.window;
+    if (b.shop && floor == 0 && side == 0) { wide = clamp(len * 0.3, 1.4, 3.2); tall = b.storey * 0.62; gap = wide + 0.4; shape = m.w.window == .Slit ? .Square : m.w.window; }
+    else if (shape == .Band) { wide = len - 0.9; gap = len; tall = b.storey * 0.6; }
+    int n = int((len - 0.7) / gap);
+    if (n < 1 && len > wide + 0.7) n = 1;
+    while (n * b.floors > 90) { n = n / 2; wide *= 1.6; }
+    if (n < 1) return holes;
+    float step = (len - 0.4) / n;
+    float sill = high + (b.storey - tall) * (b.shop && floor == 0 && side == 0 ? 0.4 : 0.58);
+    if (shape == .Slit) shape = .Square;
+    for (int i = 0; i < n; i++) {
+        float at = (float(i) + 0.5) * step - n * step * 0.5;
+        if (door && abs(at) < (door_w + wide) * 0.5 + 0.25) continue;
+        bool lit = m.rng.next_int(0, 9) < m.k.lit;
+        csg.Solid hole = painted(slab(lit ? "lit" : "glass", outline(shape, wide, tall, m.lod), deep), lit ? "lit" : "glass", lit ? 0xFFD890 : 0x5A7088);
+        if (side % 2 == 1) hole = turn(hole, 0, 90, 0);
+        float x = side == 0 || side == 2 ? at : side == 1 ? away : -away;
+        float z = side == 0 ? away : side == 2 ? -away : at;
+        holes.push(put(hole, x, sill, z));
+        m.windows += 1;
+        if (m.lod > 0 || m.windows > 90 || b.lean > 0.3) continue;
+        float ox = side == 1 ? 0.06 : side == 3 ? -0.06 : 0.0;          // a sill and a lintel stand out
+        float oz = side == 0 ? 0.06 : side == 2 ? -0.06 : 0.0;
+        float sw = side % 2 == 0 ? wide + 0.24 : 0.2;
+        float sd = side % 2 == 0 ? 0.2 : wide + 0.24;
+        m.box("trim", m.trim, b.x + x + ox, sill - 0.12, b.z + z + oz, sw, 0.12, sd);
+        if (shape == .Square) m.box("trim", m.trim, b.x + x + ox, sill + tall, b.z + z + oz, sw, 0.14, sd);
+        if (wide > 0.7 && shape != .Band) m.box("trim", m.trim, b.x + x - ox * 2.0, sill, b.z + z - oz * 2.0, side % 2 == 0 ? 0.06 : 0.04, tall * 0.96, side % 2 == 0 ? 0.04 : 0.06);
+        if (shape == .Band) for (int k = 1; k < int(wide / 1.8); k++) {
+            float off = (float(k) / int(wide / 1.8) - 0.5) * wide;
+            m.box("trim", m.trim, b.x + x - ox + (side % 2 == 0 ? off : 0.0), sill, b.z + z - oz + (side % 2 == 0 ? 0.0 : off), 0.1, tall, 0.1);
+        }
+        if (m.s.balcony > 1 && floor > 0 && side == 0 && (m.s.balcony == 3 || i % 2 == 0) && b.y < 0.5 && !(floor == 1 && (b.shop || m.p.porch > 1))) balcony(m, b.x + x, high, b.z + away, wide + 0.8);
+    }
+    return holes;
+}
+
+// What is cut out of a wall to go through it
+csg.Solid passage(Mason m, Opening o, float w, float h, float deep, float z) {
+    return put(painted(slab(m.w.wall, outline(o, w, h, m.lod), deep), m.w.wall, mix(m.wall, 0x504840, 0.3)), 0, -0.04, z);
+}
+
+// A frame around an opening
+void frame(Mason m, Opening o, float w, float h, float x, float y, float z) {
+    float edge = 0.12 + m.s.ornament * 0.03;
+    csg.Solid s = cut(slab("trim", outline(o, w + edge * 2.0, h + edge, m.lod), 0.24), put(slab("trim", outline(o, w, h, m.lod), 1.0), 0, -0.01, 0));
+    m.keep(put(s, x, y, z + 0.06), "trim", m.trim);
+}
+
+void balcony(Mason m, float x, float y, float z, float w) {
+    m.box("trim", m.trim, x, y - 0.1, z + 0.5, w, 0.12, 1.0);
+    m.box("trim", m.trim, x, y + 0.85, z + 0.96, w, 0.08, 0.08);
+    for (int i = 0; i <= 4; i++) m.box("trim", m.trim, x + (float(i) / 4.0 - 0.5) * (w - 0.1), y, z + 0.96, 0.06, 0.85, 0.06);
+}
+
+// Dark timbers on the plaster
+void timbers(Mason m, Body b) {
+    if (m.lod > 1 || b.lean > 0.0 || !(m.w.frame || m.s.frame == 3) || b.floors > 6) return;
+    int first = m.w.upper != m.w.wall && b.floors > 1 ? 1 : 0;
+    float w = b.w + b.jetty * 2.0;
+    float d = b.d + b.jetty * 2.0;
+    for (int f = first; f <= b.floors; f++) {
+        float y = b.y + b.storey * f - (f == b.floors ? 0.2 : 0.0);
+        for (int side = 0; side < 2; side++) {
+            m.box("trim", m.trim, b.x, y, b.z + (side == 0 ? d : -d) * 0.5, w + 0.12, 0.2, 0.12);
+            m.box("trim", m.trim, b.x + (side == 0 ? w : -w) * 0.5, y, b.z, 0.12, 0.2, d + 0.12);
+        }
+    }
+    float low = b.y + b.storey * first;
+    float high = top_of(b) - low;
+    float gap = max(m.w.gap * knob(m.s.spacing, 7, 0.75, 1.5), m.w.wide * knob(m.s.window_wide, 7, 0.7, 1.45) + 0.45);
+    for (int side = 0; side < 2; side++) {
+        float len = side == 0 ? w : d;
+        int n = imax(int((len - 0.7) / gap), 1);
+        float step = (len - 0.4) / n;
+        for (int i = 0; i <= n; i++) for (int k = 0; k < 2; k++) {
+            float at = i == 0 ? -len * 0.5 : i == n ? len * 0.5 : float(i) * step - n * step * 0.5;
+            float off = (side == 0 ? d : w) * (k == 0 ? 0.5 : -0.5);
+            m.box("trim", m.trim, b.x + (side == 0 ? at : off), low, b.z + (side == 0 ? off : at), 0.16, high, 0.16);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Roofs
+// ---------------------------------------------------------------------------
+
+// On walls of w by d that end at y. The ridge goes along the longer side, or to `along`: 1 for x, 2 for z
+void roof(Mason m, Roof kind, float x, float z, float w, float d, float y, int along = 0) {
+    string mat = m.w.roof;
+    bool cross = along == 2 || (along == 0 && d > w);           // the ridge goes along z
+    float l = cross ? d : w;
+    float half = (cross ? w : d) * 0.5;
+    float yaw = cross ? 90.0 : 0.0;
+    float e = m.eaves;
+    float p = m.pitch;
+    float high = half * p;
+    switch (kind) {
+        case .Flat:     flat(m, x, z, w, d, y);
+        case .Gable, .Stepped:
+            // walls up to the ridge, and on them the two sides
+            m.keep(put(turn(slab(m.w.upper, [-half, 0.0, half, 0.0, 0.0, high], l - 0.04), 0, 90.0 + yaw, 0), x, y, z), m.w.upper, m.upper);
+            float t = mat == "thatch" ? 0.4 : 0.2;
+            float side = kind == .Stepped ? -0.15 : min(e, 0.9);
+            m.keep(put(turn(slab(mat, [0.0, high, half + e, -e * p, half + e, -e * p + t, 0.0, high + t * 1.25, -half - e, -e * p + t, -half - e, -e * p], l + side * 2.0), 0, 90.0 + yaw, 0), x, y, z), mat, m.roof);
+            if (kind == .Stepped) for (int end = 0; end < 2; end++) steps(m, x, y, z, half, high, (end == 0 ? 0.5 : -0.5) * (l - 0.1), cross);
+            else if (m.lod == 0) {
+                float[] board = [0.0, high - 0.05, half + e, -e * p - 0.1, half + e, -e * p + t, 0.0, high + t * 1.4, -half - e, -e * p + t, -half - e, -e * p - 0.1];
+                for (int end = 0; end < 2; end++) {
+                    float at = (end == 0 ? 0.5 : -0.5) * (l + side * 2.0);
+                    m.keep(put(turn(slab("trim", board, 0.1), 0, 90.0 + yaw, 0), x + (cross ? 0.0 : at), y, z + (cross ? at : 0.0)), "trim", m.trim);
+                }
+            }
+            tips(m, x, y + high, z, l, cross);
+        case .Hip, .Mansard:
+            float in = kind == .Hip ? half : half * 0.35;
+            float[][] rings = [cross ? ring4((half + e) * 2.0, l + e * 2.0, y - e * p * 0.6) : ring4(l + e * 2.0, (half + e) * 2.0, y - e * p * 0.6)];
+            if (kind == .Mansard) {
+                float up = max(in * 3.2, 1.8);
+                rings.push(cross ? ring4((half - in) * 2.0, l - in * 2.0, y + up) : ring4(l - in * 2.0, (half - in) * 2.0, y + up));
+                rings.push(cross ? ring4((half - in) * 0.3, l - half * 1.7, y + up + half * 0.25) : ring4(l - half * 1.7, (half - in) * 0.3, y + up + half * 0.25));
+                high = up + half * 0.25;
+            } else rings.push(cross ? ring4(0.1, l - half * 2.0 + 0.1, y + high) : ring4(l - half * 2.0 + 0.1, 0.1, y + high));
+            m.keep(put(loft(mat, rings), x, 0, z), mat, m.roof);
+            if (m.lod == 0) m.box("trim", m.trim, x, y - e * p * 0.6 - 0.14, z, (cross ? half * 2.0 : l) + e * 1.9, 0.16, (cross ? l : half * 2.0) + e * 1.9);
+            tips(m, x, y + high, z, l - half * 2.0, cross);
+        case .Curled:   curled(m, x, z, w, d, y, cross);
+        case .Cone:
+            float r = sqrt(w * w + d * d) * 0.5;
+            if (abs(w - d) > 1.5) { roof(m, .Hip, x, z, w, d, y); return; }
+            m.pole(mat, m.roof, x, y - e * 0.5, z, r + e * 0.6, 0.0, r * p + e * 0.5, m.lod == 0 ? 16 : 8);
+        case .Barrel:
+            float[] arc = [];
+            for (int i = 0; i <= 10; i++) { arc.push(cos(PI * i / 10.0) * (half + 0.1)); arc.push(sin(PI * i / 10.0) * half * 0.8); }
+            m.keep(put(turn(slab(mat, arc, l + 0.3), 0, 90.0 + yaw, 0), x, y - 0.02, z), mat, m.roof);
+        case .Shed:
+            m.keep(put(turn(slab(mat, [-half - e, half * 0.9, -half - e, half * 0.9 - 0.25, half + e, -0.15, half + e, 0.1], l + e * 2.0), 0, 90.0 + yaw, 0), x, y, z), mat, m.roof);
+            m.keep(put(turn(slab(m.w.upper, [-half, 0.0, half, 0.0, -half, half * 0.8], l - 0.05), 0, 90.0 + yaw, 0), x, y, z), m.w.upper, m.upper);
+        case .Dome:
+            flat(m, x, z, w, d, y);
+            domed(m, x, y, z, min(w, d) * 0.36, true);
+    }
+}
+
+// Ornaments at both ends of a ridge, `l` long
+void tips(Mason m, float x, float y, float z, float l, bool cross) {
+    if (m.s.spikes < 2 || m.lod > 1) return;
+    for (int i = 0; i < 2; i++) {
+        float at = (i == 0 ? 0.5 : -0.5) * max(l, 0.0);
+        m.pole("trim", m.trim, x + (cross ? 0.0 : at), y, z + (cross ? at : 0.0), 0.14, 0.0, 0.8 * m.s.spikes, 5);
+    }
+}
+
+// The stairs of a gable by the canals
+void steps(Mason m, float x, float y, float z, float half, float high, float at, bool cross) {
+    int n = 5;
+    for (int i = 0; i < n; i++) {
+        float w = half * 2.0 * (1.0 - float(i) / n) + 0.2;
+        float h = high / n;
+        m.box(m.w.upper, m.upper, x + (cross ? 0.0 : at), y + h * i, z + (cross ? at : 0.0), cross ? w : 0.4, h + 0.5, cross ? 0.4 : w);
+        if (m.lod == 0) m.box("trim", m.trim, x + (cross ? 0.0 : at), y + h * (i + 1) + 0.5, z + (cross ? at : 0.0), cross ? w + 0.1 : 0.5, 0.1, cross ? 0.5 : w + 0.1);
+    }
+}
+
+void flat(Mason m, float x, float z, float w, float d, float y) {
+    float t = 0.35;
+    float up = 0.7;
+    string mat = m.w.upper;
+    m.box(m.w.roof == "metal" ? "concrete" : "mud", mix(m.upper, 0x807868, 0.4), x, y, z, w - 0.1, 0.12, d - 0.1);
+    csg.Solid rim = put(cut(csg.box(w + 0.1, up, d + 0.1, mat), csg.box(w - t * 2.0, up * 2.0, d - t * 2.0, mat)), x, y + up * 0.5 - 0.05, z);
+    m.keep(rim, mat, m.upper);
+    if (m.eaves > 0.05) m.box("trim", m.trim, x, y - 0.25, z, w + 0.2 + m.eaves, 0.25, d + 0.2 + m.eaves);
+    else if (m.s.ornament > 3) m.box("trim", m.trim, x, y - 0.3, z, w + 0.16, 0.2, d + 0.16);
+    if (m.w.crown || m.s.crown == 3) teeth(m, x, y + up - 0.05, z, w, d);
+    if (m.p.culture == int(Culture.Pueblo) || m.w.faith == .Mud) pegs(m, x, y - 0.6, z, w, d);
+}
+
+// Battlements
+void teeth(Mason m, float x, float y, float z, float w, float d) {
+    if (m.lod > 1) return;
+    for (int side = 0; side < 4; side++) {
+        float len = side % 2 == 0 ? w : d;
+        int n = genes.clampi(int(len / 1.5), 2, 14);
+        for (int i = 0; i <= n; i++) {
+            float at = (float(i) / n - 0.5) * (len - 0.35);
+            float off = ((side % 2 == 0 ? d : w) * 0.5 - 0.13) * (side < 2 ? 1.0 : -1.0);
+            m.box(m.w.upper, m.upper, x + (side % 2 == 0 ? at : off), y, z + (side % 2 == 0 ? off : at), side % 2 == 0 ? 0.65 : 0.36, 0.7, side % 2 == 0 ? 0.36 : 0.65);
+        }
+    }
+}
+
+// Beams that look out of walls of mud
+void pegs(Mason m, float x, float y, float z, float w, float d) {
+    if (m.lod > 0) return;
+    int n = genes.clampi(int(w / 1.1), 2, 14);
+    for (int i = 0; i < n; i++) m.keep(put(turn(csg.cylinder(0.1, d + 1.1, 6, "trim"), 90, 0, 0), x + ((float(i) + 0.5) / n - 0.5) * w, y, z), "trim", m.trim);
+}
+
+// Hollow slopes and corners that rise, as in the east
+void curled(Mason m, float x, float z, float w, float d, float y, bool cross) {
+    float e = m.eaves;
+    float half = min(w, d) * 0.5;
+    float high = half * m.pitch * 1.15;
+    int levels = m.lod == 0 ? 5 : 3;
+    int parts = m.lod == 0 ? 6 : 4;
+    float ridge = max((cross ? d - w : w - d) * 0.5 + half * 0.45, 0.12);
+    y += max(e * 0.25 + 0.2 - high * pow(e / (half + e), 1.0 + m.curl * 0.6), 0.0);          // above the walls everywhere
+    float[][] rings = [];
+    for (int i = -1; i <= levels; i++) {
+        float t = float(imax(i, 0)) / levels;
+        float hx = lerp(w * 0.5 + e, cross ? 0.12 : ridge, t);
+        float hz = lerp(d * 0.5 + e, cross ? ridge : 0.12, t);
+        float up = high * pow(t, 1.0 + m.curl * 0.6) - e * 0.25 - (i < 0 ? 0.22 : 0.0);
+        float[] ring = [];
+        for (int side = 0; side < 4; side++) for (int k = 0; k < parts; k++) {
+            float a = float(k) / parts * 2.0 - 1.0;
+            float px = side == 0 ? hx : side == 1 ? -a * hx : side == 2 ? -hx : a * hx;
+            float pz = side == 0 ? -a * hz : side == 1 ? -hz : side == 2 ? a * hz : hz;
+            float corner = pow(abs(a), 3.0) * pow(1.0 - t, 3.0) * m.curl * (0.35 + half * 0.12);
+            float out = 1.0 + corner * 0.05;
+            ring.push(px * out); ring.push(y + up + corner); ring.push(pz * out);
+        }
+        rings.push(ring);
+    }
+    m.keep(put(loft(m.w.roof, rings), x, 0, z), m.w.roof, m.roof);
+    if (m.lod > 1) return;
+    float top = y + high - e * 0.25;
+    m.box("trim", m.trim, x, top - 0.1, z, cross ? 0.34 : ridge * 2.0 + 0.3, 0.4, cross ? ridge * 2.0 + 0.3 : 0.34);
+    for (int i = 0; i < 2; i++) {
+        float at = (i == 0 ? 1.0 : -1.0) * ridge;
+        if (m.curl > 0.4) m.pole("trim", m.trim, x + (cross ? 0.0 : at), top + 0.2, z + (cross ? at : 0.0), 0.2, 0.0, 0.5 + m.curl * 0.7, 5);
+    }
+}
+
+// The outline of half a dome, for radius 1: x and y pairs from the bottom to the top
+float[] dome_line(Dome k) {
+    switch (k) {
+        case .Onion: return [0.0, 0.0, 0.72, 0.0, 0.98, 0.3, 1.06, 0.62, 0.92, 0.98, 0.58, 1.34, 0.26, 1.66, 0.1, 2.0, 0.0, 2.35];
+        case .Bulb:  return [0.0, 0.0, 0.92, 0.0, 1.04, 0.28, 1.04, 0.56, 0.9, 0.88, 0.62, 1.18, 0.3, 1.38, 0.06, 1.55, 0.0, 1.62];
+        case .Cone:  return [0.0, 0.0, 1.0, 0.0, 0.8, 0.5, 0.55, 1.1, 0.25, 1.7, 0.0, 2.1];
+        case .Spire: return [0.0, 0.0, 1.1, 0.0, 0.62, 0.7, 0.4, 1.6, 0.2, 2.8, 0.0, 4.2];
+        default:     return [0.0, 0.0, 1.0, 0.0, 0.95, 0.3, 0.8, 0.6, 0.58, 0.81, 0.3, 0.95, 0.0, 1.0];
+    }
+}
+
+// On a drum if it is a large one, with something at its top
+void domed(Mason m, float x, float y, float z, float r, bool large) {
+    float drum = large ? r * 0.55 : r * 0.12;
+    int n = m.lod == 0 ? (large ? 28 : 14) : 8;
+    m.pole(m.w.upper, m.upper, x, y, z, r * 0.96, r * 0.96, drum + 0.02, n);
+    if (large && m.lod == 0) for (int i = 0; i < 8; i++) {
+        float a = TAU * (float(i) + 0.5) / 8.0;
+        csg.Solid pane = turn(slab(i < m.k.lit ? "lit" : "glass", outline(m.window == .Band || m.window == .Slit ? .Round : m.window, r * 0.24, drum * 0.7, 1), 0.2), 0, a * 180.0 / PI, 0);
+        m.keep(put(pane, x + sin(a) * r * 0.93, y + drum * 0.15, z + cos(a) * r * 0.93), i < m.k.lit ? "lit" : "glass", i < m.k.lit ? 0xFFD890 : 0x5A7088);
+    }
+    float[] line = [];
+    float grow = m.grow;
+    for (int i, float v : dome_line(m.dome)) line.push(i % 2 == 0 ? v * r : v * r * (m.dome == .Half ? min(grow, 1.2) : grow));
+    m.keep(put(csg.rotate_extrude(line, 360.0, n, m.w.roof), x, y + drum, z), m.w.roof + SOFT, m.roof);
+    float top = y + drum + line[line.len - 1];
+    if (m.lod < 2) m.pole("trim", 0xD8A838, x, top - 0.1, z, 0.05 + r * 0.03, 0.0, 0.3 + r * 0.4, 5);
+}
+
+// ---------------------------------------------------------------------------
+// Parts that several kinds have
+// ---------------------------------------------------------------------------
+
+// A row of columns from x0 to x1, or along z
+void columns(Mason m, float x0, float z0, float x1, float z1, float y, float h, int n, float r) {
+    Column kind = m.column == .None ? .Post : m.column;
+    bool bright_ones = m.top == .Curled || kind == .Post || m.w.faith == .Gopuram;
+    int colour = m.p.culture == int(Culture.Cyber) ? m.roof : bright_ones ? m.trim : mix(m.wall, 0xFFFFFF, 0.4);
+    for (int i = 0; i < n; i++) {
+        float t = n == 1 ? 0.5 : float(i) / (n - 1);
+        float x = lerp(x0, x1, t);
+        float z = lerp(z0, z1, t);
+        switch! (kind) {
+            case .None, .Post: m.box("trim", colour, x, y, z, r * 1.2, h, r * 1.2);
+            case .Round:
+                m.pole("trim", colour, x, y, z, r, r * 0.82, h);
+                if (m.lod == 0) { m.box("trim", colour, x, y, z, r * 2.5, 0.18, r * 2.5); m.box("trim", colour, x, y + h - 0.22, z, r * 2.5, 0.24, r * 2.5); }
+            case .Heavy:
+                m.pole("trim", colour, x, y, z, r * 1.4, r * 1.15, h, 8);
+                if (m.lod == 0) m.box("trim", colour, x, y + h - 0.4, z, r * 3.4, 0.42, r * 3.4);
+        }
+    }
+}
+
+// Steps up to `high`, to the front of z
+void stairs(Mason m, float x, float z, float high, float w) {
+    int n = genes.clampi(int(high / 0.22 + 0.5), 1, m.lod == 0 ? 24 : 6);
+    for (int i = 0; i < n; i++) m.box(m.w.base, m.base, x, -0.6, z + (float(i) + 0.5) * 0.32, w, 0.6 + high * (1.0 - float(i) / n), 0.34);
+}
+
+// What a building stands on: gives the height of its floor
+float stand(Mason m, float w, float d, float more = 0.0) {
+    float stilts = m.w.stilts;
+    if (stilts > 0.0 && more == 0.0) {
+        for (int i = 0; i < 3; i++) columns(m, -w * 0.46, (float(i) - 1.0) * d * 0.46, w * 0.46, (float(i) - 1.0) * d * 0.46, -1.0, stilts + 1.0, imax(int(w / 2.5), 2), 0.13);
+        m.box("board", m.trim, 0, stilts - 0.2, 0, w + 1.2, 0.2, d + 1.2);
+        stairs(m, 0, d * 0.5 + 0.6, stilts, 1.6);
+        return stilts;
+    }
+    float h = more > 0.0 ? more : float(m.p.plinth) * 0.22;
+    if (h <= 0.0) return 0.0;
+    m.box(m.w.base, m.base, 0, -1.5, 0, w + 0.7, 1.5 + h, d + 0.7);
+    stairs(m, 0, d * 0.5 + 0.35, h, more > 0.0 ? w * 0.4 : 1.8);
+    return h;
+}
+
+// A tower with whatever such towers have on top
+void turret(Mason m, float x, float z, float y, float r, float h, bool round, bool battle = false) {
+    if (round) m.pole(m.w.wall, m.wall, x, y - 1.5, z, r + m.batter * h * 0.5, r, h + 1.5, m.lod == 0 ? 14 : 8);
+    else {
+        Body b = body(m, x, z, y, r * 2.0, r * 2.0, imax(int(h / m.storey + 0.5), 1));
+        b.storey = h / b.floors;
+        section(m, b, 0, b.floors, m.w.wall, m.wall);
+    }
+    if (round && m.lod < 2) for (int i = 0; i < int(h / 3.0); i++) {           // slits that wind up
+        float a = float(i) * 1.9 + 0.3;
+        m.keep(put(turn(csg.box(0.25, 0.9, 0.12, "glass"), 0, a * 180.0 / PI, 0), x + sin(a) * r * 1.0, y + 1.8 + i * 3.0, z + cos(a) * r * 1.0), "glass", 0x303840);
+    }
+    crowned(m, x, z, y + h, r, round, battle);
+}
+
+void crowned(Mason m, float x, float z, float y, float r, bool round, bool battle) {
+    if (battle && m.top != .Curled) {
+        if (round) {
+            m.pole(m.w.wall, m.wall, x, y - 0.5, z, r, r * 1.2, 0.5, m.lod == 0 ? 14 : 8);
+            m.pole(m.w.wall, m.wall, x, y, z, r * 1.2, r * 1.2, 0.9, m.lod == 0 ? 14 : 8);
+            if (m.lod < 2) for (int i = 0; i < 8; i++) m.keep(put(turn(csg.box(r * 0.45, 0.7, 0.35, m.w.wall), 0, i * 45.0, 0), x + sin(TAU * i / 8.0) * r * 1.08, y + 1.2, z + cos(TAU * i / 8.0) * r * 1.08), m.w.wall, m.wall);
+        } else flat(m, x, z, r * 2.0 + 0.4, r * 2.0 + 0.4, y);
+        if (m.top == .Flat || m.p.tiers < 3) return;
+        y += 0.9;
+        r *= 0.85;
+    }
+    if (m.dome == .Half || m.dome == .Onion || m.dome == .Bulb) domed(m, x, y, z, r * 0.95, false);
+    else if (m.top == .Curled && !round) {
+        float up = m.pitch;
+        if (battle) m.pitch = up * 1.5;
+        roof(m, .Curled, x, z, r * 2.0, r * 2.0, y);
+        m.pitch = up;
+    } else {
+        float h = r * 2.0 * (m.dome == .Spire ? 2.2 : 1.3) * m.grow;
+        if (round) m.pole(m.w.roof, m.roof, x, y, z, r * 1.18, 0.0, h, m.lod == 0 ? 14 : 8);
+        else m.keep(put(loft(m.w.roof, [ring4(r * 2.3, r * 2.3, y), ring4(r * 1.3, r * 1.3, y + h * 0.3), ring4(0.02, 0.02, y + h)]), x, 0, z), m.w.roof, m.roof);
+        if (m.lod < 2) m.pole("trim", 0xD8A838, x, y + h - 0.2, z, 0.08, 0.0, 1.2, 5);
+    }
+}
+
+void chimneys(Mason m, float w, float d, float y, int n) {
+    if (!m.w.chimney || m.s.chimney == 0 || m.lod > 1) return;
+    for (int i = 0; i < n; i++) {
+        float x = (i % 2 == 0 ? 0.36 : -0.36) * w;
+        float h = min(w, d) * 0.5 * m.pitch + 0.9;
+        m.box(m.w.wall == "board" || m.w.wall == "log" ? "brick" : m.w.wall, m.wall, x, y - 0.3, -d * 0.12, 0.7, h + 0.3, 0.7);
+        m.box("trim", m.trim, x, y + h, -d * 0.12, 0.85, 0.15, 0.85);
+    }
+}
+
+// A roof on posts before the door
+void porch(Mason m, float z, float y, float w, float h, float deep) {
+    columns(m, -w * 0.5 + 0.2, z + deep - 0.2, w * 0.5 - 0.2, z + deep - 0.2, y, h, imax(int(w / 2.4), 2), 0.12 + h * 0.03);
+    m.box("trim", m.trim, 0, y + h, z + deep * 0.5, w + 0.1, 0.22, deep);
+    m.box(m.w.roof, m.roof, 0, y + h + 0.22, z + deep * 0.5, w + 0.4, 0.12, deep + 0.3);
+}
+
+// ---------------------------------------------------------------------------
+// The kinds
+// ---------------------------------------------------------------------------
+
+float knob(int v, int most, float lo, float hi) {
+    float t = float(v) / float(most) * 2.0 - 1.0;
+    return t < 0.0 ? pow(lo, -t) : pow(hi, t);
+}
+
+// Rooms of w by d with a roof; the ordinary way to build
+Body block(Mason m, float x, float z, float y, float w, float d, int floors, bool door, int along = 0) {
+    Body b = body(m, x, z, y, w, d, floors, door);
+    if ((m.w.frame || m.s.frame == 3) && floors > 1 && floors < 5 && m.w.upper == "plaster" && m.batter == 0.0) b.jetty = 0.28;
+    walls(m, b);
+    roof(m, m.top, x, z, top_w(b), top_d(b), top_of(b), along);
+    return b;
+}
+
+void hut(Mason m) {
+    float w = 4.2 * knob(m.p.width, 15, 0.75, 1.5);
+    if (m.top == .Cone || m.p.shape == 7) {
+        float r = w * 0.55;
+        float h = m.storey * 0.85;
+        float y = stand(m, w, w);
+        csg.Solid s = painted(put(csg.cylinder(r, h + 1.5, m.lod == 0 ? 16 : 8, m.w.wall), 0, y + h * 0.5 - 0.75, 0), m.w.wall, m.wall);
+        if (m.rooms) s = cut(s, put(csg.cylinder(r - 0.3, h, 14, "plaster"), 0, y + h * 0.5 + 0.02, 0));
+        s = cut(s, put(painted(slab("door", outline(m.w.door, 0.95, h * 0.78, m.lod), 1.0), "door", m.trim), 0, y, r));
+        m.done.push(s);
+        m.pole(m.w.roof, m.roof, 0, y + h - 0.35, 0, r + 0.3 + m.eaves * 0.6, 0.0, r * m.pitch * 1.2 + 0.6, m.lod == 0 ? 16 : 8);
+        if (m.s.ornament > 3) m.pole("trim", m.trim, 0, y + h * 0.5, 0, r + 0.04, r + 0.04, 0.3, m.lod == 0 ? 16 : 8);
+        return;
+    }
+    float d = w * 0.85;
+    block(m, 0, 0, stand(m, w, d), w, d, 1, true);
+}
+
+// Several blocks, by the gene for its shape
+void house(Mason m, float w, float d, int floors, bool shop) {
+    float y = stand(m, w, d);
+    if (m.p.shape == 7 && !shop) {                          // round
+        float r = min(w, d) * 0.55;
+        float h = m.storey * floors;
+        if (m.top != .Flat && m.top != .Dome) { m.dome = .Cone; m.grow = max(m.pitch, 0.5) * 0.55; }
+        turret(m, 0, 0, y, r, h, true);
+        m.keep(put(slab("door", outline(m.w.door, 1.1, m.storey * 0.75, m.lod), 0.3), 0, y, r + m.batter * h * 0.5), "door", m.trim);
+        return;
+    }
+    Body main = body(m, 0, 0, y, w, d, floors, true);
+    main.shop = shop;
+    if ((m.w.frame || m.s.frame == 3) && floors > 1 && floors < 5 && m.w.upper == "plaster" && m.batter == 0.0) main.jetty = 0.28;
+    walls(m, main);
+    bool narrow = m.top == .Stepped || (shop && m.p.width < 8);         // the gable looks at the street
+    roof(m, m.top, 0, 0, top_w(main), top_d(main), top_of(main), narrow ? 2 : 1);
+    chimneys(m, w, d, top_of(main), 1 + m.s.chimney / 3);
+    int shape = shop && m.p.shape > 3 ? 4 : shop ? 0 : m.p.shape;      // nothing before the windows
+    float wing = min(d, w) * 0.62;
+    if (shape != 4) wing = min(wing, (w - clamp(w * 0.16, 1.0, 3.0)) * 0.5 - 0.3);          // the door stays free
+    int lower = imax(floors - m.p.tiers % 2, 1);
+    switch (shape) {
+        case 3: block(m, -w * 0.5 + wing * 0.5, d * 0.5 + wing * 0.55, y > 1.0 ? 0.0 : y, wing, wing * 1.2, lower, false, 2);
+        case 4: block(m, 0, -d * 0.5 - wing * 0.5, y > 1.0 ? 0.0 : y, wing, wing * 1.1, lower, false, 2);
+        case 5, 6:
+            for (int i = 0; i < 2; i++) block(m, (i == 0 ? -0.5 : 0.5) * (w - wing), d * 0.5 + wing * 0.55, y > 1.0 ? 0.0 : y, wing, wing * 1.2, lower, false, 2);
+            if (shape == 6) {                  // and a wall with a gate closes the court
+                float z = d * 0.5 + wing * 1.15;
+                csg.Solid wall = painted(put(csg.box(w, 3.6, 0.4, m.w.wall), 0, 0.8, z), m.w.wall, m.wall);
+                m.done.push(cut(wall, passage(m, m.w.door, 1.8, 2.3, 2, z)));
+            }
+        default: if (m.p.porch > 1 && !shop && y < 1.0) porch(m, d * 0.5, y, w * (m.p.porch == 3 ? 0.95 : 0.4), m.storey * 0.85, 1.8);
+    }
+}
+
+void sign(Mason m, float w, float d) {
+    if (m.lod > 1) return;
+    float y = m.storey * 0.98 + (m.w.stilts > 0.0 ? m.w.stilts : float(m.p.plinth) * 0.22);
+    d -= m.batter * m.storey * 2.0;
+    int cloth = genes.packed(genes.hsv(float(m.k.trim_hue) * 22.5, 0.6, 0.75));
+    if (m.p.porch < 3) {                                    // an awning
+        csg.Solid s = slab("trim", [0.0, 0.0, 0.0, -0.08, 1.3, -0.62, 1.3, -0.54], w * 0.88);
+        m.keep(put(turn(s, 0, -90, 0), 0, y - 0.05, d * 0.5 + 0.02), "trim", cloth);
+    }
+    m.box("board", cloth, 0, y + 0.02, d * 0.5 + 0.12, w * 0.7, 0.6, 0.12);
+    m.box("trim", m.trim, w * 0.5 - 0.4, y + 0.7, d * 0.5 + 0.6, 0.06, 0.06, 1.1);
+    m.box("board", cloth, w * 0.5 - 0.4, y - 0.05, d * 0.5 + 0.75, 0.07, 0.7, 0.7);
+}
+
+void workshop(Mason m, float w, float d) {
+    if (m.p.shape >= 6) {                                   // a windmill
+        float h = m.storey * (2.0 + float(m.p.floors) * 0.3);
+        float r = w * 0.32;
+        m.pole(m.w.wall, m.wall, 0, -1.5, 0, r * 1.25, r * 0.8, h + 1.5, m.lod == 0 ? 12 : 8);
+        m.pole(m.w.roof, m.roof, 0, h, 0, r * 0.95, 0.1, r * 1.1, m.lod == 0 ? 12 : 8);
+        m.keep(put(slab("door", outline(m.w.door, 1.1, 2.1, m.lod), 0.5), 0, 0, r * 1.2), "door", m.trim);
+        float z = r * 0.8 + 0.7;
+        m.keep(put(turn(csg.cylinder(0.16, 1.8, 8, "trim"), 90, 0, 0), 0, h - 0.4, z - 0.5), "trim", m.trim);
+        for (int i = 0; i < 4; i++) {
+            float a = 25.0 + i * 90.0;
+            float reach = h * 0.72;
+            csg.Solid arm = csg.union(put(csg.box(0.12, reach, 0.12, "trim"), 0, reach * 0.5, 0), put(csg.box(0.9, reach * 0.78, 0.05, "trim"), 0.45, reach * 0.56, 0));
+            m.keep(put(turn(arm, 0, 0, a), 0, h - 0.4, z), "trim", mix(m.trim, 0xF0E8D8, 0.5));
+        }
+        return;
+    }
+    house(m, w, d, 1, false);
+    m.box("brick", 0x8A5040, w * 0.32, -1, -d * 0.5 - 0.5, 1.5, m.storey * 2.4 + 1.0, 1.4);
+    // an open roof beside it, to work under
+    columns(m, w * 0.5 + 2.8, -d * 0.4, w * 0.5 + 2.8, d * 0.4, 0, m.storey * 0.75, 3, 0.12);
+    m.keep(put(turn(csg.box(3.4, 0.14, d, m.w.roof), 0, 0, -12), w * 0.5 + 1.5, m.storey * 0.86, 0), m.w.roof, m.roof);
+    m.box("rubble", 0x707070, w * 0.5 + 1.6, 0, 0, 0.9, 0.8, 0.9);
+}
+
+void barn(Mason m, float w, float d) {
+    float y = stand(m, w, d);
+    Body b = body(m, 0, 0, y, d, w, 1);
+    b.storey = m.storey * 1.35;
+    b.lean = m.batter * b.storey;
+    b.blind = true;
+    section(m, b, 0, 1, m.w.upper, m.upper);
+    m.keep(put(slab("door", outline(.Square, d * 0.42, b.storey * 0.8, m.lod), 0.16), 0, y, w * 0.5), "door", m.trim);
+    if (m.lod == 0) for (int i = 0; i < 2; i++) m.keep(put(turn(csg.box(d * 0.52, 0.14, 0.1, "trim"), 0, 0, i == 0 ? 60 : -60), 0, y + b.storey * 0.4, w * 0.5 + 0.1), "trim", mix(m.trim, 0xFFFFFF, 0.3));
+    roof(m, m.top == .Stepped ? .Gable : m.top, 0, 0, top_w(b), top_d(b), top_of(b), 2);
+}
+
+void tower(Mason m, float w) {
+    bool new = m.p.culture == int(Culture.Deco) || m.p.culture == int(Culture.Modern) || m.p.culture == int(Culture.Cyber);
+    int floors = new ? 8 + m.p.floors * 4 : 4 + m.p.floors;
+    float size = new ? w * 1.4 : w * 0.7;
+    float y = new ? 0.0 : stand(m, size, size, 0.3 + m.p.plinth * 0.2);
+    if (m.top == .Curled && !new) { pagoda(m, size, 0.0); return; }
+    if (m.p.shape >= 6 && !new) { turret(m, 0, 0, y, size * 0.55, floors * m.storey, true); m.keep(put(slab("door", outline(m.w.door, 1.1, 2.2, m.lod), 0.4), 0, y, size * 0.55 + m.batter * floors * m.storey * 0.5), "door", m.trim); return; }
+    int tiers = new ? 1 + m.p.tiers / 2 : 1 + m.p.tiers / 3;                 // each one narrower
+    int left = floors;
+    for (int i = 0; i < tiers; i++) {
+        int n = i == tiers - 1 ? left : imax(left * 5 / 9, 1);
+        float s = size * pow(0.76, i);
+        Body b = body(m, 0, 0, y, s, s * (new ? 0.7 + m.p.depth * 0.06 : 1.0), n, i == 0);
+        b.lean = min(b.lean, s * 0.12);
+        walls(m, b);
+        y = top_of(b);
+        left -= n;
+        if (i < tiers - 1 || new) flat(m, 0, 0, top_w(b), top_d(b), y);
+        else crowned(m, 0, 0, y, top_w(b) * 0.5, false, m.p.shape > 2);
+        if (left <= 0) break;
+    }
+    if (new && m.p.rise > 2) { m.pole("metal", m.roof, 0, y, 0, size * 0.10, 0.05, size * 0.35 * m.p.rise, 6); m.lamps.push(Lamp{ .y = y + size * 0.35 * m.p.rise, .colour = 0xFF3020 }); }
+    if (m.k.glow > 5) for (int i = 0; i < 4; i++) m.box("glow", m.glow, (i % 2 == 0 ? 0.5 : -0.5) * size, 0, (i < 2 ? 0.5 : -0.5) * size * (new ? 0.7 + m.p.depth * 0.06 : 1.0), 0.14, floors * m.storey * 0.55, 0.14);
+}
+
+void castle(Mason m, float w) {
+    float side = w * 2.2 + 6.0;
+    float high = 5.0 + m.p.floors * 0.5;
+    float r = 1.9 + m.p.width * 0.08;
+    bool round = m.p.shape % 2 == 0 && m.top != .Curled;
+    for (int i = 0; i < 4; i++) {
+        float x = (i % 2 == 0 ? 0.5 : -0.5) * side;
+        float z = (i < 2 ? 0.5 : -0.5) * side;
+        turret(m, x, z, 0, r, high * (1.35 + float(m.p.rise) * 0.08), round, true);
+        bool front = i == 0;
+        bool across = i % 2 == 0;                           // two walls along x, two along z
+        float wx = across ? 0.0 : (i == 1 ? 0.5 : -0.5) * side;
+        float wz = across ? (i == 0 ? 0.5 : -0.5) * side : 0.0;
+        csg.Solid wall = painted(put(csg.box(across ? side : 1.6, high + 1.5, across ? 1.6 : side, m.w.wall), wx, high * 0.5 - 0.75, wz), m.w.wall, m.wall);
+        if (front) wall = cut(wall, passage(m, m.w.door == .Square ? .Round : m.w.door, 2.6, 3.2, 4, wz));
+        m.done.push(wall);
+        teeth(m, wx, high, wz, across ? side : 1.6, across ? 1.6 : side);
+    }
+    for (int i = 0; i < 2; i++) turret(m, (i == 0 ? 1.0 : -1.0) * (r * 0.75 + 1.5), side * 0.5 + 0.4, 0, r * 0.75, high * 1.2, round, true);
+    // the keep
+    float k = w * 0.95;
+    Body keep = body(m, 0, -side * 0.12, 0, k, k * 0.9, 3 + m.p.tiers / 2, true);
+    walls(m, keep);
+    if (m.top == .Curled || m.top == .Mansard || m.top == .Gable) roof(m, m.top, 0, keep.z, top_w(keep), top_d(keep), top_of(keep));
+    else { flat(m, 0, keep.z, top_w(keep), top_d(keep), top_of(keep)); teeth(m, 0, top_of(keep) + 0.65, keep.z, top_w(keep), top_d(keep)); }
+    if (m.p.towers > 3) turret(m, k * 0.5, keep.z - k * 0.45, 0, r * 0.8, top_of(keep) * 1.35, round, false);
+}
+
+// Town halls and courts: a wide front with columns, and something that can be seen from afar
+void hall(Mason m, float w, float d, bool palace) {
+    float y = stand(m, w, d, 0.7 + m.p.plinth * 0.35);
+    int floors = 2 + m.p.floors / 3;
+    if (palace) {
+        for (int i = 0; i < 2; i++) {
+            float x = (i == 0 ? 0.5 : -0.5) * (w + w * 0.56);
+            Body wing = body(m, x, 0, 0, w * 0.6, d * 0.82, floors);
+            walls(m, wing);
+            roof(m, m.top, x, 0, top_w(wing), top_d(wing), top_of(wing), 1);
+            float end = (i == 0 ? 1.0 : -1.0) * w * 1.12;
+            Body pavilion = body(m, end, d * 0.12, 0, d * 0.7, d * 1.2, floors + 1);
+            walls(m, pavilion);
+            roof(m, m.top, end, d * 0.12, top_w(pavilion), top_d(pavilion), top_of(pavilion));
+        }
+    }
+    Body b = body(m, 0, 0, y, w, d, floors + (palace ? 1 : 0), true);
+    walls(m, b);
+    float high = m.storey * imin(b.floors, 2);
+    float deep = 2.4;
+    if (m.column != .None && m.batter < 0.05) {
+        float pw = w * 0.52;
+        m.box(m.w.base, m.base, 0, -1.0, d * 0.5 + deep * 0.5, pw + 0.8, 1.0 + y, deep + 0.6);
+        columns(m, -pw * 0.5 + 0.4, d * 0.5 + deep - 0.3, pw * 0.5 - 0.4, d * 0.5 + deep - 0.3, y, high, 4 + m.p.porch * 2, 0.2 + high * 0.035);
+        m.box("trim", m.trim, 0, y + high, d * 0.5 + deep * 0.5, pw + 0.5, 0.55, deep + 0.4);
+        if (m.top == .Curled) roof(m, .Curled, 0, d * 0.5 + deep * 0.5, pw, deep, y + high + 0.5, 1);
+        else if (m.top != .Flat) m.keep(put(slab("trim", [-pw * 0.5 - 0.4, 0.0, pw * 0.5 + 0.4, 0.0, 0.0, pw * 0.17], deep + 0.5), 0, y + high + 0.55, d * 0.5 + deep * 0.5), "trim", m.trim);
+    }
+    float top = top_of(b);
+    if (m.top == .Curled) {                                 // two roofs, one above the other
+        roof(m, .Curled, 0, 0, w, d, top, 1);
+        Body second = body(m, 0, 0, top + 0.5, w * 0.66, d * 0.6, 1);
+        walls(m, second);
+        roof(m, .Curled, 0, 0, second.w, second.d, top_of(second), 1);
+        return;
+    }
+    roof(m, m.top, 0, 0, top_w(b), top_d(b), top, 1);
+    if (m.top == .Flat || m.w.faith == .Domes || m.p.towers % 2 == 0) {
+        if (m.dome != .Spire && m.dome != .Cone) { domed(m, 0, top + (m.top == .Flat ? 0.1 : d * 0.25 * min(m.pitch, 1.0)), 0, d * 0.32, true); return; }
+    }
+    if (m.w.faith == .Raised || m.w.faith == .Stones || m.w.faith == .Pyramid) return;
+    float r = d * 0.2;                                      // a clock tower
+    float up = top + m.storey * (1.6 + m.p.rise * 0.25);
+    Body t = body(m, 0, d * 0.5 - r * 0.8, top - 0.5, r * 2.0, r * 2.0, 2);
+    t.storey = (up - top) * 0.5;
+    t.lean = 0.0;
+    walls(m, t);
+    bool clock = m.w.faith != .Mud && m.w.faith != .Stupa;
+    if (clock && m.lod < 2) m.keep(put(turn(csg.cylinder(r * 0.6, 0.5, 20, "marble"), 90, 0, 0), 0, top_of(t) - r * 0.7, t.z + r + 0.03), "marble", 0xFFF8E8);
+    if (clock && m.lod == 0) for (int i = 0; i < 2; i++) {              // ten past ten
+        csg.Solid hand = turn(put(csg.box(r * 0.07, r * (i == 0 ? 0.48 : 0.32), 0.04, "metal"), 0, r * (i == 0 ? 0.24 : 0.16), 0), 0, 0, i == 0 ? -60 : 55);
+        m.keep(put(hand, 0, top_of(t) - r * 0.7, t.z + r + 0.3), "metal", 0x202428);
+    }
+    crowned(m, 0, t.z, top_of(t), r, false, false);
+}
+
+void market(Mason m, float w, float d) {
+    m.box(m.w.base, m.base, 0, -1.0, 0, w + 1, 1.15, d + 1);
+    float h = m.storey * 1.1;
+    int n = imax(int(w / 3.0), 2);
+    for (int i = 0; i < 3; i++) columns(m, -w * 0.46, (float(i) - 1.0) * d * 0.44, w * 0.46, (float(i) - 1.0) * d * 0.44, 0.1, h, n, 0.16);
+    roof(m, m.top == .Flat || m.top == .Cone ? .Hip : m.top == .Stepped ? .Gable : m.top, 0, 0, w, d, h + 0.1, 1);
+    if (m.lod > 0) return;
+    for (int i = 0; i < n - 1; i++) {                       // stalls, and what they sell
+        float x = (float(i) + 0.5) * w * 0.92 / (n - 1) - w * 0.46;
+        m.box("board", m.trim, x, 0.15, d * 0.2, 1.7, 0.85, 0.9);
+        for (int k = 0; k < 3; k++) m.box("trim", genes.packed(genes.hsv(m.any(0, 130), 0.7, 0.8)), x + (float(k) - 1.0) * 0.52, 1.0, d * 0.2, 0.42, m.any(0.12, 0.35), 0.6);
+    }
+}
+
+void gate(Mason m, float w) {
+    float open = 3.0 + m.p.width * 0.15;
+    float h = 5.5 + m.p.rise * 0.6;
+    if (m.w.faith == .Raised || (m.top == .Curled && m.p.shape < 3)) {         // two posts and two beams
+        for (int i = 0; i < 2; i++) m.pole("trim", m.trim, (i == 0 ? 0.5 : -0.5) * open * 1.4, -1, 0, 0.34, 0.28, h + 1.0);
+        m.box("trim", m.trim, 0, h * 0.78, 0, open * 1.55, 0.35, 0.3);
+        if (m.top == .Curled && m.curl > 0.5) roof(m, .Curled, 0, 0, open * 1.7, 1.2, h, 1);
+        else {
+            m.box("trim", m.trim, 0, h, 0, open * 1.95, 0.45, 0.5);
+            m.box("trim", mix(m.trim, 0x202020, 0.6), 0, h + 0.45, 0, open * 2.1, 0.2, 0.65);
+        }
+        return;
+    }
+    float thick = 2.6;
+    csg.Solid s = m.batter > 0.03 ? loft(m.w.wall, [ring4(open * 3.0, thick * 1.5, -1.5), ring4(open * 2.4, thick, h)]) : put(csg.box(open * 2.5, h + 1.5, thick, m.w.wall), 0, h * 0.5 - 0.75, 0);
+    s = painted(s, m.w.wall, m.wall);
+    m.done.push(cut(s, passage(m, m.w.door == .Square && m.batter < 0.03 ? .Round : m.w.door, open, h * 0.72, thick * 3.0, 0)));
+    if (m.lod == 0) frame(m, m.w.door == .Square && m.batter < 0.03 ? .Round : m.w.door, open, h * 0.72, 0, 0, thick * (m.batter > 0.03 ? 0.62 : 0.5));
+    if (m.column != .None && m.batter < 0.03) for (int i = 0; i < 2; i++) columns(m, (i == 0 ? 1.0 : -1.0) * open * 0.68, thick * 0.5 + 0.35, (i == 0 ? 1.0 : -1.0) * open * 1.12, thick * 0.5 + 0.35, 0, h * 0.84, 2, 0.26);
+    m.box("trim", m.trim, 0, h * 0.86, 0, open * 2.5 + 0.7, 0.35, thick + 1.1);
+    if (m.p.towers > 3) for (int i = 0; i < 2; i++) turret(m, (i == 0 ? 1.0 : -1.0) * open * 1.35, 0, 0, open * 0.42, h * 1.3, m.p.shape % 2 == 0, m.w.crown);
+    roof(m, m.top == .Cone || m.top == .Stepped ? .Hip : m.top, 0, 0, open * 2.4, thick, h, 1);
+}
+
+void monument(Mason m, float w) {
+    float h = 7.0 * knob(m.p.rise, 7, 0.6, 2.0);
+    switch (m.w.faith) {
+        case .Stones: stones(m, 3.5 + w * 0.25, h * 0.4); return;
+        case .Stupa, .Pagoda, .Gopuram: stupa(m, w * 0.5); return;
+        case .Raised: pagoda(m, w * 0.3, 0.0); return;
+        default: ;
+    }
+    float r = 0.5 + w * 0.06;
+    for (int i = 0; i < 3; i++) m.box(m.w.base, m.base, 0, -0.8 + (i == 0 ? 0.0 : 0.8 + (i - 1) * 0.35), 0, r * (7.0 - i * 1.4), i == 0 ? 0.8 : 0.35, r * (7.0 - i * 1.4));
+    float y = 0.7;
+    m.box(m.w.wall, m.wall, 0, y, 0, r * 3.0, 1.4, r * 3.0);
+    y += 1.4;
+    if (m.p.shape < 4) {                                    // an obelisk
+        m.keep(loft(m.w.wall, [ring4(r * 1.9, r * 1.9, y), ring4(r * 1.2, r * 1.2, y + h), ring4(0.02, 0.02, y + h + r * 1.4)]), m.w.wall, m.wall);
+        if (m.k.glow > 5) m.box("glow", m.glow, 0, y + h * 0.4, 0, r * 1.75, 0.15, r * 1.75);
+        return;
+    }
+    m.pole(m.w.wall, m.wall, 0, y, 0, r * 0.95, r * 0.8, h, 14);            // a column with somebody on it
+    y += h;
+    m.box("trim", m.trim, 0, y, 0, r * 2.6, 0.4, r * 2.6);
+    int bronze = 0x6A8A78;
+    m.pole("metal", bronze, 0, y + 0.4, 0, r * 0.7, r * 0.4, r * 2.2, 8);
+    m.keep(put(csg.sphere(r * 0.32, 8, "metal"), 0, y + 0.4 + r * 2.5, 0), "metal", bronze);
+    m.keep(put(turn(csg.box(r * 0.24, r * 1.6, r * 0.24, "metal"), 0, 0, -38), r * 0.75, y + 0.4 + r * 2.3, 0), "metal", bronze);
+}
+
+// ---------------------------------------------------------------------------
+// Where they pray
+// ---------------------------------------------------------------------------
+
+void temple(Mason m, float w, float d) {
+    switch (m.w.faith) {
+        case .Steeple:   church(m, w, d);
+        case .Classical: peristyle(m, w, d);
+        case .Domes:     mosque(m, w);
+        case .Onions:    onions(m, w);
+        case .Pyramid:   pyramid(m, w);
+        case .Pagoda:    if (m.p.shape < 4) pagoda(m, w * 0.8, 1.2); else hall(m, w, d, false);
+        case .Gopuram:   gopuram(m, w, d);
+        case .Stupa:     if (m.p.shape < 4) stupa(m, w * 0.8); else hall(m, w, d, false);
+        case .Mud:       mud(m, w, d);
+        case .Raised:    raised(m, w, d);
+        case .Stave:     stave(m, w * 0.6);
+        case .Stones:    stones(m, 5.0 + w * 0.4, 3.0 + m.p.rise * 0.3);
+        case .Spires:    spires(m, w);
+    }
+}
+
+void church(Mason m, float w, float d) {
+    float nave = w * 0.62;
+    float long = d * 1.7;
+    float high = m.storey * (1.4 + m.p.floors * 0.12);
+    float y = stand(m, nave, long, 0.3);
+    Body b = body(m, 0, 0, y, nave, long, 1, m.p.towers == 1);
+    b.storey = high;
+    b.lean = m.batter * high;
+    if (m.window == .Square && !m.w.frame) m.window = .Round;
+    walls(m, b);
+    roof(m, m.top == .Mansard || m.top == .Hip || m.top == .Stepped ? .Gable : m.top, 0, 0, top_w(b), top_d(b), y + high, 2);
+    // the choir at its back is round
+    m.pole(m.w.wall, m.wall, 0, -1, -long * 0.5, nave * 0.4, nave * 0.4, y + high * 0.8 + 1.0, m.lod == 0 ? 12 : 8);
+    m.pole(m.w.roof, m.roof, 0, y + high * 0.8, -long * 0.5, nave * 0.44, 0.0, nave * 0.4 * min(m.pitch, 1.4), m.lod == 0 ? 12 : 8);
+    if (m.p.shape >= 4) {                                   // the arms of a cross
+        Body arms = body(m, 0, -long * 0.12, y, nave * 1.9, nave * 0.62, 1);
+        arms.storey = high;
+        arms.lean = b.lean;
+        walls(m, arms);
+        roof(m, m.top == .Flat ? .Flat : .Gable, 0, arms.z, top_w(arms), top_d(arms), y + high, 1);
+    }
+    bool gothic = m.p.culture == int(Culture.Gothic);
+    int towers = gothic || m.p.towers > 5 ? 2 : 1;
+    float r = nave * (towers == 2 ? 0.24 : 0.28);
+    float up = high * (1.7 + m.p.rise * 0.09);
+    for (int i = 0; i < towers; i++) {
+        float x = towers == 1 ? 0.0 : (i == 0 ? 0.5 : -0.5) * nave;
+        Body t = body(m, x, long * 0.5 + r * 0.5, y, r * 2.0, r * 2.0, 3, towers == 1);
+        t.storey = up / 3.0;
+        t.lean = 0.0;
+        section(m, t, 0, 3, m.w.wall, m.wall);
+        crowned(m, x, t.z, y + up, r, false, false);
+    }
+    if (towers == 2) {
+        float z = long * 0.5 + 0.1;
+        m.keep(put(slab("door", outline(m.w.door, nave * 0.3, high * 0.5, m.lod), 0.3), 0, y, z), "door", m.trim);
+        m.keep(put(turn(csg.cylinder(nave * 0.17, 0.3, 16, "lit"), 90, 0, 0), 0, y + high * 0.82, z), "lit", 0xE08838);
+        m.keep(put(turn(csg.torus(nave * 0.18, 0.12, 16, 5, "trim"), 90, 0, 0), 0, y + high * 0.82, z + 0.1), "trim", m.trim);
+    }
+    if (gothic && m.lod < 2) for (int i = 0; i < 5; i++) for (int side = 0; side < 2; side++) {         // buttresses with pinnacles
+        float x = (side == 0 ? 1.0 : -1.0) * (nave * 0.5 + 0.5);
+        float z = (float(i) / 5.0 - 0.42) * long;
+        m.box(m.w.wall, m.wall, x, -1, z, 1.2, y + high * 0.8 + 1.0, 0.6);
+        m.pole("trim", m.trim, x, y + high * 0.8, z, 0.4, 0.0, 2.2, 4);
+    }
+}
+
+void peristyle(Mason m, float w, float d) {
+    float long = d * 1.6;
+    float wide = w * 0.8;
+    float y = stand(m, wide + 1.0, long + 1.0, 0.9 + m.p.plinth * 0.2);
+    float h = m.storey * 1.6;
+    if (m.batter > 0.03) {                                  // two pylons, and a court behind
+        for (int i = 0; i < 2; i++) {
+            float x = (i == 0 ? 1.0 : -1.0) * wide * 0.36;
+            m.keep(put(loft(m.w.wall, [ring4(wide * 0.52, 3.2, -1), ring4(wide * 0.4, 2.0, y + h * 1.7)]), x, 0, long * 0.5), m.w.wall, m.wall);
+            m.box("trim", m.trim, x, y + h * 1.7, long * 0.5, wide * 0.46, 0.5, 2.6);
+        }
+        m.box(m.w.wall, m.wall, 0, y + h * 0.95, long * 0.5, wide * 0.3, 1.1, 1.8);
+        Body cella = body(m, 0, -long * 0.22, y, wide * 0.9, long * 0.5, 1, true);
+        cella.storey = h;
+        cella.blind = true;
+        cella.lean = 0.3;
+        walls(m, cella);
+        flat(m, 0, cella.z, top_w(cella), top_d(cella), y + h);
+        columns(m, -wide * 0.4, long * 0.2, wide * 0.4, long * 0.2, y, h * 0.9, 6, 0.42);
+        m.box(m.w.wall, m.wall, 0, y + h * 0.9, long * 0.12, wide * 0.9, 0.6, long * 0.2);
+        return;
+    }
+    Body cella = body(m, 0, 0, y, wide * 0.62, long * 0.72, 1, true);
+    cella.storey = h;
+    cella.blind = true;
+    walls(m, cella);
+    float r = 0.28 + h * 0.035;
+    int front = 4 + m.p.porch / 2 * 2;
+    int side = imax(int(long / 2.2), 4);
+    if (m.lod == 2) { front = 4; side = 5; }
+    for (int i = 0; i < 2; i++) {
+        float s = i == 0 ? 0.5 : -0.5;
+        columns(m, -wide * 0.5 + 0.4, s * (long - 0.8), wide * 0.5 - 0.4, s * (long - 0.8), y, h, front, r);
+        columns(m, s * (wide - 0.8), -long * 0.5 + 2.4, s * (wide - 0.8), long * 0.5 - 2.4, y, h, side - 2, r);
+    }
+    m.box("trim", m.trim, 0, y + h, 0, wide + 0.3, 0.8, long + 0.3);
+    if (m.p.culture == int(Culture.Roman) && m.p.shape > 4) { domed(m, 0, y + h + 0.8, 0, wide * 0.42, true); return; }
+    string upper = m.w.upper;
+    m.w.upper = "marble";
+    roof(m, m.top == .Flat ? .Flat : .Gable, 0, 0, wide, long, y + h + 0.8, 2);
+    m.w.upper = upper;
+}
+
+void mosque(Mason m, float w) {
+    float y = stand(m, w, w, 0.4 + m.p.plinth * 0.4);
+    float h = m.storey * (1.6 + m.p.floors * 0.1);
+    Body b = body(m, 0, 0, y, w, w * 0.9, 2);
+    b.storey = h * 0.5;
+    b.lean = m.batter * h;
+    walls(m, b);
+    flat(m, 0, 0, top_w(b), top_d(b), y + h);
+    // the great door, higher than the wall
+    float iw = w * 0.34;
+    float z = w * 0.45 + 0.6;
+    csg.Solid iwan = painted(put(csg.box(iw, h * 1.25 + 0.6, 1.8, m.w.wall), 0, y + h * 0.62 - 0.3, z), m.w.wall, m.wall);
+    iwan = cut(iwan, painted(put(slab(m.w.roof, outline(m.w.door, iw * 0.66, h * 0.98, m.lod), 1.4), 0, y, z + 0.6), m.w.roof, m.roof));
+    m.done.push(iwan);
+    m.keep(put(slab("door", outline(m.w.door, 1.3, 2.5, m.lod), 0.2), 0, y, z - 0.05), "door", m.trim);
+    if (m.lod == 0) frame(m, m.w.door, iw * 0.66, h * 0.98, 0, y, z + 0.9);
+    float r = w * 0.27;
+    domed(m, 0, y + h, -w * 0.04, r, true);
+    if (m.p.shape > 1) for (int i = 0; i < 4; i++) domed(m, (i % 2 == 0 ? 1.0 : -1.0) * w * 0.36, y + h + 0.1, (i < 2 ? 1.0 : -1.0) * w * 0.3, w * 0.09, false);
+    int masts = m.p.towers < 2 ? 1 : m.p.towers < 5 ? 2 : 4;
+    float up = h * (2.1 + m.p.rise * 0.18);
+    float t = 0.5 + w * 0.022;
+    for (int i = 0; i < masts; i++) {
+        float x = (i % 2 == 0 ? 1.0 : -1.0) * (w * 0.5 + t + 0.4);
+        float mz = (i < 2 ? 1.0 : -1.0) * w * 0.42;
+        m.pole(m.w.wall, m.wall, x, -1.5, mz, t * 1.15, t * 0.85, up + 1.5, m.lod == 0 ? 12 : 6);
+        for (int k = 1; k <= 2; k++) m.pole("trim", m.trim, x, up * 0.45 * k + up * 0.08, mz, t * 1.1, t * 1.7, 0.6, m.lod == 0 ? 12 : 6);
+        if (m.dome == .Half) m.pole(m.w.roof, m.roof, x, up, mz, t * 1.05, 0.0, t * 4.5, m.lod == 0 ? 12 : 6);
+        else domed(m, x, up, mz, t * 1.1, false);
+    }
+}
+
+void onions(Mason m, float w) {
+    float s = w * 0.7;
+    float y = stand(m, s, s, 0.6);
+    float h = m.storey * (1.9 + m.p.floors * 0.12);
+    Body b = body(m, 0, 0, y, s, s, 2, true);
+    b.storey = h * 0.5;
+    m.window = .Round;
+    walls(m, b);
+    roof(m, .Hip, 0, 0, s, s, y + h);
+    float r = s * 0.17;
+    int[] tints = [m.roof, 0x3A7AB0, 0xD8A838, 0x3E8A5A, 0xB04434];
+    int own = m.roof;
+    int n = m.p.towers < 2 ? 1 : 5;
+    for (int i = 0; i < n; i++) {
+        float x = i == 0 ? 0.0 : (i % 2 == 0 ? 0.3 : -0.3) * s;
+        float z = i == 0 ? 0.0 : (i < 3 ? 0.3 : -0.3) * s;
+        float up = h + (i == 0 ? s * 0.55 : s * 0.24) + m.p.rise * 0.15;
+        m.pole(m.w.upper, m.upper, x, y + h - 0.4, z, r * (i == 0 ? 1.1 : 0.75), r * (i == 0 ? 1.1 : 0.75), up - h + 0.4, m.lod == 0 ? 12 : 8);
+        m.roof = tints[(i + m.p.seed) % 5];
+        domed(m, x, y + up, z, r * (i == 0 ? 1.3 : 0.9), false);
+    }
+    m.roof = own;
+}
+
+void pyramid(Mason m, float w) {
+    int n = 4 + m.p.tiers;
+    float size = w * 1.5;
+    float step = 1.3 * knob(m.p.rise, 7, 0.7, 1.6);
+    float left = w * 0.5;
+    for (int i = 0; i < n; i++) {
+        float s = lerp(size, left, float(i) / n);
+        m.keep(loft(m.w.wall, [ring4(s, s, i == 0 ? -1.5 : step * i), ring4(s - 0.5, s - 0.5, step * (i + 1))]), m.w.wall, i % 2 == 1 ? m.upper : m.wall);
+        if (m.lod == 0 && m.s.ornament > 2) m.box("trim", m.trim, 0, step * (i + 1) - 0.25, 0, s - 0.3, 0.25, s - 0.3);
+    }
+    float top = step * n;
+    int sides = m.p.shape < 4 ? 1 : 4;
+    for (int side = 0; side < sides; side++) {
+        float run = (size - left) * 0.5 + 0.9;
+        csg.Solid ramp = slab(m.w.base, [0.0, 0.0, run, 0.0, 0.0, top], w * 0.26);
+        ramp = turn(put(turn(ramp, 0, -90, 0), 0, 0, left * 0.5), 0, side * 90.0, 0);
+        m.keep(ramp, "carved", m.base);
+        if (m.lod == 0) for (int k = 0; k < 2; k++) {
+            csg.Solid rail = slab(m.w.base, [0.0, 0.3, run + 0.3, 0.0, 0.0, top + 0.5], 0.4);
+            m.keep(turn(put(turn(rail, 0, -90, 0), (k == 0 ? 0.5 : -0.5) * w * 0.29, 0, left * 0.5), 0, side * 90.0, 0), m.w.base, m.trim);
+        }
+    }
+    Body b = body(m, 0, 0, top, left * 0.72, left * 0.6, 1, true);
+    b.lean = 0.12;
+    walls(m, b);
+    flat(m, 0, 0, top_w(b), top_d(b), top_of(b));
+    m.box("carved", m.trim, 0, top_of(b) + 0.4, 0, left * 0.6, 1.4 + m.p.rise * 0.2, 0.5);
+}
+
+void pagoda(Mason m, float w, float plinth) {
+    float y = stand(m, w + 1.0, w + 1.0, max(plinth, 0.4));
+    int n = 3 + m.p.tiers / 2;
+    float eaves = m.eaves;
+    for (int i = 0; i < n; i++) {
+        float s = w * (1.0 - float(i) / n * 0.5);
+        Body b = body(m, 0, 0, y, s * 0.78, s * 0.78, 1, i == 0);
+        b.storey = m.storey * (i == 0 ? 1.0 : 0.75);
+        section(m, b, 0, 1, i == 0 ? m.w.wall : m.w.upper, i == 0 ? m.wall : m.upper);
+        if (m.lod == 0) for (int k = 0; k < 4; k++) m.box("trim", m.trim, (k % 2 == 0 ? 0.39 : -0.39) * s, y, (k < 2 ? 0.39 : -0.39) * s, 0.24, b.storey, 0.24);
+        m.eaves = eaves * (1.0 - i * 0.06);
+        float p = m.pitch;
+        m.pitch = i == n - 1 ? p * 1.3 : p * 0.55;
+        curled(m, 0, 0, b.w, b.w, top_of(b), false);
+        m.pitch = p;
+        y = top_of(b) + b.w * 0.5 * p * 0.55 * (i == n - 1 ? 2.4 : 0.55);
+    }
+    m.eaves = eaves;
+    m.pole("trim", 0xD8A838, 0, y - 0.6, 0, 0.2, 0.05, 2.0 + w * 0.2, 6);
+    if (m.lod == 0) for (int i = 0; i < 4; i++) m.pole("trim", 0xD8A838, 0, y + 0.1 + i * 0.4, 0, 0.42 - i * 0.07, 0.38 - i * 0.07, 0.14, 8);
+}
+
+void gopuram(Mason m, float w, float d) {
+    float base = w * 0.8;
+    float deep = base * 0.62;
+    float y = stand(m, base, deep, 0.5);
+    Body b = body(m, 0, 0, y, base, deep, 1, true);
+    b.storey = m.storey * 1.3;
+    walls(m, b);
+    y = top_of(b);
+    int n = 4 + m.p.tiers;
+    float step = 1.5 * knob(m.p.rise, 7, 0.75, 1.5);
+    int[] tints = [m.upper, m.roof, m.trim, 0x5AA0A8, 0xE0A050];
+    for (int i = 0; i < n; i++) {
+        float t = 1.0 - float(i) / n * 0.62;
+        m.keep(loft("carved", [ring4(base * t, deep * t, y), ring4(base * t - 0.5, deep * t - 0.4, y + step)]), "carved", tints[i % 2]);
+        m.box("trim", tints[2], 0, y - 0.08, 0, base * t + 0.3, 0.2, deep * t + 0.3);
+        if (m.lod == 0) {
+            int k = 7 - i / 2;                              // a row of small shrines on each
+            for (int j = 0; j < k; j++) for (int side = 0; side < 2; side++) {
+                float x = ((float(j) + 0.5) / k - 0.5) * base * t;
+                m.pole("carved", tints[(i + j) % 5], x, y + 0.1, (side == 0 ? 0.5 : -0.5) * deep * t - (side == 0 ? 0.1 : -0.1), 0.3, 0.16, step * 0.72, 6);
+            }
+        }
+        y += step;
+    }
+    float l = base * 0.42;                                  // a barrel, and pots on it
+    float[] arc = [];
+    for (int i = 0; i <= 8; i++) { arc.push(cos(PI * i / 8.0) * deep * 0.24); arc.push(sin(PI * i / 8.0) * deep * 0.3); }
+    m.keep(put(turn(slab("carved", arc, l), 0, 90, 0), 0, y, 0), "carved", m.roof);
+    if (m.lod < 2) for (int i = 0; i < 5; i++) m.pole("trim", 0xD8A838, (float(i) / 4.0 - 0.5) * l * 0.9, y + deep * 0.29, 0, 0.12, 0.0, 0.9, 6);
+}
+
+void stupa(Mason m, float w) {
+    float r = w * 0.5;
+    for (int i = 0; i < 3; i++) m.box(m.w.base, i == 1 ? m.trim : m.base, 0, i == 0 ? -1.0 : i * 0.7, 0, w * (1.35 - i * 0.15), i == 0 ? 1.7 : 0.7, w * (1.35 - i * 0.15));
+    float y = 2.1;
+    float[] bell = [0.0, 0.0, r, 0.0, r * 1.02, r * 0.25, r * 0.95, r * 0.6, r * 0.7, r * 0.95, r * 0.34, r * 1.12, 0.0, r * 1.14];
+    m.keep(put(csg.rotate_extrude(bell, 360.0, m.lod == 0 ? 20 : 10, "plaster"), 0, y, 0), "plaster" + SOFT, mix(m.wall, 0xFFFFFF, 0.5));
+    y += r * 1.1;
+    m.box("trim", 0xD8A838, 0, y, 0, r * 0.62, r * 0.38, r * 0.62);
+    if (m.lod == 0) for (int side = 0; side < 4; side++) {             // eyes that see all
+        float a = side * 90.0;
+        for (int k = 0; k < 2; k++) m.keep(turn(put(csg.box(r * 0.14, r * 0.05, 0.05, "trim"), (k == 0 ? 0.5 : -0.5) * r * 0.3, y + r * 0.2, r * 0.31), 0, a, 0), "trim", 0x2A3A6A);
+    }
+    y += r * 0.38;
+    int n = m.lod == 0 ? 9 : 4;
+    float high = r * 1.5 * m.grow;
+    for (int i = 0; i < n; i++) m.pole("trim", 0xD8A838, 0, y + high * i / n, 0, r * 0.3 * (1.0 - float(i) / n) + 0.05, r * 0.24 * (1.0 - float(i) / n) + 0.04, high / n * 0.85, 10);
+    m.pole("trim", 0xD8A838, 0, y + high, 0, 0.1, 0.0, r * 0.3, 6);
+}
+
+void mud(Mason m, float w, float d) {
+    float h = m.storey * 1.7;
+    Body b = body(m, 0, 0, 0, w, d * 1.1, 1, false);
+    b.storey = h;
+    b.blind = m.p.shape < 4;
+    b.lean = 0.35;
+    walls(m, b);
+    flat(m, 0, 0, top_w(b), top_d(b), h);
+    int n = m.p.towers > 4 ? 5 : 3;
+    for (int i = 0; i < n; i++) {
+        float x = (float(i) / (n - 1) - 0.5) * (w - 1.6);
+        float up = h * (i == n / 2 ? 1.75 : 1.4) + m.p.rise * 0.2;
+        float s = i == n / 2 ? 3.0 : 2.2;
+        float z = d * 0.55;
+        m.keep(put(loft(m.w.wall, [ring4(s, s, -1.5), ring4(s * 0.78, s * 0.78, up * 0.72), ring4(s * 0.42, s * 0.42, up * 0.93), ring4(0.1, 0.1, up)]), x, 0, z), m.w.wall, m.wall);
+        if (m.lod == 0) for (int k = 1; k < int(up * 0.75); k++) m.keep(put(csg.box(s + 0.8, 0.14, 0.14, "trim"), x, k * 1.0 + 0.4, z + s * 0.3), "trim", m.trim);
+        m.keep(put(csg.sphere(0.24, 8, "plaster"), x, up + 0.1, z), "plaster", 0xF4F0E4);
+    }
+    m.keep(put(slab("door", outline(.Pointed, 1.5, 2.8, m.lod), 0.4), 0, 0, d * 0.55 + 1.35), "door", m.trim);
+}
+
+void raised(Mason m, float w, float d) {
+    float s = w * 0.62;
+    float stilts = m.w.stilts;
+    m.w.stilts = max(stilts, 1.4);
+    float y = stand(m, s, s * 0.8);
+    m.w.stilts = stilts;
+    Body b = body(m, 0, 0, y, s, s * 0.8, 1, true);
+    walls(m, b);
+    float e = m.eaves;
+    m.eaves = e * 1.3;
+    roof(m, m.top == .Flat ? .Gable : m.top, 0, 0, b.w, b.d, top_of(b), m.top == .Curled ? 1 : 2);
+    m.eaves = e;
+    columns(m, -s * 0.5 - 0.3, s * 0.4 + 0.5, s * 0.5 + 0.3, s * 0.4 + 0.5, y, m.storey, 4, 0.13);
+    float z = s * 0.4 + 6.0;                                // the gate that one comes through
+    float high = 4.4;
+    for (int i = 0; i < 2; i++) m.pole("trim", 0xC03A28, (i == 0 ? 1.7 : -1.7), -1, z, 0.2, 0.17, high + 1.0);
+    m.box("trim", 0xC03A28, 0, high * 0.76, z, 4.0, 0.24, 0.2);
+    m.box("trim", 0xC03A28, 0, high, z, 5.2, 0.34, 0.36);
+    m.box("trim", 0x2A2420, 0, high + 0.34, z, 5.6, 0.14, 0.46);
+}
+
+void stave(Mason m, float w) {
+    float y = stand(m, w, w * 1.3, 0.5);
+    float s = w * 1.25;
+    int n = 3 + m.p.tiers / 4;
+    for (int i = 0; i < n; i++) {                           // each roof looks out of the one below
+        float t = pow(0.68, i);
+        Body b = body(m, 0, 0, y, s * t, s * t * 1.3, 1, i == 0);
+        b.storey = m.storey * (i == 0 ? 1.1 : 0.9) * (1.0 - i * 0.1);
+        b.blind = i > 0;
+        walls(m, b);
+        float e = m.eaves;
+        m.eaves = 0.55;
+        roof(m, i == n - 1 ? .Gable : .Hip, 0, 0, b.w, b.d, top_of(b), 2);
+        m.eaves = e;
+        y = top_of(b) + s * t * 0.5 * m.pitch * 0.4;
+    }
+    float top = y + 0.6;
+    m.pole(m.w.roof, m.roof, 0, top, 0, 0.8, 0.0, 3.0 + m.p.rise * 0.4, 6);
+    if (m.lod < 2) for (int i = 0; i < 2; i++) {            // dragons on the ends
+        csg.Solid neck = turn(csg.cone(0.2, 1.8, 5, "trim"), i == 0 ? 50 : -50, 0, 0);
+        m.keep(put(neck, 0, y + 0.1, (i == 0 ? 1.0 : -1.0) * s * 0.42), "trim", m.trim);
+    }
+}
+
+void stones(Mason m, float r, float h) {
+    int n = 8 + m.p.towers;
+    for (int i = 0; i < n; i++) {
+        float a = TAU * i / n;
+        float up = h * m.any(0.8, 1.1);
+        csg.Solid s = turn(put(turn(csg.box(1.1 * m.any(0.8, 1.2), up + 1.0, 0.7, "rubble"), m.any(-4, 4), 0, m.any(-4, 4)), 0, up * 0.5 - 0.5, r), 0, a * 180.0 / PI, 0);
+        m.keep(s, "rubble", m.base);
+        if (m.p.shape < 4 && i % 2 == 0) m.keep(turn(put(csg.box(TAU * r / n + 0.9, 0.5, 0.9, "rubble"), 0, h * 0.98, r * 0.98), 0, (float(i) + 0.5) * 360.0 / n, 0), "rubble", m.base);
+        if (m.s.spikes > 1) m.pole("trim", m.trim, sin(a) * (r + 1.2), -0.5, cos(a) * (r + 1.2), 0.14, 0.0, h * 0.8, 5);
+    }
+    float hut = r * 0.42;                                   // a house for whoever they bring it to
+    m.pole(m.w.wall, m.wall, 0, -1, 0, hut, hut * 0.95, m.storey * 0.8 + 1.0, m.lod == 0 ? 14 : 8);
+    m.pole(m.w.roof, m.roof, 0, m.storey * 0.7, 0, hut * 1.45, 0.0, hut * 1.5 * m.pitch, m.lod == 0 ? 14 : 8);
+    m.keep(put(slab("door", outline(m.w.door, 1.0, m.storey * 0.62, m.lod), 0.4), 0, 0, hut), "door", m.trim);
+}
+
+void spires(Mason m, float w) {
+    float y = stand(m, w * 0.9, w * 0.9, 0.5 + m.p.plinth * 0.3);
+    int n = 4 + m.p.towers / 2;
+    float h = w * (1.1 + m.p.rise * 0.15);
+    float r = w * 0.17;
+    for (int i = 0; i <= n; i++) {
+        float a = TAU * i / n;
+        bool middle = i == n;
+        float x = middle ? 0.0 : sin(a) * w * 0.32;
+        float z = middle ? 0.0 : cos(a) * w * 0.32;
+        float up = middle ? h : h * (0.42 + 0.12 * (i % 3));
+        float s = middle ? r * 1.35 : r * 0.8;
+        m.pole(m.w.wall, m.wall, x, y - 0.5, z, s, s * 0.7, up * 0.55 + 0.5, m.lod == 0 ? 12 : 6);
+        m.pole(m.w.upper, m.upper, x, y + up * 0.55, z, s * 0.85, s * 0.6, up * 0.12, m.lod == 0 ? 12 : 6);
+        m.pole(m.w.roof, m.roof, x, y + up * 0.67, z, s * 0.95, 0.0, up * 0.6, m.lod == 0 ? 12 : 6);
+        if (m.lod < 2) for (int k = 0; k < 6; k++) {        // tall windows
+            float b = TAU * (float(k) + 0.5) / 6.0;
+            csg.Solid pane = turn(slab("lit", outline(m.window == .Band ? .Pointed : m.window, s * 0.32, up * 0.3, 1), 0.2), 0, b * 180.0 / PI, 0);
+            m.keep(put(pane, x + sin(b) * s * 0.88, y + up * 0.14, z + cos(b) * s * 0.88), "lit", mix(m.glow, 0xFFFFFF, 0.4));
+        }
+    }
+    m.keep(put(slab("door", outline(.Pointed, w * 0.13, w * 0.24, m.lod), 0.5), 0, y, w * 0.32 + r * 0.72), "door", m.trim);
+}
+
+// ---------------------------------------------------------------------------
+// All of it
+// ---------------------------------------------------------------------------
+
+int mix(int a, int b, float t) {
+    int c = 0;
+    for (int shift = 0; shift < 24; shift += 8) {
+        float from = float((a >> shift) & 255);
+        c += genes.clampi(int(from + (float((b >> shift) & 255) - from) * t + 0.5), 0, 255) << shift;
+    }
+    return c;
+}
+
+Mason mason(Genome g, int lod, bool rooms) {
+    Decoded d = decode(g);
+    PlanGenes p = d.plan;
+    StyleGenes s = d.style;
+    SkinGenes k = d.skin;
+    Ways w = WAYS[p.culture];
+    if (k.wall > 8) { w.wall = WALLS[k.wall - 9]; w.upper = w.wall; }
+    float light = genes.span(k.light, 3, 0.86, 1.08);
+    int wall = k.wall_paint < 6 ? w.walls[k.wall_paint % 3] : genes.packed(genes.colour(k.wall_hue, 31, k.wall_sat, k.wall_val));
+    int upper = w.upper == w.wall ? wall : k.wall_paint < 6 ? w.walls[1] : mix(wall, 0xFFFFFF, 0.3);
+    if (w.upper == "board" && w.upper != w.wall) upper = w.trims[k.trim_paint % 3];
+    Mason m = Mason{
+        .p = p, .s = s, .k = k, .w = w, .rng = math.rng(p.seed * 7919 + 11), .lod = lod, .rooms = rooms, .done = [], .lamps = [],
+        .wall = bright(wall, light), .upper = bright(upper, light),
+        .roof = bright(k.roof_paint < 6 ? w.roofs[k.roof_paint % 3] : genes.packed(genes.colour(k.roof_hue, 31, k.roof_sat, k.roof_val)), light),
+        .trim = k.trim_paint < 6 ? w.trims[k.trim_paint % 3] : genes.packed(genes.hsv(float(k.trim_hue) * 22.5, 0.6, 0.7)),
+        .base = w.base == w.wall ? bright(wall, light * 0.86) : 0xA8A298, .glow = genes.packed(genes.hsv(float(k.glow_hue) * 11.25, 0.75, 1.0)),
+        .top = s.roof <= 5 ? w.top : Roof(s.roof - 6), .window = s.window <= 8 ? w.window : Opening(s.window - 9), .column = s.columns <= 3 ? w.column : Column(s.columns - 4),
+        .dome = s.dome <= 2 ? w.dome : Dome(s.dome - 3), .storey = w.storey * knob(p.storey, 7, 0.86, 1.22), .pitch = w.pitch * knob(s.pitch, 7, 0.75, 1.3),
+        .eaves = w.eaves * knob(s.eaves, 7, 0.6, 1.5), .curl = w.curl * knob(s.curl, 7, 0.5, 1.7), .batter = w.batter * knob(s.batter, 3, 0.6, 1.4), .grow = knob(p.rise, 7, 0.75, 1.4)
+    };
+    if (w.top != m.top) {                                   // a roof from elsewhere brings its slope
+        if (m.top != .Flat && m.pitch < 0.45) m.pitch = 0.8;
+        if (m.top == .Curled) { m.curl = 0.8; m.eaves = max(m.eaves, 0.8); }
+    }
+    return m;
+}
+
+int bright(int c, float k) {
+    return k <= 1.0 ? mix(0, c, k) : mix(c, 0xFFFFFF, k - 1.0);
+}
+
+// lod: 0 near, 1, 2 far. rooms: with floors and open doors and windows, to walk in. solids: keeps them
+// for collisions; they belong to the function that made them
+Building build(Genome g, int lod = 0, bool rooms = false, bool solids = false) {
+    Mason m = mason(g, lod, rooms);
+    float w = 8.0 * knob(m.p.width, 15, 0.65, 1.7);
+    float d = 6.6 * knob(m.p.depth, 7, 0.75, 1.35);
+    int floors = 1 + m.p.floors / 3;
+    switch! (Use(m.p.use)) {
+        case .Hut:      hut(m);
+        case .House:    house(m, w, d, floors, false);
+        case .Manor:    house(m, w * 1.7, d * 1.35, floors + 1, false);
+        case .Shop:     house(m, w * 0.85, d, floors, true); sign(m, w * 0.85, d);
+        case .Inn:      house(m, w * 1.35, d * 1.2, floors + 1, true); sign(m, w * 1.35, d * 1.2);
+        case .Workshop: workshop(m, w, d);
+        case .Barn:     barn(m, w * 1.3, d * 1.1);
+        case .Tower:    tower(m, w);
+        case .Castle:   castle(m, w);
+        case .Hall:     hall(m, w * 1.9, d * 1.7, false);
+        case .Palace:   hall(m, w * 1.9, d * 1.7, true);
+        case .Temple:   temple(m, w * 1.5, d * 1.5);
+        case .Shrine:   temple(m, w * 0.7, d * 0.7);
+        case .Market:   market(m, w * 1.3, d);
+        case .Gate:     gate(m, w);
+        case .Monument: monument(m, w);
+    }
+    return finish(m, solids);
+}
+
+// Ruins it, spreads the textures and puts what is of one material together
+Building finish(Mason m, bool solids) {
+    if (m.k.ruin > 5) ruined(m);
+    Building b = Building{ .parts = [], .solids = [], .lamps = m.lamps };
+    map[string]csg.MeshData parts = {};
+    for (csg.Solid s : m.done) {
+        if (s.polygons == 0) { csg.free_solid(s); continue; }
+        b.wide = max(b.wide, max(s.max_x, -s.min_x) * 2.0);
+        b.deep = max(b.deep, max(s.max_z, -s.min_z) * 2.0);
+        b.high = max(b.high, s.max_y);
+        for (csg.MeshData one : csg.to_parts(s)) {
+            if (one.material[one.material.len - 1] == 126) {
+                one.material = one.material[:one.material.len - 1];
+                soften(one);
+            }
+            if (!parts.has(one.material)) {
+                parts[one.material] = csg.MeshData{ .material = one.material, .vertices = [], .indices = [] };
+                b.parts.push(parts[one.material]);
+            }
+            join(parts[one.material], one);
+            b.triangles += one.triangle_count;
+        }
+        if (solids) b.solids.push(s);
+        else csg.free_solid(s);
+    }
+    return b;
+}
+
+// Makes flat faces look round, where they meet at less than about 50 degrees
+void soften(csg.MeshData m) {
+    float[] v = m.vertices;
+    map[int]int[] same = {};                                // the corners at one place
+    int[] keys = [];
+    for (int i = 0; i < v.len; i += 12) {
+        int key = (int(v[i] * 50.0 + 20000.5) << 40) + (int(v[i + 1] * 50.0 + 20000.5) << 20) + int(v[i + 2] * 50.0 + 20000.5);
+        keys.push(key);
+        if (!same.has(key)) same[key] = [];
+        same[key].push(i);
+    }
+    float[] out = [];
+    for (int k, int key : keys) {
+        int i = k * 12 + 3;
+        float x = 0.0;
+        float y = 0.0;
+        float z = 0.0;
+        for (int at : same[key]) {
+            int j = at + 3;
+            if (v[i] * v[j] + v[i + 1] * v[j + 1] + v[i + 2] * v[j + 2] < 0.64) continue;
+            x += v[j]; y += v[j + 1]; z += v[j + 2];
+        }
+        float len = max(sqrt(x * x + y * y + z * z), 0.0001);
+        out.push(x / len); out.push(y / len); out.push(z / len);
+    }
+    for (int k = 0; k < keys.len; k++) for (int i = 0; i < 3; i++) v[k * 12 + 3 + i] = out[k * 3 + i];
+}
+
+// The texture goes on by the place of each corner: up walls, and down roofs
+void join(csg.MeshData to, csg.MeshData from) {
+    int first = to.vertex_count;
+    float size = 1.0 / tile_size(from.material);
+    float[] v = from.vertices;
+    for (int i = 0; i < v.len; i += 12) {
+        float nx = abs(v[i + 3]);
+        float ny = abs(v[i + 4]);
+        float nz = abs(v[i + 5]);
+        bool level = ny > 0.94;
+        bool side = nx > nz;                                // it looks along x
+        v[i + 6] = (level || !side ? v[i] : v[i + 2]) * size;
+        v[i + 7] = (level ? v[i + 2] : -v[i + 1] / max(sqrt(1.0 - ny * ny), 0.35)) * size;
+    }
+    for (float f : v) to.vertices.push(f);
+    for (int i : from.indices) to.indices.push(first + i);
+    to.vertex_count += from.vertex_count;
+    to.triangle_count += from.triangle_count;
+}
+
+// Breaks its top off, along a slope
+void ruined(Mason m) {
+    float high = 0.0;
+    float wide = 0.0;
+    for (csg.Solid s : m.done) { high = max(high, s.max_y); wide = max(wide, max(s.max_x, s.max_z)); }
+    float left = m.k.ruin == 6 ? 0.62 : 0.38;
+    csg.Solid sky = put(turn(painted(csg.box(wide * 8.0, high * 4.0, wide * 8.0, "rubble"), "rubble", mix(m.wall, 0x605850, 0.4)), m.any(-16, 16), m.any(0, 90), m.any(-20, 20)), 0, high * left + high * 2.0, 0);
+    csg.Solid[] kept = [];
+    for (csg.Solid s : m.done) {
+        if (s.max_y < high * left * 0.4) { kept.push(s); continue; }
+        csg.Solid rest = csg.difference(s, sky);
+        csg.free_solid(s);
+        if (rest.polygons > 0) kept.push(rest);
+        else csg.free_solid(rest);
+    }
+    csg.free_solid(sky);
+    m.done = kept;
+    m.lamps = [];
+    for (int i = 0; i < 7; i++) m.keep(put(turn(csg.box(m.any(0.4, 1.1), m.any(0.3, 0.8), m.any(0.4, 1.0), "rubble"), m.any(-30, 30), m.any(0, 90), m.any(-30, 30)), m.any(-0.6, 0.6) * wide, 0.1, m.any(0.4, 0.7) * wide), "rubble", m.wall);
+}
+
+// Its main colour, 0xRRGGBB, for maps and for what is too far to draw
+int tone(Genome g) {
+    return mason(g, 2, false).wall;
+}
+
+// ---------------------------------------------------------------------------
+// Where they stand
+// ---------------------------------------------------------------------------
+
+// For each culture: how warm, wet and high its home is, 0 to 1.
+const float[][] HOMES = [
+    [0.45, 0.6, 0.2], [0.25, 0.6, 0.3], [0.3, 0.6, 0.75], [0.4, 0.65, 0.05], [0.7, 0.4, 0.2], [0.75, 0.3, 0.3], [0.7, 0.4, 0.2], [0.45, 0.55, 0.2],
+    [0.5, 0.5, 0.2], [0.2, 0.5, 0.2], [0.65, 0.35, 0.35], [0.9, 0.1, 0.2], [0.75, 0.15, 0.5], [0.95, 0.15, 0.2], [0.9, 0.45, 0.3], [0.9, 0.1, 0.1],
+    [0.85, 0.45, 0.2], [0.95, 0.6, 0.2], [0.95, 0.85, 0.15], [0.2, 0.25, 0.95], [0.55, 0.55, 0.35], [0.5, 0.7, 0.3], [0.95, 0.9, 0.05], [0.9, 0.8, 0.3],
+    [0.75, 0.15, 0.6], [0.5, 0.6, 0.15], [0.55, 0.5, 0.1], [0.5, 0.5, 0.2], [0.55, 0.75, 0.35], [0.3, 0.4, 0.85], [0.6, 0.25, 0.5], [0.6, 0.6, 0.1]
+];
+
+// How well a culture's ways suit a place, 0 to 1. The numbers are those of flora_genes.suits
+float suits(Culture c, float warmth, float water, float altitude) {
+    float[] home = HOMES[int(c)];
+    float off = (home[0] - warmth) * (home[0] - warmth) + (home[1] - water) * (home[1] - water) + (home[2] - altitude) * (home[2] - altitude) * 0.7;
+    return pow(2.718, -off * 7.0);
+}
+
+// Another building of the same town: its culture and colours, in another size. use: a Use, or -1
+// for what towns have most of
+Genome neighbour(Genome g, math.Rng rng, int use = -1) {
+    if (use < 0) {
+        float at = rng.next_float();
+        use = int(at < 0.55 ? Use.House : at < 0.72 ? Use.Shop : at < 0.8 ? Use.Inn : at < 0.88 ? Use.Manor : at < 0.94 ? Use.Workshop : Use.Barn);
+    }
+    Decoded d = decode(g);
+    d.plan = genes.decode<PlanGenes>(PLAN, genes.random(rng)) with { culture = d.plan.culture, use = use, storey = d.plan.storey };
+    d.style = d.style with { window_wide = rng.next_int(2, 5), spacing = rng.next_int(2, 5), balcony = rng.next_int(0, 3), chimney = rng.next_int(0, 3), pitch = genes.clampi(d.style.pitch + rng.next_int(-1, 1), 0, 7) };
+    d.skin = d.skin with { wall_paint = d.skin.wall_paint > 5 ? d.skin.wall_paint : rng.next_int(0, 5), wall_val = genes.clampi(d.skin.wall_val + rng.next_int(-1, 1), 0, 7), light = rng.next_int(0, 3), lit = rng.next_int(0, 5) };
+    return encode(d);
+}
+
+// ---------------------------------------------------------------------------
+// Chance, and what comes of parents
+// ---------------------------------------------------------------------------
+
+// The same building without what its culture doesn't do
+Genome natural(Genome g, math.Rng rng) {
+    Decoded d = decode(g);
+    d.style = d.style with { roof = 0, window = 0, columns = 0, dome = 0, frame = 0, crown = 0, spikes = rng.next_int(0, 5) == 0 ? 2 : 0 };
+    d.skin = d.skin with { wall = 0, wall_paint = rng.next_int(0, 5), roof_paint = rng.next_int(0, 5), trim_paint = rng.next_int(0, 5), ruin = 0, glow = d.plan.culture == int(Culture.Cyber) ? 6 : 0 };
+    return encode(d);
+}
+
+// strange: how often one is of a fantasy culture, or mixes the ways of several. use and culture: a
+// Use and a Culture, or any
+Genome random(math.Rng rng, int use = -1, int culture = -1, float strange = 0.2) {
+    Genome g = Genome{ .plan = genes.random(rng), .style = genes.random(rng), .skin = genes.random(rng) };
+    bool odd = rng.next_float() < strange;
+    if (culture < 0) culture = odd ? rng.next_int(0, 31) : rng.next_int(0, EARTH - 1);
+    g.plan = genes.write(g.plan, PLAN[0], culture);
+    if (use >= 0) g.plan = genes.write(g.plan, PLAN[1], use);
+    return odd && rng.next_bool() ? g : natural(g, rng);
+}
+
+Genome crossover(Genome a, Genome b, math.Rng rng, bool blend = true) {
+    return Genome{ .plan = genes.cross(PLAN, a.plan, b.plan, rng, blend), .style = genes.cross(STYLE, a.style, b.style, rng, blend), .skin = genes.cross(SKIN, a.skin, b.skin, rng, blend) };
+}
+
+// For the same use, unless lock_use is false. exotic: also with parts from elsewhere
+Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_use = true, float drama = 0.0, bool exotic = false) {
+    genes.Drift d = genes.Drift{ .rate = rate, .drama = drama, .lock = lock_use, .exotic = exotic };
+    return Genome{ .plan = genes.mutate(PLAN, g.plan, rng, d), .style = genes.mutate(STYLE, g.style, rng, d), .skin = genes.mutate(SKIN, g.skin, rng, d) };
+}
+
+Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool lock_use = true, float drama = 0.0, bool exotic = false) {
+    return mutate(crossover(a, b, rng), rng, mutation_rate, lock_use, drama, exotic);
+}
+
+// 0 to 1: a fifth each is the use and the culture, the rest what the genes mean
+float similarity(Genome a, Genome b) {
+    return (use(a) == use(b) ? 0.2 : 0.0) + (culture(a) == culture(b) ? 0.2 : 0.0)
+        + (genes.likeness(PLAN, a.plan, b.plan) + genes.likeness(STYLE, a.style, b.style) + genes.likeness(SKIN, a.skin, b.skin)) * 0.2;
+}
+
+string to_hex(Genome g) {
+    return genes.to_hex(all(g));
+}
+
+Genome! from_hex(string s) {
+    return of(try genes.from_hex(s, 3));
+}
+
+// A plain one, all knobs in the middle
+Genome plain(Use use, Culture culture, int seed = 5) {
+    return encode(Decoded{
+        .plan = PlanGenes{ .culture = int(culture), .use = int(use), .width = 7, .depth = 3, .floors = 3, .storey = 3, .towers = 3, .rise = 3, .plinth = 1, .tiers = 3, .porch = 1, .seed = seed },
+        .style = StyleGenes{ .pitch = 3, .eaves = 3, .curl = 3, .window_wide = 3, .window_high = 3, .spacing = 3, .balcony = 1, .chimney = 2, .batter = 1, .ornament = 3 },
+        .skin = SkinGenes{ .light = 2, .lit = 2, .glow = culture == .Cyber ? 6 : 0 }
+    });
+}
+
+const string[] PEOPLES = ["English", "Nordic", "Alpine", "Hanseatic", "Mediterranean", "Greek", "Roman", "Gothic", "French", "Russian", "Ottoman", "Arab", "Persian", "Sahel", "African", "Egyptian",
+    "Mughal", "Dravidian", "Thai", "Tibetan", "Chinese", "Japanese", "Oceanic", "Maya", "Pueblo", "Colonial", "Art Deco", "modern", "elven", "dwarven", "orcish", "cyberpunk"];
+const string[] USES = ["hut", "house", "manor", "shop", "inn", "workshop", "barn", "tower", "castle", "town hall", "palace", "temple", "shrine", "market hall", "gate", "monument"];
+const string[] TEMPLES = ["church", "temple", "domed temple", "onion church", "step pyramid", "pagoda", "gopuram", "stupa", "mud mosque", "shrine", "stave church", "stone circle", "hall of spires"];
+
+// "ruined Gothic church", "large Japanese house with timbers"
+string describe(Genome g) {
+    Decoded d = decode(g);
+    string s = d.skin.ruin > 5 ? "ruined " : "";
+    s += d.plan.width >= 12 ? "large " : d.plan.width <= 3 ? "small " : "";
+    s += PEOPLES[d.plan.culture] + " ";
+    if (d.plan.use == int(Use.Temple)) s += WAYS[d.plan.culture].faith == .Domes && (d.plan.culture == int(Culture.Ottoman) || d.plan.culture == int(Culture.Arab) || d.plan.culture == int(Culture.Persian) || d.plan.culture == int(Culture.Mughal)) ? "mosque" : TEMPLES[int(WAYS[d.plan.culture].faith)];
+    else s += USES[d.plan.use];
+    if (d.style.roof > 5) s += " with a " + lower(string(Roof(d.style.roof - 6))) + " roof";
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// Presets
+// ---------------------------------------------------------------------------
+
+string[] preset_names() {
+    return ["cottage", "farm", "chalet", "gabled_house", "villa", "chateau", "townhouse", "adobe", "longhouse", "round_hut", "teahouse", "windmill", "tavern", "bazaar",
+            "castle", "samurai_castle", "town_hall", "capitol", "palace", "cathedral", "stave_church", "onion_church", "greek_temple", "roman_temple", "egyptian_temple",
+            "mosque", "blue_mosque", "mud_mosque", "taj", "gopuram", "pagoda", "stupa", "shrine", "step_pyramid", "stone_circle", "triumphal_arch", "torii", "obelisk",
+            "skyscraper", "office", "elven_hall", "dwarven_hold", "orc_fort", "neon_tower", "ruined_abbey"];
+}
+
+// The cottage for a name that it doesn't know
+Genome preset(string name) {
+    switch (lower(name)) {
+        case "farm":            return like(.Barn, .Colonial, 0, 9) with { skin = genes.encode(SKIN, SkinGenes{ .wall_paint = 7, .wall_hue = 0, .wall_sat = 2, .wall_val = 3, .light = 2 }) };
+        case "chalet":          return like(.House, .Alpine, 0, 10, 3);
+        case "gabled_house":    return like(.Shop, .Hanseatic, 0, 4, 7);
+        case "villa":           return like(.Manor, .Mediterranean, 3, 5, 2);
+        case "chateau":         return like(.Palace, .French, 0, 6, 2);
+        case "townhouse":       return like(.House, .French, 0, 5, 7);
+        case "adobe":           return like(.House, .Pueblo, 3, 8, 3);
+        case "longhouse":       return like(.House, .Nordic, 0, 13, 0);
+        case "round_hut":       return like(.Hut, .African, 7, 7, 0);
+        case "teahouse":        return like(.House, .Japanese, 0, 6, 0);
+        case "windmill":        return like(.Workshop, .Hanseatic, 6, 8, 4);
+        case "tavern":          return like(.Inn, .English, 0, 7, 3);
+        case "bazaar":          return like(.Market, .Persian, 0, 9);
+        case "castle":          return like(.Castle, .Gothic, 0, 8, 4, 5, 5);
+        case "samurai_castle":  return like(.Castle, .Japanese, 1, 8, 4, 6, 4);
+        case "town_hall":       return like(.Hall, .Hanseatic, 0, 7, 3, 3, 3);
+        case "capitol":         return like(.Palace, .Colonial, 0, 6, 3, 4, 6);
+        case "palace":          return like(.Palace, .Mughal, 0, 6, 3, 3, 4);
+        case "cathedral":       return like(.Temple, .Gothic, 5, 10, 6, 6, 7);
+        case "stave_church":    return like(.Temple, .Nordic, 0, 8, 3, 4);
+        case "onion_church":    return like(.Temple, .Russian, 0, 7, 3, 3, 5);
+        case "greek_temple":    return like(.Temple, .Greek, 0, 9, 3);
+        case "roman_temple":    return like(.Temple, .Roman, 6, 9, 3);
+        case "egyptian_temple": return like(.Temple, .Egyptian, 0, 9, 3);
+        case "mosque":          return like(.Temple, .Ottoman, 3, 8, 3, 4, 6);
+        case "blue_mosque":     return like(.Temple, .Persian, 3, 8, 3, 4, 3);
+        case "mud_mosque":      return like(.Temple, .Sahel, 0, 8, 3, 3, 6);
+        case "taj":             return like(.Temple, .Mughal, 3, 9, 3, 5, 6) with { skin = genes.encode(SKIN, SkinGenes{ .wall_paint = 1, .light = 3, .lit = 1 }) };
+        case "gopuram":         return like(.Temple, .Dravidian, 0, 8, 3, 5);
+        case "pagoda":          return like(.Temple, .Chinese, 0, 7, 3, 3, 3, 5);
+        case "stupa":           return like(.Temple, .Tibetan, 0, 8);
+        case "shrine":          return like(.Shrine, .Japanese, 0, 11);
+        case "step_pyramid":    return like(.Temple, .Maya, 0, 9, 3, 4, 3, 5);
+        case "stone_circle":    return like(.Temple, .African, 0, 9);
+        case "triumphal_arch":  return like(.Gate, .Roman, 5, 9, 3, 3, 0);
+        case "torii":           return like(.Gate, .Japanese, 0, 7);
+        case "obelisk":         return like(.Monument, .Egyptian, 0, 7, 3, 6);
+        case "skyscraper":      return like(.Tower, .Deco, 0, 9, 7, 6, 3, 6);
+        case "office":          return like(.Tower, .Modern, 0, 11, 2, 1, 3, 1);
+        case "elven_hall":      return like(.Temple, .Elven, 0, 8, 3, 5, 5);
+        case "dwarven_hold":    return like(.Castle, .Dwarven, 0, 8, 3, 2, 5);
+        case "orc_fort":        return like(.Castle, .Orcish, 0, 6, 1, 4, 5, 5);
+        case "neon_tower":      return like(.Tower, .Cyber, 0, 9, 6, 5, 3, 5);
+        case "ruined_abbey":    return like(.Temple, .Gothic, 5, 8, 4, 3, 3) with { skin = genes.encode(SKIN, SkinGenes{ .light = 1, .ruin = 6 }) };
+        default:                return like(.House, .English, 0, 5, 3);
+    }
+}
+
+// The use, the culture and the genes of the plan that show most; all others in the middle
+Genome like(Use use, Culture culture, int shape = 0, int width = 7, int floors = 3, int rise = 3, int towers = 3, int tiers = 3) {
+    Decoded d = decode(plain(use, culture));
+    d.plan = d.plan with { shape = shape, width = width, floors = floors, rise = rise, towers = towers, tiers = tiers };
+    return encode(d);
+}

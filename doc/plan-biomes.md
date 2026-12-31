@@ -1,6 +1,6 @@
 # Plan: Random Biomes
 
-A draft. Of the modules below, [`std:life/genes`, `std:life/fauna_genes`, `std:life/texture_genes` and `std:life/flora_genes`](API/std/life.md#stdlifegenes) are done. The entries in [todo.md](../todo.md) say what comes first.
+A draft. Of the modules below, [`std:life/genes`, `std:life/fauna_genes`, `std:life/texture_genes`, `std:life/flora_genes` and `std:life/building_genes`](API/std/life.md#stdlifegenes) are done. The entries in [todo.md](../todo.md) say what comes first.
 
 **Goal:** 3 `u64`s describe a whole living world: its ground, rock and water, its plants, its animals, its sky. Every number gives a valid world, and the same number always gives the same one. It works for textures and plants as `std:life/fauna_genes` does for animals.
 
@@ -33,6 +33,7 @@ All without SDL, so they work in tests, in spawned functions and in `loki-tp`.
 | `std:life/fauna_genes` | animals | done |
 | `std:life/texture_genes` | textures from 3 `u64`s | done |
 | `std:life/flora_genes` | plants from 3 `u64`s | done |
+| `std:life/building_genes` | buildings from 3 `u64`s | done |
 | `std:life/biome` | 3 `u64`s, and all of the above from them | new |
 
 A chromosome is a struct whose fields have tags, lowest bits first. Reading, writing, crossing and mutating are then the same few lines for every kind of life:
@@ -54,6 +55,10 @@ Done: `structure`, `colour`, `surface`, with sixteen families. See [its page](AP
 
 Done: `form`, `leaf`, `habit`, with sixteen kinds. See [its page](API/std/life.md#stdlifeflora_genes).
 
+## `std:life/building_genes`: Buildings
+
+Done: `plan`, `style`, `skin`, with sixteen uses and 32 cultures. See [its page](API/std/life.md#stdlifebuilding_genes). For a biome: `suits(culture, warmth, water, altitude)` says who would live there, and `neighbour(g, rng)` gives more of the same town.
+
 ## `std:life/biome`: All Together
 
 | `u64` | Loci |
@@ -66,7 +71,7 @@ Done: `form`, `leaf`, `habit`, with sixteen kinds. See [its page](API/std/life.m
 biome.Genome g = biome.random(rng);                // or biome.from_code("...")
 biome.Kit k = biome.kit(g);                        // species and recipes; no meshes yet
 k.ground; k.cliff; k.shore; k.liquid;              // texture genomes
-k.plants; k.animals;                               // genomes, each with how common it is
+k.plants; k.animals; k.town;                       // genomes, each with how common it is
 k.plants_at(x, z, height, slope, wet);             // which grow here, always the same answer
 k.animals_at(x, z, height, slope, wet);            // herds and flocks
 biome.describe(g);                                 // "cold violet moor with crystal reeds and small grazers"
@@ -87,7 +92,7 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 1. **Join the two versions of `std:life/fauna`:** done, and `std` has its folders.
 2. **`std:life/genes`**, and `std:life/fauna_genes` on it: done.
 3. **`std:life/texture_genes`**: done.
-4. **`std:life/flora_genes`**: done.
+4. **`std:life/flora_genes`** and **`std:life/building_genes`**: done.
 5. **`std:life/biome`**: kit, food, climate rules, presets, code.
 6. **`examples/3d/biome`**: a small valley with everything alive. Keys for a new one, mutate, breed two, copy the code.
 7. **`apps/noise_fly`**: "Random" as a world, with its code in the menu.
