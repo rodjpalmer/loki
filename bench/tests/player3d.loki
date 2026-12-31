@@ -1,4 +1,4 @@
-// std:3d/player3d: every feature of the Walker, the Pilot and the Racer, on and off
+// std:3d/player3d: every feature of the Walker, the Pilot, the Racer and the Boat, on and off
 import "loki:csg";
 import "loki:math";
 import "std:vec3";
@@ -705,3 +705,89 @@ test "flying and driving are the same at any frame rate, and smooth" {
 }
 vec3.Vec3 flown = vec3.zero();
 vec3.Vec3 driven = vec3.zero();
+
+// A lake 5 deep whose shore is at x = 50, rising out of it, with waves of `high`
+player3d.World lake(float high = 0) {
+    return player3d.World{ .ground = (x, z) => max((x - 50) * 0.5, -5), .water = p => high * sin(p.x * 0.4 + sailed * 1.5) };
+}
+float sailed = 0;
+void sail(player3d.Boat b, player3d.Helm h, float seconds, float dt = 1.0 / 60.0) {
+    log = [];
+    for (int i = 0; i < int(round(seconds / dt)); i++) {
+        sailed += dt;
+        b.update(h, dt);
+        for (player3d.Event e : b.events) log.push(e.what);
+    }
+}
+test "a boat: gas, rudder, backwards, and it drifts to a stop" {
+    for (player3d.Boating can : [player3d.basic_boat(), player3d.full_boat()]) {
+        player3d.Boat b = player3d.boat(can, lake(), vec3.of(-200, 9, 0));
+        assert(close(b.pos.y, 0) && !b.aground);
+        sail(b, player3d.Helm{.rudder = 1}, 1);
+        assert(close(b.yaw, 0) && b.speed() < 0.01, "a rudder does nothing in still water");
+        sail(b, player3d.Helm{.gas = 1}, 12);
+        assert(close(b.ahead, can.top, 0.5) && b.pos.z < -80 && close(b.pos.x, -200, 15), format("{} {}", b.ahead, b.pos.str()));
+        sail(b, player3d.Helm{.gas = 1, .rudder = 1}, 1);
+        assert(b.yaw < -0.4 && b.pos.x > -200, "to the right");
+        assert((b.slip < -0.5) == (can.keel > 0), format("it slides outwards: {}", b.slip));
+        if (can.bank > 0) assert(b.up.dot(player3d.right_of(b.yaw)) > 0.08, "and leans into the bend");
+        sail(b, player3d.Helm{}, 20);
+        if (can.coast > 0) assert(b.speed() < 0.3, format("{}", b.speed()));
+        sail(b, player3d.Helm{.gas = -1}, 12);
+        assert(close(b.ahead, -can.reverse, 0.3));
+    }
+}
+test "a boat has a turbo until it is empty" {
+    player3d.Boat b = player3d.boat(player3d.full_boat(), lake(), vec3.of(-200, 0, 0));
+    sail(b, player3d.Helm{.gas = 1, .turbo = true}, 3.5);
+    assert(had(.Boost) && b.ahead > b.can.top + 2);
+    sail(b, player3d.Helm{.gas = 1, .turbo = true}, 6);
+    assert(had(.Empty) && close(b.ahead, b.can.top, 0.6), format("{}", b.ahead));
+}
+test "a boat rides on the waves, and leaps over them at speed" {
+    for (float gas : [0.0, 1.0]) {
+        player3d.Boat b = player3d.boat(player3d.full_boat(), lake(0.8), vec3.of(-200, 0, 0), -PI * 0.5);
+        float most = 0; float off = 0; float steep = 1; int falls = 0;
+        for (int i = 0; i < 600; i++) {
+            sail(b, player3d.Helm{.gas = gas}, 1.0 / 60);
+            if (had(.Splash)) falls++;
+            if (i < 60) continue;
+            most = max(most, b.pos.y); steep = min(steep, b.up.y);
+            off = max(off, abs(b.pos.y - b.water_at(b.pos.x, b.pos.z)));
+        }
+        assert(most > 0.6 && steep < 0.98 && steep > 0.8, format("{} {}", most, steep));
+        assert(gas == 0 ? off < 0.15 && falls == 0 : off < 1.5 && falls > 3, format("{} {}", off, falls));
+    }
+}
+test "a boat stops at the shore, slides along it, and gets off again" {
+    player3d.Boat b = player3d.boat(player3d.full_boat(), lake(), vec3.of(0, 0, 0), -PI * 0.5);      // to +x
+    sail(b, player3d.Helm{.gas = 1}, 10);
+    assert(had(.Bump) && b.pos.x > 40 && b.pos.x < 49.3, b.pos.str());
+    sail(b, player3d.Helm{.gas = -1}, 5);
+    assert(b.pos.x < 40, b.pos.str());
+    b.put(vec3.of(30, 0, 0), -PI * 0.25);                // slantwise
+    sail(b, player3d.Helm{.gas = 1}, 8);
+    assert(b.pos.z < -40 && b.pos.x < 49.3, b.pos.str());
+    b.put(vec3.of(70, 0, 0), 0);
+    assert(b.aground);
+    sail(b, player3d.Helm{.gas = 1}, 3);
+    assert(close(b.pos.z, 0, 0.5) && close(b.pos.y, 10, 0.3), "on land it lies there: " + b.pos.str());
+}
+test "the wind and the current take a boat along" {
+    player3d.World w = lake();
+    w.current = p => vec3.of(-2, 0, 0);
+    player3d.Boat b = player3d.boat(player3d.full_boat(), w, vec3.zero());
+    sail(b, player3d.Helm{}, 5);
+    assert(close(b.pos.x, -5, 0.5), b.pos.str());
+    b = player3d.boat(player3d.basic_boat(), w, vec3.zero());
+    sail(b, player3d.Helm{}, 5);
+    assert(close(b.pos.x, 0));
+}
+test "boats are the same at any frame rate" {
+    for (float dt : [1.0 / 30, 1.0 / 60, 1.0 / 144]) {
+        player3d.Boat b = player3d.boat(player3d.full_boat(), lake(), vec3.of(-200, 0, 0));
+        sail(b, player3d.Helm{.gas = 1, .rudder = 0.5}, 4, dt);
+        if (dt > 0.03) driven = b.pos;
+        assert(close(vec3.distance(b.pos, driven), 0, 1), b.pos.str());
+    }
+}

@@ -111,7 +111,7 @@ For everything in the kit:
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:art/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:game/procgen`, second part: Wave Function Collapse.
-- [ ] People of `std:life/humanoid_genes` in the villages of `std:life/biome` and `apps/fly`, dressed after the culture of the houses.
+- [ ] People of `std:life/humanoid_genes` in the villages of `std:life/biome` and `apps/explorer`, dressed after the culture of the houses.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
@@ -258,8 +258,8 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **`std:life/building_genes`**: sixteen uses in 32 cultures, from huts to cathedrals, with `loki:csg`. See [the page](doc/API/std/life.md#stdlifebuilding_genes).
 - [x] **`std:life/biome`**: a kit of land, water, plants, animals, weather and a town; nineteen presets, `Atlas`, and a code to share. See [the page](doc/API/std/life.md#stdlifebiome).
 - [x] **`examples/3d/biome`**: a world to walk through; keys for a new one, mutate, breed, copy and paste the code.
-- [x] **`apps/fly`** (it was `noise_fly`): random biomes as a world. `B` a new one, `K` copies its code, `L` goes to a copied one, `loki apps/fly biome savanna`.
-- [x] **Real places**: `std:earth/nature` makes a kit from a region of `apps/geofetch` (climate, woods, land cover, species and animals). `apps/fly` shows it over real land, and `K` copies the code of a random biome *like* the Zugspitze.
+- [x] **`apps/explorer`** (it was `noise_fly`): random biomes as a world. `B` a new one, `K` copies its code, `L` goes to a copied one, `loki apps/explorer biome savanna`.
+- [x] **Real places**: `std:earth/nature` makes a kit from a region of `apps/geofetch` (climate, woods, land cover, species and animals). `apps/explorer` shows it over real land, and `K` copies the code of a random biome *like* the Zugspitze.
 - [ ] **Houses of the place** (S to M): walls and roofs of real houses in the style of their country. A region doesn't say which of the 32 cultures of `std:life/building_genes` built there; latitude and longitude could.
 
 Meshes and textures cost, not genes: make them when they are needed, in spawned functions, with a coarse stand-in first, shared by key, and with poses made ahead (moving the bones of every bird took 15 ms a frame).
@@ -380,8 +380,8 @@ Real places as game worlds that work offline, from open data. Done: `std:earth/g
    - **Far land baked into blocks.** `horizon.stands` has a mesh for each square of 64 units, up to 600. The worker could join 4x4 of them, and keep the finished meshes in `state`, so that a second visit loads at once.
    - **Animals as copies:** `growth.draw_herds` has a draw call for each animal; one `g3d.copies` for each pose and herd instead. 1 to 2 ms in random biomes.
    - `gpu_texture_of` asks SDL for a property for every texture of every draw call; it could be remembered with the texture.
-1. [ ] **More for real land in `apps/fly`,** which flies over any region of `std:earth/region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), a page to choose and fetch a place in the game itself, `lights` in towns at night.
-2. [ ] **Roads, houses and water as meshes, for every game:** `apps/fly/settle.loki` builds them for its own chunks. What a second game needs too goes into a module of `std`.
+1. [ ] **More for real land in `apps/explorer`,** which flies over any region of `std:earth/region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), a page to choose and fetch a place in the game itself, `lights` in towns at night.
+2. [ ] **Roads, houses and water as meshes, for every game:** `apps/explorer/settle.loki` builds them for its own chunks. What a second game needs too goes into a module of `std`.
 3. [ ] **From plants to models:** families choose presets of `std:life/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:art/shiny`. Birds, frogs and insects by region for the sounds: the layer `animals` has them.
 4. [ ] **More builders in `apps/geofetch`:**
    - `canopy`, how high the trees stand, from Meta and WRI (1 m). Its files have no tiles and no smaller versions, so find out first what a chunk costs.

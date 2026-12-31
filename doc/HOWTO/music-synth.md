@@ -279,7 +279,7 @@ void volumes(float music, float effects) {
 }
 ```
 
-The buses never move, so a module that you add later finds them too. `apps/fly`, `apps/speed` and `apps/daft` all use it.
+The buses never move, so a module that you add later finds them too. `apps/explorer`, `apps/speed` and `apps/daft` all use it.
 
 ## Dynamic Music: Wave Loops, MIDI Snippets & Quantized Transitions
 
@@ -520,7 +520,7 @@ void main() {
 Channel `c` of the clip plays on track `base_track + c`. Four games have their music like this:
 
 - `apps/speed/band.loki`: a techno and a drum and bass tune, ducked by explosions, muffled in a pause.
-- `apps/fly/band.loki`: jungle, industrial and metal with instruments and effects of their own, and an ambient world that makes its music up as it goes.
+- `apps/explorer/band.loki`: jungle, industrial and metal with instruments and effects of their own, and an ambient world that makes its music up as it goes.
 - `apps/platformer/tunes.loki`: a tune for each level in the voices of an old console. Each is a few lines of text: the chords by name, a melody, and a bar of drums. The bass, the arpeggio and the second voice are worked out from the chords.
 - `apps/daft/tunes.loki`: quiet piano pieces that come and go with the time of day.
 

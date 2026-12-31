@@ -1,4 +1,4 @@
-// apps/fly/wildlife.loki
+// apps/explorer/wildlife.loki
 // What lives in a real place: which animals people have seen there (the layer `animals` of its region), and
 // herds that stand on its meadows and high slopes. No graphics: growth.loki draws the herds, and
 // birds.loki has those that fly.

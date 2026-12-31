@@ -28,7 +28,7 @@ ONLY_LOAD = {
     "examples/3d/foliage/foliage.loki": "needs a GPU",
     "apps/daft/daft.loki": "needs a GPU",
     "examples/3d/effects/effects.loki": "needs a GPU",
-    "apps/fly/fly.loki": "needs a GPU",
+    "apps/explorer/explorer.loki": "needs a GPU",
     "apps/speed/speed.loki": "needs a GPU",
     "examples/3d/sky/sky.loki": "needs a GPU",
     "examples/ui/widgets/ui_3d_demo.loki": "needs a GPU",

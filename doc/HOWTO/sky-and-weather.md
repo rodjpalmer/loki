@@ -8,7 +8,7 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 | [`std:3d/sky`](../API/std/3d.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
 | [`std:3d/world`](../API/std/3d.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
-`examples/3d/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `apps/fly`, `apps/speed` and `apps/daft` are games that use all three.
+`examples/3d/sky/sky.loki` shows every hour, season, climate and weather with a key for each. `apps/explorer`, `apps/speed` and `apps/daft` are games that use all three.
 
 ## A Whole Game's Frame
 
@@ -176,4 +176,4 @@ Only the sky, in your own colours, is `g3d.draw_sky`: see [API — `sdl:g3d`](..
 
 ## What It Costs
 
-The sky is worked out by the graphics card, so clouds move all the time and nothing is painted on the CPU. For reflections it is drawn again, small. In `apps/fly` the move from a painted sky took about 0.4 ms more a frame at 1280x720 (4.4 to 4.8 ms).
+The sky is worked out by the graphics card, so clouds move all the time and nothing is painted on the CPU. For reflections it is drawn again, small. In `apps/explorer` the move from a painted sky took about 0.4 ms more a frame at 1280x720 (4.4 to 4.8 ms).

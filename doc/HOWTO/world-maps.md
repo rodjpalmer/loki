@@ -116,16 +116,16 @@ for (biome.Plant p : k.trees) {
 
 The region needs the layers for it: `--full`, or `--layer species=gbif --layer animals=gbif`. Without them the trees are those that are usual in its climate. If you have models of your own, look for one by the `latin` name in the layer `species`, then by `genus`, then `family`.
 
-Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/fly/wildlife.loki` makes herds and flocks of them.
+Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/explorer/wildlife.loki` makes herds and flocks of them.
 
 ## Fly over It
 
-[`apps/fly`](../../apps/fly/fly.loki) flies over any region. It comes with the Zugspitze, and finds others in its folder `state/places`:
+[`apps/explorer`](../../apps/explorer/explorer.loki) flies over any region. It comes with the Zugspitze, and finds others in its folder `state/places`:
 
 ```
-loki apps/geofetch -- Sydney --size 20 --name Sydney --out apps/fly/state/places/sydney
-loki apps/fly sydney
-loki apps/fly zugspitze fly 47.459,10.969                           without the title, and begins there
+loki apps/geofetch -- Sydney --size 20 --name Sydney --out apps/explorer/state/places/sydney
+loki apps/explorer sydney
+loki apps/explorer zugspitze fly 47.459,10.969                           without the title, and begins there
 ```
 
 `country.loki` there shows how to read a region into maps that are quick to ask, and `settle.loki` how to build land, trees, houses, roads and lakes from them, near and far.

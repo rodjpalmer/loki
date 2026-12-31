@@ -1,4 +1,4 @@
-// apps/fly/fly.loki
+// apps/explorer/explorer.loki
 //
 // Endless Fly — scenic 3D procedural landscape showcase for Loki:
 //   - 7x7 2-level LOD terrain streaming via spawn() worker thread
@@ -6,7 +6,7 @@
 //     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
 //   - Real places at 1 : 5 with their mountains, woods, lakes, towns, roads and names: the
 //     Zugspitze comes with it, and apps/geofetch fetches any other into state/places:
-//         loki apps/geofetch -- -33.857,151.215 --size 14 --name Sydney --out apps/fly/state/places/sydney
+//         loki apps/geofetch -- -33.857,151.215 --size 14 --name Sydney --out apps/explorer/state/places/sydney
 //   - Four made-up worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
 //     std:art/shiny: about thirty materials and no image files (see look.loki)
 //   - Random biomes (B): land, water, plants, animals, weather and a village from three numbers
@@ -29,12 +29,12 @@
 //   - A title, a pause with settings (P or Esc) and a best score that is kept; keys or gamepad
 //
 // Run from the repository root:
-//     loki apps/fly
+//     loki apps/explorer
 // or straight to a world, or to a sub-category of std:art/shiny:
-//     loki apps/fly cyberpunk
-//     loki apps/fly desert
-//     loki apps/fly zugspitze             a real place, with the trees and animals of its region
-//     loki apps/fly biome                 the last random biome; or: biome savanna, or a code
+//     loki apps/explorer cyberpunk
+//     loki apps/explorer desert
+//     loki apps/explorer zugspitze             a real place, with the trees and animals of its region
+//     loki apps/explorer biome                 the last random biome; or: biome savanna, or a code
 // `fly` after that: without the title. 47.4926,11.0855: begin there, if that is on this land.
 
 import "loki:audio";
@@ -559,7 +559,7 @@ void name_world() {
     if (st.cfg.theme == .Random) print(biomes.text(biomes.kit), biome.to_code(st.cfg.genome));
     sound.set_land(st.cfg.theme == .Random ? look.worn.name : land_name());
     sound.set_place(look.worn.weather, look.worn.liquid, look.worn.name);
-    window_title("Endless Fly - " + name);
+    window_title("Explorer - " + name);
     print(format("World: {}  (G: next world, [ and ]: textures, F: effects)", name));
 }
 
@@ -674,7 +674,7 @@ math.Rng dice = math.rng(int(time() * 1000.0));
 bool! init() {
     rig.shake_size = 1.2;
     rig.ground = (x, z) => max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level);
-    window_open_3d("Endless Fly", 1280, 720) catch (e) {
+    window_open_3d("Explorer", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
         return false;
     };
@@ -833,7 +833,7 @@ void draw_flat() {
     if (stage.now == .Title || stage.now == .Pause) {
         set_color(10, 14, 26, stage.now == .Title ? 90 : 160);
         fill_rect(0, 0, w, h);
-        hud.large.center(stage.now == .Title ? "Endless Fly" : "Paused", w / 2, h * 0.12, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
+        hud.large.center(stage.now == .Title ? "Explorer" : "Paused", w / 2, h * 0.12, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
         if (stage.now == .Title && kept.best > 0) hud.middle.center(format("Best score: {}", kept.best), w / 2, h * 0.12 + 84, 0xB0E0FF);
         menu.draw(w / 2, h * 0.31 - 10);
         hud.draw_keys(h - 172 - (country.here.credits.len > 0 ? 44 : 0));

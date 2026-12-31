@@ -10,7 +10,7 @@ A game can make its textures when it starts, and ship without image files. Three
 
 - `apps/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
 - `apps/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:art/shiny`.
-- `apps/fly` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:art/shiny`.
+- `apps/explorer` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:art/shiny`.
 - `apps/speed` has nearly white textures for its track and ships, and colours them in the meshes.
 - `examples/2d/sdl/sdl.loki` draws round planets with an `Alpha` layer, and tints them.
 
@@ -127,7 +127,7 @@ What each part of a level takes from a set is up to the game. Three things to kn
 - The decals, and a few others such as `mesh_fence`, have holes: one of their layers has `.blend == .Alpha`. Lay them over something solid.
 - Recipes with a `glow` in a layer look best with their glow map (`textures.maps`, or `tile_maps` for an atlas).
 
-Free the old textures only after no material uses them any more. `apps/fly/sets.loki` and `apps/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:art/shiny` can't be forgotten.
+Free the old textures only after no material uses them any more. `apps/explorer/sets.loki` and `apps/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:art/shiny` can't be forgotten.
 
 ## Textures that Move
 
@@ -172,7 +172,7 @@ void shutdown() { lava.free(); sign.free(); }
 
 - **Motion is painted, not computed while drawing.** It costs memory: a frame of 256 x 256 takes about 0.6 MB, with all three maps 1.8 MB. 256 pixels are enough for most.
 - **Count and seconds** go together. Quick motion wants 10 frames a second or more; water that churns slowly is fine with 8.
-- **In 3D** use `animate_maps`, and put `at(now)` into the material before drawing: `m.texture = f.color; m.normal_map = f.normal; m.glow_map = f.glow;`. `slide_u` and `slide_v` of the material still work, and move smoothly at any frame rate. `move` in `apps/fly/look.loki` does this for a whole world.
+- **In 3D** use `animate_maps`, and put `at(now)` into the material before drawing: `m.texture = f.color; m.normal_map = f.normal; m.glow_map = f.glow;`. `slide_u` and `slide_v` of the material still work, and move smoothly at any frame rate. `move` in `apps/explorer/look.loki` does this for a whole world.
 - **An atlas** can't use `Animation`, as its tiles are put together. `Easel` in `apps/daft/blocks.loki` paints only the tiles that move again, in a thread.
 - For anything that is random, `churn` looks more alive than `move_x`.
 

@@ -1,4 +1,4 @@
-// apps/fly/settle.loki
+// apps/explorer/settle.loki
 // Builds real land from the maps of country.loki. Near the glider the same chunks as in the other worlds,
 // with every tree, house, road and lake. Beyond them, as far as the haze lets one see, tiles of 5 km with a
 // painted picture. Two threads: one for the chunks, one for the tiles.

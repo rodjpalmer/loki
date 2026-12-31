@@ -93,8 +93,8 @@ apps/critter/
 | grid game, terminal and window | `examples/ui/cells/` |
 | music and synth sounds | `apps/tracker/`, `examples/audio/synth/song.loki`; sound effects: `examples/audio/sfx/`; 128 instruments: `examples/audio/gm/` |
 | map of the world, places, GPX | `apps/atlas/` |
-| the real world as files for a game | `apps/geofetch/` (`preview.loki` reads every layer); flying over them: `apps/fly/country.loki`, `settle.loki`; its animals: `wildlife.loki` |
-| a random biome as a game world: chunks from a thread, trees as copies, animals in poses | `examples/3d/biome/biome.loki` (small); `apps/fly/wilds.loki`, `growth.loki` |
+| the real world as files for a game | `apps/geofetch/` (`preview.loki` reads every layer); flying over them: `apps/explorer/country.loki`, `settle.loki`; its animals: `wildlife.loki` |
+| a random biome as a game world: chunks from a thread, trees as copies, animals in poses | `examples/3d/biome/biome.loki` (small); `apps/explorer/wilds.loki`, `growth.loki` |
 | 3D people: presets, random ones, a village | `examples/3d/humanoid/humanoid.loki` (small); `std/life/humanoid.loki`, `std/life/humanoid_genes.loki` |
 | play or show `.mid` files | `apps/midi/` (`song.loki` reads one: channels, bars, lyrics; `midi.loki` window) |
 | windows with buttons and sliders | `examples/ui/widgets/ui_demo.loki` |
@@ -103,7 +103,7 @@ apps/critter/
 | network, MQTT | `examples/net/chat/`, `examples/net/mqtt_data/` |
 | plugins in their own VM | `examples/runtime/plugins/` |
 
-`apps/daft/` and `apps/fly/` are big (2,800 and 10,200 lines): open them only for one question at a time.
+`apps/daft/` and `apps/explorer/` are big (2,800 and 10,200 lines): open them only for one question at a time.
 
 ---
 

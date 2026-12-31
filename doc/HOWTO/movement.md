@@ -1,6 +1,6 @@
 # HOWTO — Movement in 3D Games
 
-`std:3d/player3d` moves what the player steers: a **`Walker`** on foot, in first or third person, a **`Pilot`** in the air and a **`Racer`** on a track. Every setting is in [API — `std:3d/player3d`](../API/std/3d.md#std3dplayer3d). `examples/3d/scenes/playground.loki` has all of them in one landscape, with everything and with the basics (key B); `examples/3d/csg/csg.loki`, `apps/daft` and `apps/fly` are built on it.
+`std:3d/player3d` moves what the player steers: a **`Walker`** on foot, in first or third person, a **`Pilot`** in the air, a **`Racer`** on a track and a **`Boat`** on the water. Every setting is in [API — `std:3d/player3d`](../API/std/3d.md#std3dplayer3d). `examples/3d/scenes/playground.loki` has all of them in one landscape, with everything and with the basics (key B); `examples/3d/csg/csg.loki`, `apps/daft` and `apps/explorer` are built on it.
 
 It draws nothing and reads no keys. You give it what the player wants, as numbers from -1 to 1, and it gives you a place, some angles and a list of what happened. So a gamepad, a computer player or a test can steer it too.
 
@@ -80,6 +80,7 @@ void power_up(player3d.Walker hero) { hero.can.jumps = 2; }     // at any time
 | On foot | `basic_walk()` | `first_person()`, `third_person()` | `arena()`: Quake, with jumps that get faster |
 | Flying | `basic_flight()` | `full_flight()` | `stunt_flight()`: loops and rolls |
 | Racing | `basic_race()` | `full_race()` | `hover_race()`: floats, and turns with air brakes |
+| On the water | `basic_boat()` | `full_boat()` | |
 
 ## The World It Moves In
 
@@ -166,6 +167,35 @@ camera3d.Shot drive(player3d.Wheel wheel, vec3.Vec3[] others, float dt) {
 Hold the hand brake in a bend to drift; `charge` fills up, and at 1 letting go gives a push. `rough` in the World slows it down off the road, and `road` gives `assist` a direction to help with. Set `walls = true` when the World has a `move` besides its `ground`, to bump into things.
 
 A computer driver is a few lines: aim at a place on the road ahead, and steer by the angle to it. See `drive_rival` in `examples/3d/scenes/playground.loki`.
+
+## By Boat
+
+A `Boat` asks its World for the `water`, waves and all, and for the `ground` where there are shores. [`std:3d/water`](water-and-snow.md) gives both:
+
+```c
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:3d/player3d";
+import "std:3d/water";
+
+float bed(float x, float z) { return sin(x * 0.02) * 6 - 4; }
+float clock = 0;
+water.Surface lake = water.surface(bed, 0, water.lake());
+player3d.World wet = player3d.World{ .ground = bed, .water = p => lake.height(p.x, p.z, clock) };
+player3d.Boat boat = player3d.boat(player3d.full_boat(), wet, vec3.of(-78, 0, 0));
+
+camera3d.Shot sail(player3d.Helm helm, float dt) {
+    clock += dt;
+    boat.update(helm, dt);
+    return camera3d.chase(boat.place(), boat.forward(), vec3.up(), 9, 3).wider(boat.hurry);
+}
+```
+
+Draw it along `forward()` with `up`. It stops where the water is shallower than its `draught`, slides along the shore, and leaps over steep waves: then `Splash` tells how hard it came down.
+
+## Real Metres in a Small World
+
+A world needn't be as large as it says. `apps/explorer` has real places at 1 : 5, and its walkers, cars and boats think in real metres: only the functions of their World multiply and divide, and where they are is divided by 5 to draw them. All speeds and sizes of `player3d` then stay right.
 
 ## When Not to Use It
 

@@ -1,4 +1,4 @@
-// apps/fly/hud.loki
+// apps/explorer/hud.loki
 // Aviator HUD (tilting artificial horizon, compass, speed/alt tapes, ring
 // pointer & combo), live topographic canvas minimap, and loki:ui tuning drawer.
 
@@ -57,7 +57,7 @@ void init() {
     font.Look l = font.look() with { weight = 0.11, outline = 1, outline_color = 0x0A0E18 };
     small = font.face(17, l);
     middle = font.face(26, l with { weight = 0.13, outline = 2 });
-    large = font.face(76, l with { weight = 0.14, outline = 3, shadow = 5, shadow_color = 0x0A0E18 }, "Endless FlyPaused");
+    large = font.face(76, l with { weight = 0.14, outline = 3, shadow = 5, shadow_color = 0x0A0E18 }, "ExplorerPaused");
     map_tex = create_canvas(MAP_PX, MAP_PX) catch null;
     if (map_tex != null) smooth_texture(map_tex, false);
 
@@ -529,7 +529,7 @@ void draw_tuning_drawer(float dt, TuningState st) {
     ui_sync.sync(ui_ctx);
 }
 
-// The flash of the impact, then after a while what it came to. fly.loki draws its menu into the
+// The flash of the impact, then after a while what it came to. explorer.loki draws its menu into the
 // panel, from the height that this gives back.
 float draw_crash_overlay(string cause, int score, int best_score, bool record, int rings_passed, float dist_m, float crash_time) {
     float ww = float(window_width());

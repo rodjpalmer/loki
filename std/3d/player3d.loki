@@ -8,7 +8,7 @@
 //     hero.update(keys, dt);
 //     g3d.Camera cam = camera3d.first_person(hero.eye(), hero.yaw, hero.pitch, hero.tilt).camera();
 //
-// Three models: a Walker for first and third person, a Pilot that flies, and a Racer.
+// Four models: a Walker for first and third person, a Pilot that flies, a Racer and a Boat.
 // Each has its settings in a plain struct, `can`. A setting at 0 (or false) switches
 // that feature off, and it then costs nothing:
 //
@@ -18,7 +18,7 @@
 //
 // Nothing here draws or reads keys: a gamepad, a computer player or a test can steer, too.
 // It handles the same at any frame rate. A Walker moves in steps of 1/120 s, and what its
-// place() and eye() give is evened out between two steps; a Pilot and a Racer, whose turning
+// place() and eye() give is evened out between two steps; the others, whose turning
 // shows as much as their moving, take steps up to that long which end with the frame.
 //
 // Metres, seconds and radians, as in std:vec3 and std:3d/camera3d: a yaw of 0 looks along -z
@@ -1531,4 +1531,210 @@ Racer racer(Racing can, World world, vec3.Vec3 pos, float yaw = 0) {
     Racer r = Racer{.can = can, .world = world};
     r.put(pos, yaw);
     return r;
+}
+
+// ----------------------------------------------------------------------------------------
+// On the water
+// ----------------------------------------------------------------------------------------
+
+struct Boating {
+    // the basics
+    float top;                  // speed
+    float accel;                // metres a second squared
+    float turn;                 // radians a second, at speed
+    float reverse;              // speed backwards
+    float draught;              // it needs so much water under it
+    float length, width;        // it rides on the waves at its ends and sides
+    // how it swims
+    float coast;                // how fast it slows down without gas
+    float keel;                 // how fast it stops sliding sideways. 0: it never slides
+    float idle_turn;            // share of the turning that is left when it stands
+    float bob;                  // how stiff it follows the waves. 0: at once
+    float bank;                 // leans into a bend, radians at top speed
+    float plane;                // lifts its bow at speed, radians
+    float turbo, turbo_time, turbo_back;    // added speed, seconds of it, and until it is all back
+    float bounce;               // share of the speed onto a shore that it comes back with
+    float drift;                // share of the wind and the current that carries it
+}
+
+Boating basic_boat() { return Boating{.top = 12, .accel = 4, .turn = 0.9, .reverse = 3, .draught = 0.4, .length = 5, .width = 2}; }
+
+// A motor boat, with everything.
+Boating full_boat() {
+    return basic_boat() with {
+        top = 18, accel = 6, coast = 1.6, keel = 1.8, idle_turn = 0.25, bob = 30, bank = 0.22, plane = 0.1,
+        turbo = 8, turbo_time = 4, turbo_back = 10, bounce = 0.2, drift = 0.5,
+    };
+}
+
+struct Helm {
+    float gas;                  // -1 backwards to 1 ahead
+    float rudder;               // -1 left to 1 right
+    bool turbo;
+}
+
+// Needs `water` in its world, and `ground` for shores. `wind` and `current` carry it along.
+class Boat {
+    Boating can;
+    World world;
+    vec3.Vec3 pos;              // on the water, under its middle
+    vec3.Vec3 vel;
+    float yaw;
+    float ahead, slip;          // speed along its nose, and to the right of it
+    vec3.Vec3 up;               // of the waves and its leaning
+    bool aground;               // there isn't enough water
+    bool boosting;
+    float energy;               // for the turbo, 0 to 1
+    float hurry;                // the share of its top speed
+    float rudder;               // where it is now, -1 to 1
+    Event[] events;
+    float rise, leaning, lifted, bumped;
+    float rode;                 // the height of the waves under it, a step ago
+    bool spent, leapt;
+
+    vec3.Vec3 place() { return pos; }
+    vec3.Vec3 forward() { return vec3.from_angles(yaw, 0).reject(up).normalized(); }
+    float speed() { return level(vel).length(); }
+
+    void put(vec3.Vec3 at, float to_yaw) {
+        pos = at; yaw = to_yaw;
+        vel = vec3.zero();
+        ahead = 0; slip = 0; rise = 0; leaning = 0; lifted = 0; rudder = 0; bumped = 0; energy = 1;
+        boosting = false; spent = false;
+        up = vec3.up();
+        float w = world.water(pos);
+        if (w > NOWHERE) pos.y = w;
+        rode = pos.y;
+        aground = !deep(pos.x, pos.z);
+    }
+    void push(vec3.Vec3 by) { vel = vel.add(by); rise += by.y; split(); }
+    void split() {
+        ahead = vel.dot(vec3.from_angles(yaw, 0));
+        slip = vel.dot(right_of(yaw));
+    }
+    void say(What what, float force = 1) { events.push(Event{what, force}); }
+    bool heard(What what) {
+        for (Event e : events) if (e.what == what) return true;
+        return false;
+    }
+
+    float water_at(float x, float z) { return world.water(vec3.of(x, pos.y, z)); }
+    // Can it swim there?
+    bool deep(float x, float z) {
+        float w = water_at(x, z);
+        return w > NOWHERE && (world.ground == null || w - world.ground(x, z) >= can.draught);
+    }
+
+    void update(Helm in, float dt) {
+        events.clear();
+        int steps = int(ceil(min(dt, 0.1) / STEP - 0.01));
+        for (int i = 0; i < steps; i += 1) one_step(in, min(dt, 0.1) / steps);
+    }
+
+    void one_step(Helm in, float dt) {
+        float gas = clamp(in.gas, -1, 1);
+        if (!in.turbo) spent = false;
+        bool was = boosting;
+        boosting = can.turbo > 0 && in.turbo && gas > 0 && energy > 0 && !spent;
+        if (boosting && !was) say(.Boost);
+        if (can.turbo_time > 0) {
+            if (boosting) {
+                energy = max(energy - dt / can.turbo_time, 0);
+                if (energy == 0) { spent = true; say(.Empty); }
+            } else energy = min(energy + dt / max(can.turbo_back, 0.01), 1);
+        }
+        float top = can.top + (boosting ? can.turbo : 0.0);
+
+        // the rudder needs water that streams past it, and works the other way round backwards
+        rudder = math.damp(rudder, clamp(in.rudder, -1, 1), 5, dt);
+        float flow = clamp(ahead / (can.top * 0.3), -1, 1);
+        if (abs(flow) < can.idle_turn && gas != 0) flow = gas > 0 ? can.idle_turn : -can.idle_turn;
+        float rate = rudder * can.turn * flow;
+        yaw = wrap(yaw - rate * dt, -PI, PI);
+        split();
+
+        if (gas > 0 && ahead < top) ahead = min(ahead + gas * can.accel * (boosting ? 1.8 : 1.0) * min((1 - max(ahead, 0) / top) * 2.5, 1) * dt, top);
+        if (gas < 0 && ahead > -can.reverse) ahead = max(ahead + gas * can.accel * (ahead > 0 ? 1.2 : 0.6) * dt, -can.reverse);
+        if (gas == 0 && can.coast > 0) ahead = toward(ahead, 0, can.coast * (0.4 + 1.6 * abs(ahead) / can.top) * dt);
+        if (ahead > top) ahead = toward(ahead, top, max(can.coast, can.accel) * dt);
+        slip = can.keel > 0 ? slip * exp(-can.keel * dt) : 0.0;
+        hurry = clamp(ahead / can.top, 0, 1.5);
+        vel = vec3.from_angles(yaw, 0).scale(ahead).along(right_of(yaw), slip);
+
+        go(dt);
+        ride(rate, dt);
+    }
+
+    void go(float dt) {
+        vec3.Vec3 by = vel;
+        if (can.drift > 0) {
+            if (world.current != null) by = by.along(level(world.current(pos)), can.drift);
+            if (world.wind != null) by = by.along(level(world.wind(pos)), can.drift * 0.06);
+        }
+        bumped = max(bumped - dt, 0);
+        aground = !deep(pos.x, pos.z);
+        float half = can.length * 0.4;
+        vec3.Vec3 nose = vec3.from_angles(yaw, 0).scale(ahead < 0 ? -half : half);
+        float x = pos.x + by.x * dt; float z = pos.z + by.z * dt;
+        // it may always go where it is deeper, or it would never come off the sand
+        if (deep(x + nose.x, z + nose.z) && deep(x, z) || aground && under(x, z) > under(pos.x, pos.z)) { pos.x = x; pos.z = z; return; }
+        if (bumped <= 0 && level(vel).length() > 0.5) say(.Bump, level(vel).length());
+        bumped = 0.4;
+        // along the shore, if there is water that way
+        for (vec3.Vec3 way : [vec3.of(by.x, 0, 0), vec3.of(0, 0, by.z)]) {
+            float ax = pos.x + way.x * dt; float az = pos.z + way.z * dt;
+            if (way.length2() < 0.0001 || !deep(ax + nose.x, az + nose.z) || !deep(ax, az)) continue;
+            pos.x = ax; pos.z = az;
+            vel = way.scale(1 - min(0.6 * dt, 1));
+            // and the bow comes round, unless it went in head first
+            float off = wrap(yaw_of(way) - yaw, -PI, PI);
+            if (ahead > 0 && abs(off) < 1.2) yaw = wrap(yaw + clamp(off, -1.2 * dt, 1.2 * dt), -PI, PI);
+            split();
+            return;
+        }
+        vel = level(vel).scale(-can.bounce);
+        split();
+    }
+    float under(float x, float z) {
+        float w = water_at(x, z);
+        return w <= NOWHERE ? NOWHERE : world.ground == null ? 1000.0 : w - world.ground(x, z);
+    }
+
+    // On the waves: as high as the water at its ends and sides, and as steep.
+    void ride(float rate, float dt) {
+        vec3.Vec3 f = vec3.from_angles(yaw, 0); vec3.Vec3 r = right_of(yaw);
+        float half = can.length * 0.5; float side = can.width * 0.5;
+        float here = water_at(pos.x, pos.z);
+        if (here <= NOWHERE) here = world.ground == null ? pos.y : world.ground(pos.x, pos.z);
+        float[] at = [];
+        for (vec3.Vec3 o : [f.scale(half), f.scale(-half), r.scale(side), r.scale(-side)]) {
+            float w = water_at(pos.x + o.x, pos.z + o.z);
+            at.push(w <= NOWHERE ? here : w);
+        }
+        float want = (at[0] + at[1] + at[2] + at[3]) * 0.25;
+        if (world.ground != null) want = max(want, world.ground(pos.x, pos.z));
+        if (can.bob > 0) {
+            float soft = 2 * sqrt(can.bob) * 0.7;
+            float falling = rise;
+            // thrown over the top of a wave it only falls, and isn't pulled
+            if (pos.y > want + 0.3) { rise -= 9.8 * dt; leapt = true; }
+            else rise += (can.bob * min(want - pos.y, 1) - soft * (rise - clamp((want - rode) / dt, -8, 8))) * dt;
+            rode = want;
+            pos.y += rise * dt;
+            if (leapt && pos.y <= want + 0.05) { leapt = false; say(.Splash, max(-falling, 0)); }
+        } else { rise = (want - pos.y) / dt; pos.y = want; }
+        vel.y = rise;
+        leaning = math.damp(leaning, can.turn > 0 ? can.bank * rate / can.turn * min(hurry, 1) : 0.0, 4, dt);
+        lifted = math.damp(lifted, can.plane * min(hurry, 1.2), 2.5, dt);
+        vec3.Vec3 along = f.scale(can.length).along(vec3.up(), at[0] - at[1] + sin(lifted) * can.length);
+        vec3.Vec3 across = r.scale(can.width).along(vec3.up(), at[2] - at[3] - sin(leaning) * can.width);
+        vec3.Vec3 to = across.cross(along).normalized();
+        up = can.bob > 0 ? vec3.lerp(up, to, 1 - exp(-7 * dt)).normalized() : to;
+    }
+}
+
+Boat boat(Boating can, World world, vec3.Vec3 pos, float yaw = 0) {
+    Boat b = Boat{.can = can, .world = world};
+    b.put(pos, yaw);
+    return b;
 }

@@ -1,7 +1,7 @@
-// apps/fly/sets.loki
+// apps/explorer/sets.loki
 // A world for each sub-category of std:art/shiny ([ and ] step through them): which
 // shape of land suits it, under which sky, and which of its textures goes where.
-// No graphics here:  loki -test apps/fly/sets.loki
+// No graphics here:  loki -test apps/explorer/sets.loki
 
 import "loki:texture";
 import "std:art/shiny";
@@ -331,7 +331,7 @@ test "sky rings lead through openings" {
             if (!o.found) continue;
             found += 1;
             assert(abs(wrap(o.yaw - yaw + PI, 0.0, TAU) - PI) <= 0.75, "not in the direction of the flight");
-            // fly it, as fly.loki does: along the yaw of the ring
+            // fly it, as explorer.loki does: along the yaw of the ring
             int cells = (theme == .Natural) ? 1 : ((theme == .Cyberpunk) ? 3 : 2);
             float cell = terrain.TILE / float(cells);
             terrain.Place p = terrain.place_in(int(floor((o.x + 32.0) / cell)), int(floor((o.z + 32.0) / cell)), cfg);

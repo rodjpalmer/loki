@@ -1,4 +1,4 @@
-// apps/fly/growth.loki
+// apps/explorer/growth.loki
 // What grows and lives in a biome, random or real, on the graphics card, and the houses of random ones: each species of tree is a few meshes that
 // all chunks share, each animal some poses made ahead, and each material of a house one skin.
 

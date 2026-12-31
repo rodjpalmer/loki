@@ -1,4 +1,4 @@
-// apps/fly/terrain.loki
+// apps/explorer/terrain.loki
 // 4-theme endless procedural world generator. It makes shapes; look.loki paints them:
 //   0 = Old School  : flat retro checker floor + plasma pyramids, moire cubes, pixel-brick monoliths & neon pillars
 //   1 = Natural     : domain-warped canyons, terraced mesas, emerald valleys, grass, beaches, snow, lakes, boulders,

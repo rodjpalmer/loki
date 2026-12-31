@@ -1,4 +1,4 @@
-// apps/fly/wilds.loki
+// apps/explorer/wilds.loki
 // The chunks of a random biome: its land, where its plants and animals stand, and its houses. No graphics here, so
 // that a thread can do it. Trees and animals are only places: growth.loki has their meshes, shared by all chunks.
 

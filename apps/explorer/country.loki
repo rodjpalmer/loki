@@ -1,4 +1,4 @@
-// apps/fly/country.loki
+// apps/explorer/country.loki
 // A real place, as apps/geofetch fetched it (std:earth/region): one map of its heights, one of what the ground
 // is, and its lakes, houses, roads and names, all in the units of the game. settle.loki builds the land
 // from it. Beyond its border the maps go on as in a mirror, so that the land doesn't end in sight.

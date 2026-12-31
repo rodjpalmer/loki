@@ -1,4 +1,4 @@
-// apps/fly/skies.loki
+// apps/explorer/skies.loki
 // The sky over each world: its climate (std:game/weather), the hour, and weather that comes and goes.
 // std:3d/world shows it, and draws the passes: shadows, mirror and picture.
 

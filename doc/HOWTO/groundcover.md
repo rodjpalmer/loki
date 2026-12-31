@@ -1,6 +1,6 @@
 # HOWTO — Grass, Reeds and Flowers
 
-`std:3d/groundcover` grows plants on the ground around the camera, as many as there is room for: grass, rushes, reeds, wheat, flowers. They bend in the wind and away from whoever walks through them. Every call is in [API — `std:3d/groundcover`](../API/std/3d.md#std3dgroundcover). `examples/3d/scenes/playground.loki` has a meadow and a lake with it (key V), and `apps/fly` gives each of its natural lands plants of its own.
+`std:3d/groundcover` grows plants on the ground around the camera, as many as there is room for: grass, rushes, reeds, wheat, flowers. They bend in the wind and away from whoever walks through them. Every call is in [API — `std:3d/groundcover`](../API/std/3d.md#std3dgroundcover). `examples/3d/scenes/playground.loki` has a meadow and a lake with it (key V), and `apps/explorer` gives each of its natural lands plants of its own.
 
 For trees and single plants there is [`std:life/foliage`](foliage.md).
 
@@ -78,7 +78,7 @@ What stands where follows from the seed and the place alone. If you come back, i
 
 ## Plants of Your Own
 
-A plant is a class with the numbers in it, so change what you like: `groundcover.grass() with { each = 14, fade = 70 }`. `each` is tufts on a square metre and `fade` how far they are seen; together with `size` they decide what it costs. A game seen from above or from a plane wants fewer and bigger ones, as in `apps/fly/meadow.loki`.
+A plant is a class with the numbers in it, so change what you like: `groundcover.grass() with { each = 14, fade = 70 }`. `each` is tufts on a square metre and `fade` how far they are seen; together with `size` they decide what it costs. A game seen from above or from a plane wants fewer and bigger ones, as in `apps/explorer/meadow.loki`.
 
 For another shape, put one together:
 

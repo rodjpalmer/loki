@@ -1,4 +1,4 @@
-// apps/fly/birds.loki
+// apps/explorer/birds.loki
 // Birds in the air over real land, a flock or two near the glider. Which they are says wildlife.loki. They keep
 // their places in the flock, each with a rhythm of its own, and give way to the glider.
 

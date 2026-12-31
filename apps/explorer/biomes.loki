@@ -1,4 +1,4 @@
-// apps/fly/biomes.loki
+// apps/explorer/biomes.loki
 // The biome that is flown over, a kit of std:life/biome: a random one is made from three numbers, that of a real
 // place follows from its region (std:earth/nature). No graphics. Each thread has a kit of its own, made again when
 // another one is asked for; they are all the same.
