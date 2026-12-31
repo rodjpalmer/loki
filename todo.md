@@ -16,6 +16,7 @@ Size: S is a session, M a few, L many.
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
 | **Later** | [More for games](#later-more-for-games): `std:composer`, decals, debris | M each | a game that needs them |
 | | [Synth improvements](#synth-improvements): unified ADSR across all 12 modes, curved envelopes, pitch ADSR, live `track_adsr`, MIDI CC 72/73/75, tracker sliders | M | |
+| | [OpenTelemetry](#opentelemetry): opt-in OTLP tracing for Loki programs, then structured logs and metrics | M | a collector and first instrumented app |
 | | [Speed, start and platforms](#vm-and-platforms): allocation, bytecode files, Linux | M each | |
 | | [Tools](#tools): language server, debugger (`.lasm` & VS Code extension done) | L | |
 | | [`async` and `await`](#async): connections and files without threads | L | a program that needs it |
@@ -194,6 +195,27 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 - [ ] TLS 1.2, for servers that have nothing newer, such as `api.inaturalist.org` and `nginx.org`: Odin's `core:crypto/tls` only speaks 1.3. Better to wait for Odin, or use the TLS of the system, than to write it here.
 - [ ] `loki/net/tls13` is a copy of `core:crypto/tls` with two small changes (see its README). Report them to Odin, and delete the copy when they are in.
 - [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:earth/slippy`. Keep them open.
+
+## OpenTelemetry
+
+Simple, opt-in OpenTelemetry support with OTLP/HTTP JSON. The first useful result is a `std:otel` module that sends nested traces from a Loki app to a local collector; full SDK compatibility is not the goal.
+
+- [ ] Add `std:otel` with `otel.configure(...)`, `otel.tracer(...)`, `otel.start_span(...)`, `otel.end_span(...)`, and `otel.log(...)`.
+- [ ] Use `loki:http`, `loki:json`, `loki:time`, `loki:uuid`, and `loki:sys`; do not add Protobuf for the first implementation.
+- [ ] Support `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_SDK_DISABLED`.
+- [ ] Default to `http://localhost:4318`, export traces to `/v1/traces`, and disable exports when no endpoint is configured or the SDK is disabled.
+- [ ] Encode OTLP JSON traces with resource attributes, scope spans, 32-character hexadecimal trace IDs, 16-character hexadecimal span IDs, Unix-nanosecond timestamps, status, and primitive attributes.
+- [ ] Export asynchronously in a spawned worker, with batching, queue limits, and non-fatal reporting of collector failures.
+- [ ] Keep trace context explicit as `TraceContext` values passed through `MessageQueue` messages. Do not rely on shared thread-local state.
+- [ ] Instrument GeoFetch first: place search, key calculation, each builder request, chunk assembly, cache hit/miss, export outcome, and complete region-build duration.
+- [ ] Instrument the shared external-request path in `apps/geofetch/build.loki`, including HTTP method, host, status, duration, builder, and error kind; never export secrets or payload contents.
+- [ ] Add optional runner resource metadata: Loki version, JIT or TP mode, host OS, service name, script or bundle identity, and hot reload count.
+- [ ] Add network hosts from the OTLP endpoint to application `[bastion]` policies and bundle prompts.
+- [ ] Keep export failures caught and non-fatal; never let telemetry interrupt an app frame or region build.
+- [ ] Add tests for ID formatting, OTLP JSON shape, resource merging, parent-child spans, disabled export, batching, queue overflow, headers, endpoint parsing, and a fake local collector.
+- [ ] Add a GeoFetch test that verifies one complete region-build trace and that every span closes.
+- [ ] Add counters and histograms only after tracing is stable.
+- [ ] Optionally add a disk queue for offline delivery later.
 
 ## VM and platforms
 
