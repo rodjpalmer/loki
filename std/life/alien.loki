@@ -767,3 +767,631 @@ Alien build_treant(Spec spec) {
     fg.glow_spots("glow", body, vec3.of(p_hips.x - 0.3, 0.4, -0.3), vec3.of(p_hips.x + 0.3, top - 0.3, 0.3), 0.02 * fg.s, int(2.0 + spec.glow * 6.0), spec.glow_color, hum.chest);
     return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .hum = hum};
 }
+// ---------------------------------------------------------------------------
+// Beast: a carapaced quadruped with plates, tusks and many eyes
+// ---------------------------------------------------------------------------
+
+Alien build_beast(Spec spec) {
+    float h = spec.height > 0.0 ? spec.height : 1.0;
+    float L = h * 1.55;
+    float bulk = or_one(spec.bulk);
+    float limb = or_one(spec.limb_len);
+    float thick = or_one(spec.limb_thick);
+    rig.Quadruped q = rig.quadruped(L, h, 1.0, limb, limb, bulk);
+    rig.Rig sk = q.r;
+    sk.capture_bind_pose();
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = L / 1.4, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList caps = fauna.capsule_list();
+
+    vec3.Vec3 p_hips = sk.world_pos(q.hips);
+    vec3.Vec3 p_spine = sk.world_pos(q.spine);
+    vec3.Vec3 p_chest = sk.world_pos(q.chest);
+    vec3.Vec3 p_neck = sk.world_pos(q.neck);
+    vec3.Vec3 p_head = sk.world_pos(q.head);
+    float tw = 0.15 * fg.s * bulk;
+    float hr = 0.085 * fg.s;
+    vec3.Vec3 head = p_head.add(vec3.of(0, hr * 0.2, -hr * 0.3));
+
+    sdf.Field f = cap(p_hips, p_spine, tw, tw * 0.92);
+    f = sdf.smooth_union(f, cap(p_spine, p_chest, tw * 0.92, tw), 0.05 * fg.s);
+    f = sdf.smooth_union(f, cap(p_chest, p_neck, tw * 0.62, tw * 0.5), 0.05 * fg.s);
+    f = sdf.smooth_union(f, egg(head, hr * 0.85, hr * 0.8, hr * 1.0), 0.04 * fg.s);
+    f = sdf.smooth_union(f, cap(head.add(vec3.of(0, -hr * 0.1, -hr * 0.5)), head.add(vec3.of(0, -hr * 0.2, -hr * 1.3)), hr * 0.45, hr * 0.26), hr * 0.12);
+
+    caps.add(q.hips, p_hips, p_spine, tw);
+    caps.add(q.spine, p_spine, p_chest, tw * 0.92);
+    caps.add(q.chest, p_chest, p_neck, tw * 0.6);
+    caps.add(q.neck, p_neck, head, hr * 0.5);
+    caps.add(q.head, head, head.add(vec3.of(0, 0, -hr)), hr * 0.7);
+
+    int[] uppers = [q.fl_upper, q.fr_upper, q.bl_upper, q.br_upper];
+    int[] lowers = [q.fl_lower, q.fr_lower, q.bl_lower, q.br_lower];
+    vec3.Vec3[] roots = [p_chest, p_chest, p_hips, p_hips];
+    float lr = 0.05 * fg.s * thick;
+    for (int i = 0; i < 4; i += 1) {
+        vec3.Vec3 sho = sk.world_pos(uppers[i]);
+        vec3.Vec3 kne = sk.world_pos(lowers[i]);
+        vec3.Vec3 foot = sk.world_tip(lowers[i]);
+        f = sdf.smooth_union(f, cap(roots[i], sho, tw * 0.6, lr * 1.15), 0.05 * fg.s);
+        f = chain(f, [sho, kne, foot], [lr * 1.2, lr * 0.9, lr * 0.6], caps, [uppers[i], lowers[i]], lr * 0.3);
+    }
+
+    vec3.Vec3 t0 = sk.world_pos(q.tail0);
+    vec3.Vec3 t1 = sk.world_pos(q.tail1);
+    vec3.Vec3 t2 = sk.world_pos(q.tail2);
+    vec3.Vec3 t3 = sk.world_tip(q.tail2);
+    float tr = 0.04 * fg.s;
+    f = chain(f, [p_hips, t0, t1, t2, t3], [tr * 1.2, tr, tr * 0.75, tr * 0.5, tr * 0.25], caps, [q.hips, q.tail0, q.tail1, q.tail2], tr * 0.3);
+
+    if (spec.plating > 0) {
+        sdf.Field plates = sdf.sphere(0.0001);
+        int rows = 2 + spec.plating;
+        for (int i = 0; i < rows; i += 1) {
+            float t = float(i) / float(rows - 1);
+            vec3.Vec3 at = vec3.lerp(p_head, p_hips, t).add(vec3.of(0, tw * 0.8, 0));
+            sdf.Field plate = sdf.ellipsoid(tw * 0.72, tw * 0.3, L * 0.055) |> sdf.translate(at.x, at.y, at.z);
+            plates = sdf.smooth_union(plates, plate, 0.02 * fg.s);
+        }
+        f = sdf.smooth_union(f, plates |> sdf.paint(spec.accent.red(), spec.accent.green(), spec.accent.blue()), 0.02 * fg.s);
+    }
+
+    int eye_count = spec.eyes > 0 ? spec.eyes : default_eyes(spec.plan);
+    fg.eyes(q.head, eye_positions(head, hr, eye_count, 0.7), hr * 0.2, spec.eye_color);
+    if (spec.horns != .None) f = sdf.smooth_union(f, horn_field(spec.horns, head, hr, or_one(spec.horn_size), spec.accent), hr * 0.08);
+
+    Stuff mat = spec.plating > 0 ? .Chitin : .Skin;
+    color.Color belly = spec.skin.scaled(0.72).mix(spec.accent, 0.15);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), belly.red(), belly.green(), belly.blue(), p_hips.y - tw * 2.0, p_hips.y + tw * 2.0);
+
+    fauna.BBox bb = fauna.bbox_at(p_hips, tw * 2.2);
+    bb.include(head, hr * 2.4);
+    bb.include(t3, tr * 2.4);
+    for (int i = 0; i < 4; i += 1) bb.include(sk.world_tip(lowers[i]), lr * 2.2);
+    fauna.MeshData m = fg.mesh(shaded, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.006), spec.skin, 0.5);
+    fg.skinned("body", mat, m, caps.data, 0.05, q.hips);
+
+    if (spec.glow > 0.0) fg.glow_spots("glow", f, vec3.of(bb.min_x, p_hips.y - tw, bb.min_z), vec3.of(bb.max_x, p_hips.y + tw * 2.0, bb.max_z), 0.02 * fg.s, int(2.0 + spec.glow * 6.0), spec.glow_color, q.spine);
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .quad = q};
+}
+// ---------------------------------------------------------------------------
+// Arachnid: a many-legged crawler with a eye cluster and fangs
+// ---------------------------------------------------------------------------
+
+Alien build_arachnid(Spec spec) {
+    int legs = spec.limbs > 0 ? spec.limbs : default_limbs(spec.plan);
+    int leg_pairs = legs / 2 < 1 ? 1 : legs / 2;
+    float size = spec.height > 0.0 ? spec.height : 1.0;
+    float bl = 0.55 * size;
+    float ll = 0.4 * size * or_one(spec.limb_len);
+    rig.Insect ins = rig.insect(leg_pairs, bl, ll);
+    rig.Rig sk = ins.r;
+    sk.capture_bind_pose();
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = bl / 0.8, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList caps = fauna.capsule_list();
+
+    vec3.Vec3 p_thorax = sk.world_pos(ins.thorax);
+    vec3.Vec3 p_head = sk.world_pos(ins.head);
+    vec3.Vec3 p_abdomen = sk.world_pos(ins.abdomen);
+    vec3.Vec3 abd_tip = sk.world_tip(ins.abdomen);
+    float br = 0.13 * fg.s * or_one(spec.bulk);
+
+    // cephalothorax, abdomen and a small head
+    sdf.Field f = egg(p_thorax, br, br * 0.78, br * 1.05);
+    f = sdf.smooth_union(f, cap(p_thorax, p_abdomen, br * 0.55, br * 0.8), 0.04 * fg.s);
+    f = sdf.smooth_union(f, egg(p_abdomen, br * 1.15, br * 1.05, br * 1.35), 0.04 * fg.s);
+    f = sdf.smooth_union(f, egg(p_head, br * 0.66, br * 0.56, br * 0.66), 0.03 * fg.s);
+
+    caps.add(ins.thorax, p_thorax, p_thorax.add(vec3.of(0, 0, -br)), br);
+    caps.add(ins.abdomen, p_abdomen, abd_tip, br * 1.1);
+    caps.add(ins.head, p_head, p_head.add(vec3.of(0, 0, -br * 0.6)), br * 0.6);
+
+    // legs: a coxa from the thorax, then the two leg bones
+    float lr = 0.018 * fg.s * or_one(spec.limb_thick);
+    for (int i = 0; i < leg_pairs; i += 1) {
+        for (int side = 0; side < 2; side += 1) {
+            int up = side == 0 ? ins.l_upper[i] : ins.r_upper[i];
+            int lo = side == 0 ? ins.l_lower[i] : ins.r_lower[i];
+            vec3.Vec3 root = sk.world_pos(up);
+            vec3.Vec3 knee = sk.world_pos(lo);
+            vec3.Vec3 foot = sk.world_tip(lo);
+            f = sdf.smooth_union(f, cap(p_thorax, root, br * 0.5, lr * 1.4), 0.02 * fg.s);
+            f = chain(f, [root, knee, foot], [lr * 1.4, lr, lr * 0.45], caps, [up, lo], lr * 0.5);
+        }
+    }
+
+    // fangs reaching forward from the head
+    vec3.Vec3 fang = p_head.add(vec3.of(0, -br * 0.25, -br * 0.6));
+    f = sdf.smooth_union(f, cap(fang, fang.add(vec3.of(-br * 0.2, -br * 0.1, -br * 0.4)), br * 0.14, br * 0.05), 0.01 * fg.s);
+    f = sdf.smooth_union(f, cap(fang, fang.add(vec3.of(br * 0.2, -br * 0.1, -br * 0.4)), br * 0.14, br * 0.05), 0.01 * fg.s);
+
+    // antennae
+    if (ins.l_antenna >= 0) {
+        vec3.Vec3 a0 = sk.world_pos(ins.l_antenna);
+        vec3.Vec3 a1 = sk.world_tip(ins.l_antenna);
+        f = chain(f, [p_head, a0, a1], [br * 0.1, br * 0.06, br * 0.02], caps, [ins.head, ins.l_antenna], br * 0.05);
+        vec3.Vec3 b0 = sk.world_pos(ins.r_antenna);
+        vec3.Vec3 b1 = sk.world_tip(ins.r_antenna);
+        f = chain(f, [p_head, b0, b1], [br * 0.1, br * 0.06, br * 0.02], caps, [ins.head, ins.r_antenna], br * 0.05);
+    }
+
+    // a stinger over the abdomen when it is plated
+    if (spec.plating > 0) {
+        vec3.Vec3 st = abd_tip.add(vec3.of(0, br * 0.3, br * 0.3));
+        f = sdf.smooth_union(f, cap(abd_tip, st, br * 0.3, br * 0.06), 0.02 * fg.s);
+    }
+
+    int eye_count = spec.eyes > 0 ? spec.eyes : 8;
+    fg.eyes(ins.head, eye_positions(p_head, br * 0.66, eye_count, 0.85), br * 0.11, spec.eye_color);
+
+    color.Color belly = spec.accent.scaled(0.7);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), belly.red(), belly.green(), belly.blue(), p_thorax.y - br * 2.0, p_thorax.y + br * 2.0);
+    if (spec.plating > 0) shaded = shaded |> sdf.paint(spec.accent.red(), spec.accent.green(), spec.accent.blue());
+
+    fauna.BBox bb = fauna.bbox_at(p_thorax, br * 2.4);
+    bb.include(abd_tip, br * 2.0);
+    bb.include(p_head, br * 1.6);
+    for (int i = 0; i < leg_pairs; i += 1) {
+        bb.include(sk.world_tip(ins.l_lower[i]), lr * 2.0);
+        bb.include(sk.world_tip(ins.r_lower[i]), lr * 2.0);
+    }
+    fauna.MeshData m = fg.mesh(shaded, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.005), spec.skin, 0.5);
+    fg.skinned("body", .Chitin, m, caps.data, 0.04, ins.thorax);
+
+    if (spec.glow > 0.0) fg.glow_spots("glow", f, vec3.of(bb.min_x, p_thorax.y - br, bb.min_z), vec3.of(bb.max_x, p_thorax.y + br, bb.max_z), 0.016 * fg.s, int(3.0 + spec.glow * 8.0), spec.glow_color, ins.abdomen);
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .insect = ins};
+}
+// ---------------------------------------------------------------------------
+// Serpent: a legless undulator, with a hood, beak or glowing bands
+// ---------------------------------------------------------------------------
+
+Alien build_serpent(Spec spec) {
+    float size = spec.height > 0.0 ? spec.height : 1.6;
+    float L = size * 1.5;
+    int segments = 9;
+    float bulk = or_one(spec.bulk);
+    rig.Serpent serp = rig.serpent(segments, L, false);
+    rig.Rig sk = serp.r;
+    sk.capture_bind_pose();
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = L / 1.6, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList caps = fauna.capsule_list();
+
+    // the body runs from the head back through every segment to the tail tip
+    vec3.Vec3 headp = sk.world_pos(serp.head);
+    vec3.Vec3[] pts = [headp];
+    int[] bones = [serp.head];
+    for (int i = 0; i < serp.segs.len; i += 1) {
+        pts.push(sk.world_pos(serp.segs[i]));
+        bones.push(serp.segs[i]);
+    }
+    pts.push(sk.world_tip(serp.segs[serp.segs.len - 1]));
+
+    float r0 = 0.055 * fg.s * bulk;
+    float[] rads = [];
+    for (int i = 0; i < pts.len; i += 1) {
+        float t = float(i) / float(pts.len - 1);
+        rads.push(r0 * (1.0 - 0.82 * t) + 0.006 * fg.s);
+    }
+
+    float hr = r0 * 1.5;
+    vec3.Vec3 front = headp.add(vec3.of(0, hr * 0.1, -hr * 0.7));
+    sdf.Field f = egg(front, hr * 0.8, hr * 0.7, hr * 1.1);
+    // a cobra's hood spreads flat behind the head
+    if (spec.plating > 0) {
+        sdf.Field hood = sdf.ellipsoid(hr * 1.7, hr * 1.4, hr * 0.22) |> sdf.translate(headp.x, headp.y + hr * 0.2, headp.z + hr * 0.5);
+        f = sdf.smooth_union(f, hood, 0.03 * fg.s);
+    }
+    f = sdf.smooth_union(f, cap(headp, pts[1], rads[0], rads[1]), 0.02 * fg.s);
+    f = chain(f, pts, rads, caps, bones, 0.02 * fg.s);
+
+    // a beak, or a plain snout
+    if (spec.horns == .Nub) {
+        f = sdf.smooth_union(f, cap(front.add(vec3.of(0, 0, -hr * 0.4)), front.add(vec3.of(0, -hr * 0.1, -hr * 1.1)), hr * 0.3, hr * 0.05), 0.01 * fg.s);
+    }
+
+    int eye_count = spec.eyes > 0 ? spec.eyes : 2;
+    fg.eyes(serp.head, eye_positions(front, hr, eye_count, 0.8), hr * 0.2, spec.eye_color);
+
+    // belly gradient, and glowing bands
+    color.Color belly = spec.accent.scaled(0.75).mix(color.rgb(230, 226, 210), 0.3);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), belly.red(), belly.green(), belly.blue(), headp.y - r0 * 2.0, headp.y + r0 * 2.0);
+
+    fauna.BBox bb = fauna.bbox_at(headp, r0 * 2.5);
+    for (int i = 1; i < pts.len; i += 1) bb.include(pts[i], rads[i] * 2.0 + 0.02);
+    bb.include(front, hr * 2.0);
+    fauna.MeshData m = fg.mesh(shaded, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.005), spec.skin, 0.5);
+    fg.skinned("body", .Skin, m, caps.data, 0.04, serp.head);
+
+    if (spec.glow > 0.0) {
+        // bands of light down the body
+        sdf.Field bands = sdf.sphere(0.0001);
+        for (int i = 1; i < pts.len - 1; i += 2) {
+            sdf.Field ring = sdf.sphere(rads[i] * 1.15) |> sdf.translate(pts[i].x, pts[i].y, pts[i].z);
+            bands = sdf.smooth_union(bands, ring, rads[i] * 0.4);
+        }
+        sdf.Field lit = sdf.smooth_intersect(bands, f, rads[1] * 0.6) |> sdf.paint(spec.glow_color.red(), spec.glow_color.green(), spec.glow_color.blue());
+        fg.worn("bands", .Glow, fg.mesh(lit, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.005), spec.glow_color, 0.7), serp.head);
+    }
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .serp = serp};
+}
+// ---------------------------------------------------------------------------
+// Wyvern: a winged flyer, with a beak, horns and membrane wings
+// ---------------------------------------------------------------------------
+
+Alien build_wyvern(Spec spec) {
+    float size = spec.height > 0.0 ? spec.height : 1.0;
+    float wingspan = 1.9 * size * or_one(spec.limb_len);
+    float bl = 0.6 * size;
+    float bulk = or_one(spec.bulk);
+    rig.Avian av = rig.avian(wingspan, bl);
+    rig.Rig sk = av.r;
+    sk.capture_bind_pose();
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = wingspan / 1.9, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList body_caps = fauna.capsule_list();
+    fauna.CapsuleList wing_caps = fauna.capsule_list();
+
+    vec3.Vec3 p_body = sk.world_pos(av.body);
+    vec3.Vec3 p_neck = sk.world_pos(av.neck);
+    vec3.Vec3 p_head = sk.world_pos(av.head);
+    vec3.Vec3 p_tail = sk.world_pos(av.tail);
+    vec3.Vec3 tail_tip = sk.world_tip(av.tail);
+    float br = 0.10 * fg.s * bulk;
+    float hr = 0.058 * fg.s;
+
+    // body, neck, head and beak
+    sdf.Field f = egg(p_body, br, br * 0.9, br * 1.5);
+    f = sdf.smooth_union(f, cap(p_body, p_neck, br * 0.6, hr * 0.72), 0.03 * fg.s);
+    f = sdf.smooth_union(f, cap(p_neck, p_head, hr * 0.72, hr * 0.6), 0.02 * fg.s);
+    f = sdf.smooth_union(f, egg(p_head, hr * 0.82, hr * 0.76, hr * 1.0), 0.02 * fg.s);
+    f = sdf.smooth_union(f, cap(p_head.add(vec3.of(0, 0, -hr * 0.5)), p_head.add(vec3.of(0, -hr * 0.12, -hr * 1.5)), hr * 0.3, hr * 0.04), 0.01 * fg.s);
+    if (spec.horns != .None) f = sdf.smooth_union(f, horn_field(spec.horns, p_head, hr, or_one(spec.horn_size), spec.accent), hr * 0.08);
+
+    body_caps.add(av.body, p_body, p_body.add(vec3.of(0, 0, -br)), br);
+    body_caps.add(av.neck, p_neck, p_head, hr * 0.7);
+    body_caps.add(av.head, p_head, p_head.add(vec3.of(0, 0, -hr)), hr * 0.7);
+
+    // tail
+    f = chain(f, [p_body, p_tail, tail_tip], [br * 0.5, br * 0.28, br * 0.07], body_caps, [av.body, av.tail], 0.02 * fg.s);
+
+    // legs tucked under
+    for (int side = 0; side < 2; side += 1) {
+        int th = side == 0 ? av.l_thigh : av.r_thigh;
+        int sh = side == 0 ? av.l_shin : av.r_shin;
+        vec3.Vec3 hipj = sk.world_pos(th);
+        vec3.Vec3 kne = sk.world_pos(sh);
+        vec3.Vec3 foot = sk.world_tip(sh);
+        f = sdf.smooth_union(f, cap(p_body, hipj, br * 0.4, 0.02 * fg.s), 0.02 * fg.s);
+        f = chain(f, [hipj, kne, foot], [0.022 * fg.s, 0.016 * fg.s, 0.007 * fg.s], body_caps, [th, sh], 0.01 * fg.s);
+    }
+
+    int eye_count = spec.eyes > 0 ? spec.eyes : 2;
+    fg.eyes(av.head, eye_positions(p_head, hr, eye_count, 0.8), hr * 0.22, spec.eye_color);
+
+    // the body, as skin
+    color.Color belly = spec.skin.scaled(0.72).mix(spec.accent, 0.2);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), belly.red(), belly.green(), belly.blue(), p_body.y - br * 2.0, p_body.y + br * 2.0);
+    fauna.BBox bb = fauna.bbox_at(p_body, br * 2.4);
+    bb.include(p_head, hr * 2.4);
+    bb.include(tail_tip, br * 1.5);
+    fauna.MeshData bm = fg.mesh(shaded, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.005), spec.skin, 0.5);
+    fg.skinned("body", .Skin, bm, body_caps.data, 0.04, av.body);
+
+    // the wings, as a separate membrane so they take wing material
+    float chord = wingspan * 0.3;
+    sdf.Field wings = sdf.sphere(0.0001);
+    for (int side = 0; side < 2; side += 1) {
+        int wi = side == 0 ? av.l_wing_inner : av.r_wing_inner;
+        int wo = side == 0 ? av.l_wing_outer : av.r_wing_outer;
+        vec3.Vec3 a = sk.world_pos(wi);
+        vec3.Vec3 b = sk.world_tip(wi);
+        vec3.Vec3 c = sk.world_pos(wo);
+        vec3.Vec3 d = sk.world_tip(wo);
+        vec3.Vec3 mid_in = a.add(b.sub(a).scale(0.5));
+        vec3.Vec3 mid_out = c.add(d.sub(c).scale(0.5));
+        float span_in = b.sub(a).length();
+        float span_out = d.sub(c).length();
+        wings = sdf.smooth_union(wings, sdf.ellipsoid(span_in * 0.56, 0.010 * fg.s, chord * 0.5) |> sdf.translate(mid_in.x, mid_in.y, mid_in.z), 0.02 * fg.s);
+        wings = sdf.smooth_union(wings, sdf.ellipsoid(span_out * 0.56, 0.008 * fg.s, chord * 0.4) |> sdf.translate(mid_out.x, mid_out.y, mid_out.z), 0.02 * fg.s);
+        wing_caps.add(wi, a, b, chord * 0.3);
+        wing_caps.add(wo, c, d, chord * 0.24);
+    }
+    color.Color memb = spec.accent.mix(spec.skin, 0.35);
+    sdf.Field wm = wings |> sdf.paint_grad(memb.red(), memb.green(), memb.blue(), memb.scaled(0.8).red(), memb.scaled(0.8).green(), memb.scaled(0.8).blue(), p_body.y - chord, p_body.y + chord);
+    vec3.Vec3 wlo = vec3.of(-wingspan * 0.6, p_body.y - chord, -bl);
+    vec3.Vec3 whi = vec3.of(wingspan * 0.6, p_body.y + chord, bl);
+    fauna.MeshData wmm = fg.mesh(wm, wlo, whi, fg.voxel(0.006), memb, 0.4);
+    fg.skinned("wings", .Membrane, wmm, wing_caps.data, 0.03, av.body);
+
+    if (spec.glow > 0.0) fg.glow_spots("glow", wings, wlo, whi, 0.02 * fg.s, int(3.0 + spec.glow * 8.0), spec.glow_color, av.l_wing_inner);
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .avian = av};
+}
+// ---------------------------------------------------------------------------
+// Medusa: a hovering jellyfish, with a bell, trailing tentacles and a single eye
+// ---------------------------------------------------------------------------
+
+Alien build_medusa(Spec spec) {
+    float size = spec.height > 0.0 ? spec.height : 1.2;
+    int tent_count = spec.tentacles > 0 ? spec.tentacles : default_tentacles(spec.plan);
+    if (tent_count < 2) tent_count = 2;
+    float bulk = or_one(spec.bulk);
+    float bell_r = 0.32 * size * or_one(spec.head_size) * bulk;
+    float tent_len = 0.7 * size * or_one(spec.limb_len);
+
+    rig.Rig sk = rig.rig();
+    vec3.Vec3 up = vec3.of(0, 1, 0);
+    vec3.Vec3 down = vec3.of(0, -1, 0);
+    int bell = sk.add("bell", -1, rig.pose_at(vec3.of(0, 0, 0)), bell_r * 0.6, up);
+    int[] tent = [];
+    float seg = tent_len / 2.0;
+    for (int i = 0; i < tent_count; i += 1) {
+        float ang = float(i) / float(tent_count) * TAU;
+        float rx = cos(ang) * bell_r * 0.62;
+        float rz = sin(ang) * bell_r * 0.62;
+        int t0 = sk.add("tent" + string(i) + "a", bell, rig.pose_at(vec3.of(rx, -bell_r * 0.25, rz)), seg, down);
+        int t1 = sk.add("tent" + string(i) + "b", t0, rig.pose_at(vec3.of(0, -seg, 0)), seg, down);
+        tent.push(t0);
+        tent.push(t1);
+    }
+    sk.solve();
+    sk.capture_bind_pose();
+
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = size, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList caps = fauna.capsule_list();
+    vec3.Vec3 bell_c = sk.world_pos(bell);
+
+    // the bell: a dome with a frilled rim
+    sdf.Field f = egg(bell_c.add(up.scale(bell_r * 0.1)), bell_r, bell_r * 0.7, bell_r);
+    f = sdf.smooth_union(f, sdf.torus(bell_r * 0.84, bell_r * 0.13) |> sdf.translate(bell_c.x, bell_c.y - bell_r * 0.16, bell_c.z), 0.02 * size);
+
+    // tentacles, the first few thicker as oral arms
+    for (int i = 0; i < tent.len; i += 2) {
+        vec3.Vec3 a = sk.world_pos(tent[i]);
+        vec3.Vec3 b = sk.world_pos(tent[i + 1]);
+        vec3.Vec3 c = sk.world_tip(tent[i + 1]);
+        float tr = (i / 2 < 3 ? 0.030 : 0.015) * fg.s * bulk;
+        f = chain(f, [a, b, c], [tr * 1.2, tr, tr * 0.3], caps, [tent[i], tent[i + 1]], tr * 0.5);
+    }
+    caps.add(bell, bell_c, bell_c.add(up.scale(bell_r * 0.5)), bell_r * 0.7);
+
+    // one eye at the centre of the bell
+    vec3.Vec3[] one = [bell_c.add(vec3.of(0, bell_r * 0.34, -bell_r * 0.52))];
+    fg.eyes(bell, one, bell_r * 0.17, spec.eye_color);
+
+    color.Color low = spec.accent.scaled(0.8);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), low.red(), low.green(), low.blue(), bell_c.y - tent_len, bell_c.y + bell_r);
+    fauna.BBox bb = fauna.bbox_at(bell_c, bell_r * 1.7);
+    for (int i = 0; i < tent.len; i += 2) bb.include(sk.world_tip(tent[i + 1]), 0.05 * fg.s);
+    fauna.MeshData m = fg.mesh(shaded, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.006), spec.skin, 0.45);
+    fg.skinned("body", .Slime, m, caps.data, 0.05, bell);
+
+    if (spec.glow > 0.0) fg.glow_spots("glow", f, vec3.of(bb.min_x, bell_c.y - bell_r, bb.min_z), vec3.of(bb.max_x, bell_c.y + bell_r * 0.6, bb.max_z), 0.02 * fg.s, int(3.0 + spec.glow * 7.0), spec.glow_color, bell);
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .bell = bell, .tent = tent};
+}
+// ---------------------------------------------------------------------------
+// Ooze: a shapeless slime blob with eyes adrift inside it
+// ---------------------------------------------------------------------------
+
+Alien build_ooze(Spec spec) {
+    float size = spec.height > 0.0 ? spec.height : 0.8;
+    float bulk = or_one(spec.bulk);
+    rig.Rig sk = rig.rig();
+    vec3.Vec3 up = vec3.of(0, 1, 0);
+    float cy = 0.24 * size;
+    int root = sk.add("root", -1, rig.pose_at(vec3.of(0, cy, 0)), 0.1 * size, up);
+    sk.solve();
+    sk.capture_bind_pose();
+
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = size / 0.8, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList caps = fauna.capsule_list();
+    vec3.Vec3 c = sk.world_pos(root);
+    float r = 0.24 * size * bulk;
+
+    // a shapeless mound of merged spheres, with drips at the base
+    sdf.Field f = egg(c, r, r * 0.8, r);
+    f = sdf.smooth_union(f, egg(c.add(vec3.of(r * 0.5, -r * 0.2, r * 0.3)), r * 0.7, r * 0.55, r * 0.7), 0.06 * size);
+    f = sdf.smooth_union(f, egg(c.add(vec3.of(-r * 0.55, -r * 0.1, -r * 0.2)), r * 0.6, r * 0.5, r * 0.65), 0.06 * size);
+    f = sdf.smooth_union(f, egg(c.add(vec3.of(r * 0.1, -r * 0.7, 0)), r * 0.95, r * 0.4, r * 0.95), 0.06 * size);
+    f = sdf.displace(f, 0.02 * size, 5.0, spec.seed & 63);
+    f = sdf.smooth_union(f, egg(c.add(vec3.of(r * 0.95, -r * 0.85, r * 0.4)), r * 0.16, r * 0.24, r * 0.16), 0.03 * size);
+
+    int eye_count = spec.eyes > 0 ? spec.eyes : 3;
+    fg.eyes(root, eye_positions(c.add(vec3.of(0, r * 0.2, 0)), r * 0.9, eye_count, 0.6), 0.026 * size, spec.eye_color);
+
+    caps.add(root, c, c.add(up.scale(r * 0.6)), r * 0.8);
+
+    color.Color low = spec.accent.scaled(0.85);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), low.red(), low.green(), low.blue(), c.y - r * 1.2, c.y + r);
+    fauna.MeshData m = fg.mesh(shaded, c.add(vec3.of(-r * 1.7, -r * 1.3, -r * 1.7)), c.add(vec3.of(r * 1.7, r * 1.3, r * 1.7)), fg.voxel(0.006), spec.skin, 0.45);
+    fg.skinned("body", .Slime, m, caps.data, 0.07, root);
+
+    if (spec.glow > 0.0) fg.glow_spots("glow", f, c.add(vec3.of(-r, -r, -r)), c.add(vec3.of(r, r, r)), 0.022 * size, int(2.0 + spec.glow * 6.0), spec.glow_color, root);
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .ooze = root};
+}
+
+// ---------------------------------------------------------------------------
+// Starfish: a radial crawler with a central disc and many arms
+// ---------------------------------------------------------------------------
+
+Alien build_starfish(Spec spec) {
+    float size = spec.height > 0.0 ? spec.height : 0.9;
+    int arm_count = spec.limbs > 0 ? spec.limbs : 5;
+    if (arm_count < 3) arm_count = 3;
+    if (arm_count > 9) arm_count = 9;
+    float bulk = or_one(spec.bulk);
+    float arm_len = 0.5 * size * or_one(spec.limb_len);
+    float disk_r = 0.22 * size * bulk;
+
+    rig.Rig sk = rig.rig();
+    vec3.Vec3 up = vec3.of(0, 1, 0);
+    float cy = 0.13 * size;
+    int core = sk.add("core", -1, rig.pose_at(vec3.of(0, cy, 0)), disk_r, up);
+    int[] arms = [];
+    for (int i = 0; i < arm_count; i += 1) {
+        float ang = float(i) / float(arm_count) * TAU;
+        vec3.Vec3 dir = vec3.of(cos(ang), 0, sin(ang));
+        int a0 = sk.add("arm" + string(i) + "a", core, rig.pose_at(vec3.of(0, 0, 0)), arm_len * 0.5, dir);
+        int a1 = sk.add("arm" + string(i) + "b", a0, rig.pose_at(dir.scale(arm_len * 0.5)), arm_len * 0.5, dir);
+        arms.push(a0);
+        arms.push(a1);
+    }
+    sk.solve();
+    sk.capture_bind_pose();
+
+    Forge fg = Forge{.spec = spec, .sk = sk, .parts = [], .s = size, .rng = math.rng(spec.seed == 0 ? 1 : spec.seed)};
+    fauna.CapsuleList caps = fauna.capsule_list();
+    vec3.Vec3 core_c = sk.world_pos(core);
+
+    sdf.Field f = egg(core_c, disk_r, disk_r * 0.5, disk_r);
+    caps.add(core, core_c, core_c.add(up.scale(disk_r * 0.4)), disk_r * 0.8);
+
+    for (int i = 0; i < arms.len; i += 2) {
+        int a0 = arms[i];
+        int a1 = arms[i + 1];
+        vec3.Vec3 base = sk.world_pos(a0);
+        vec3.Vec3 mid = sk.world_pos(a1);
+        vec3.Vec3 tip = sk.world_tip(a1);
+        float ar = 0.05 * size * bulk;
+        f = chain(f, [base, mid, tip], [ar * 1.2, ar * 0.8, ar * 0.28], caps, [a0, a1], ar * 0.4);
+    }
+
+    // eye spots scattered over the top of the disc
+    int eye_count = spec.eyes > 0 ? spec.eyes : default_eyes(spec.plan);
+    vec3.Vec3[] spots = [];
+    for (int i = 0; i < eye_count; i += 1) {
+        float ang = float(i) / float(eye_count) * TAU;
+        spots.push(core_c.add(vec3.of(cos(ang) * disk_r * 0.45, disk_r * 0.42, sin(ang) * disk_r * 0.45)));
+    }
+    fg.eyes(core, spots, 0.02 * size, spec.eye_color);
+
+    color.Color low = spec.accent.scaled(0.8);
+    sdf.Field shaded = f |> sdf.paint_grad(spec.skin.red(), spec.skin.green(), spec.skin.blue(), low.red(), low.green(), low.blue(), core_c.y - disk_r, core_c.y + disk_r);
+    fauna.BBox bb = fauna.bbox_at(core_c, disk_r * 1.4);
+    for (int i = 0; i < arms.len; i += 2) bb.include(sk.world_tip(arms[i + 1]), 0.06 * size);
+    fauna.MeshData m = fg.mesh(shaded, vec3.of(bb.min_x, bb.min_y, bb.min_z), vec3.of(bb.max_x, bb.max_y, bb.max_z), fg.voxel(0.005), spec.skin, 0.5);
+    fg.skinned("body", .Skin, m, caps.data, 0.05, core);
+
+    if (spec.glow > 0.0) fg.glow_spots("glow", f, vec3.of(bb.min_x, core_c.y - disk_r, bb.min_z), vec3.of(bb.max_x, core_c.y + disk_r, bb.max_z), 0.02 * size, int(3.0 + spec.glow * 7.0), spec.glow_color, core);
+    return Alien{.spec = spec, .sk = sk, .parts = fg.parts, .arms = arms, .arm_count = arm_count};
+}
+// ---------------------------------------------------------------------------
+// Build an alien from its spec
+// ---------------------------------------------------------------------------
+
+Alien build(Spec spec) {
+    switch (spec.plan) {
+        case .Grey:     return build_grey(spec);
+        case .Saurian:  return build_saurian(spec);
+        case .Beast:    return build_beast(spec);
+        case .Arachnid: return build_arachnid(spec);
+        case .Serpent:  return build_serpent(spec);
+        case .Wyvern:   return build_wyvern(spec);
+        case .Medusa:   return build_medusa(spec);
+        case .Ooze:     return build_ooze(spec);
+        case .Crystal:  return build_crystal(spec);
+        case .Starfish: return build_starfish(spec);
+        case .Treant:   return build_treant(spec);
+    }
+    return build_grey(spec);
+}
+// ---------------------------------------------------------------------------
+// Presets
+// ---------------------------------------------------------------------------
+
+Spec grey_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "grey", .seed = seed, .lod = lod, .plan = .Grey, .height = 1.75, .bulk = 0.84, .limb_thick = 0.82, .head_size = 1.0, .eyes = 2, .glow = 0.12,
+        .skin = color.rgb(176, 180, 176), .accent = color.rgb(120, 126, 122), .glow_color = color.rgb(120, 200, 224), .eye_color = color.rgb(18, 20, 24)};
+}
+Spec watcher_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "watcher", .seed = seed, .lod = lod, .plan = .Grey, .height = 2.05, .bulk = 0.7, .limb_len = 1.12, .limb_thick = 0.7, .head_size = 1.1, .eyes = 4, .glow = 0.5,
+        .skin = color.rgb(150, 158, 168), .accent = color.rgb(96, 104, 120), .glow_color = color.rgb(140, 220, 255), .eye_color = color.rgb(230, 240, 250)};
+}
+Spec saurian_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "saurian", .seed = seed, .lod = lod, .plan = .Saurian, .height = 1.8, .bulk = 1.05, .limb_thick = 1.05, .eyes = 2, .horns = .Curved, .horn_size = 1.0, .plating = 1, .glow = 0.0,
+        .skin = color.rgb(96, 116, 74), .accent = color.rgb(150, 128, 70), .glow_color = color.rgb(200, 220, 140), .eye_color = color.rgb(214, 168, 52)};
+}
+Spec beast_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "beast", .seed = seed, .lod = lod, .plan = .Beast, .height = 1.05, .bulk = 1.25, .limb_thick = 1.15, .eyes = 4, .horns = .Ram, .horn_size = 1.1, .plating = 2, .glow = 0.15,
+        .skin = color.rgb(112, 92, 76), .accent = color.rgb(70, 62, 58), .glow_color = color.rgb(240, 150, 60), .eye_color = color.rgb(226, 120, 44)};
+}
+Spec spider_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "spider", .seed = seed, .lod = lod, .plan = .Arachnid, .height = 0.9, .bulk = 1.0, .limb_len = 1.15, .limb_thick = 0.8, .eyes = 8, .plating = 0, .glow = 0.2,
+        .skin = color.rgb(52, 46, 52), .accent = color.rgb(120, 40, 44), .glow_color = color.rgb(180, 240, 120), .eye_color = color.rgb(220, 60, 50)};
+}
+Spec crab_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "crab", .seed = seed, .lod = lod, .plan = .Arachnid, .height = 0.7, .bulk = 1.5, .limb_len = 0.8, .limb_thick = 1.2, .eyes = 8, .plating = 2, .glow = 0.05,
+        .skin = color.rgb(168, 74, 52), .accent = color.rgb(210, 150, 90), .glow_color = color.rgb(250, 200, 120), .eye_color = color.rgb(30, 30, 34)};
+}
+Spec cobra_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "cobra", .seed = seed, .lod = lod, .plan = .Serpent, .height = 1.7, .bulk = 1.0, .eyes = 2, .plating = 1, .glow = 0.35,
+        .skin = color.rgb(74, 82, 96), .accent = color.rgb(180, 190, 120), .glow_color = color.rgb(160, 240, 180), .eye_color = color.rgb(230, 200, 70)};
+}
+Spec wyvern_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "wyvern", .seed = seed, .lod = lod, .plan = .Wyvern, .height = 1.3, .bulk = 1.0, .limb_len = 1.1, .eyes = 2, .horns = .Curved, .horn_size = 0.9, .glow = 0.25,
+        .skin = color.rgb(88, 62, 58), .accent = color.rgb(150, 70, 60), .glow_color = color.rgb(250, 160, 70), .eye_color = color.rgb(240, 200, 60)};
+}
+Spec medusa_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "medusa", .seed = seed, .lod = lod, .plan = .Medusa, .height = 1.2, .bulk = 1.0, .limb_len = 1.1, .head_size = 1.1, .tentacles = 8, .glow = 0.6,
+        .skin = color.rgb(120, 150, 200), .accent = color.rgb(180, 130, 200), .glow_color = color.rgb(150, 230, 255), .eye_color = color.rgb(240, 250, 255)};
+}
+Spec ooze_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "ooze", .seed = seed, .lod = lod, .plan = .Ooze, .height = 0.8, .bulk = 1.1, .eyes = 3, .glow = 0.4,
+        .skin = color.rgb(96, 150, 70), .accent = color.rgb(60, 110, 50), .glow_color = color.rgb(180, 250, 120), .eye_color = color.rgb(240, 250, 200)};
+}
+Spec golem_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "golem", .seed = seed, .lod = lod, .plan = .Crystal, .height = 1.9, .bulk = 1.3, .limb_thick = 1.3, .eyes = 2, .glow = 0.7,
+        .skin = color.rgb(120, 150, 210), .accent = color.rgb(90, 110, 180), .glow_color = color.rgb(160, 220, 255), .eye_color = color.rgb(220, 240, 255)};
+}
+Spec starfish_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "starfish", .seed = seed, .lod = lod, .plan = .Starfish, .height = 0.9, .bulk = 1.1, .limbs = 6, .eyes = 6, .glow = 0.3,
+        .skin = color.rgb(190, 110, 80), .accent = color.rgb(150, 80, 60), .glow_color = color.rgb(250, 190, 110), .eye_color = color.rgb(40, 34, 30)};
+}
+Spec treant_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "treant", .seed = seed, .lod = lod, .plan = .Treant, .height = 2.0, .bulk = 1.3, .limb_thick = 1.3, .eyes = 2, .horns = .Antler, .horn_size = 1.2, .glow = 0.3,
+        .skin = color.rgb(96, 74, 52), .accent = color.rgb(80, 120, 60), .glow_color = color.rgb(190, 240, 140), .eye_color = color.rgb(240, 220, 120)};
+}
+
+const string[] PRESETS = ["grey", "watcher", "saurian", "beast", "spider", "crab", "cobra", "wyvern", "medusa", "ooze", "golem", "starfish", "treant"];
+string[] preset_names() { return PRESETS; }
+Spec spec_by_name(string name, int seed = 1, int lod = 0) {
+    switch (lower(name)) {
+        case "grey":     return grey_spec(seed, lod);
+        case "watcher":  return watcher_spec(seed, lod);
+        case "saurian":  return saurian_spec(seed, lod);
+        case "beast":    return beast_spec(seed, lod);
+        case "spider":   return spider_spec(seed, lod);
+        case "crab":     return crab_spec(seed, lod);
+        case "cobra":    return cobra_spec(seed, lod);
+        case "wyvern":   return wyvern_spec(seed, lod);
+        case "medusa":   return medusa_spec(seed, lod);
+        case "ooze":     return ooze_spec(seed, lod);
+        case "golem":    return golem_spec(seed, lod);
+        case "starfish": return starfish_spec(seed, lod);
+        case "treant":   return treant_spec(seed, lod);
+    }
+    return grey_spec(seed, lod);
+}
+
+Alien from_name(string name, int seed = 1, int lod = 0) {
+    return build(spec_by_name(name, seed, lod));
+}
+
+// Latin and common names to the preset that looks most like them. "": none looks like it
+const map[string]string ALIEN_TAXA = {
+    "alien": "grey", "grey": "grey", "little green men": "grey", "little green man": "grey",
+    "xenomorph": "spider", "tracker": "spider",
+    "lizard folk": "saurian", "lizardman": "saurian", "dragon": "saurian", "dinosaur": "beast",
+    "spider": "spider", "arachnid": "spider", "crab": "crab", "scorpion": "crab",
+    "snake": "cobra", "serpent": "cobra", "cobra": "cobra", "naga": "cobra",
+    "wyvern": "wyvern", "drake": "wyvern", "bat": "wyvern", "gargoyle": "wyvern",
+    "jellyfish": "medusa", "medusa": "medusa", "floating brain": "medusa",
+    "slime": "ooze", "ooze": "ooze", "blob": "ooze", "gelatinous cube": "ooze",
+    "golem": "golem", "crystal": "golem", "crystal golem": "golem",
+    "starfish": "starfish", "star fish": "starfish", "sea star": "starfish",
+    "treant": "treant", "ent": "treant", "wood golem": "treant", "dryad": "treant",
+};
+
+string preset_for(string taxon) {
+    string k = lower(taxon);
+    if (ALIEN_TAXA.has(k)) return ALIEN_TAXA[k];
+    for (string name : preset_names()) if (name == k) return name;
+    return "";
+}

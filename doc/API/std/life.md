@@ -11,6 +11,8 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
 | [`std:life/humanoid`](#stdlifehumanoid) | people over `std:3d/rig` + `loki:sdf`: 10 presets, or your own from faces, hair, beards, garments, fabrics and what they carry; they walk, run and wander |
 | [`std:life/humanoid_genes`](#stdlifehumanoid_genes) | those people from three `u64`s (`body`, `looks`, `behavior`), to breed, mutate and describe |
+| [`std:life/alien`](#stdlifealien) | alien lifeforms over `std:3d/rig` + `loki:sdf`: eleven body plans from grey humanoids to starfish, oozes and medusae, 13 presets, or your own from build, eyes, limbs, horns, plating, glow and hide; they walk, fly, hover, ooze and crawl |
+| [`std:life/alien_genes`](#stdlifealien_genes) | those aliens from three `u64`s (`body`, `looks`, `behavior`), to breed, mutate, evolve and describe |
 | [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
 | [`std:life/flora_genes`](#stdlifeflora_genes) | plants from three `u64`s: trees, cactus, coral, grass, their children, and where they grow |
 | [`std:life/building_genes`](#stdlifebuilding_genes) | houses, shops, towers, castles and temples of 32 cultures from three `u64`s, cut with `loki:csg` |
@@ -172,6 +174,59 @@ print(humanoid_genes.describe(g));      // "Sturdy man, with a shaved head and a
 | `bit_distance`, `similarity`, `compatible` | 0..192, 0..1 by what one sees, the same shape |
 | `temperament`, `vocation`, `height`, `speed`, `boldness`, `aggression`, `sociality`, `curiosity`, `vocal_pitch`, `thermal_pref` | single traits (`enum Shape`, `Age`, `Temper`, `Vocation`) |
 | `spawn_agent(g, human, home, seed)` | a wandering `humanoid.Agent` that behaves as its genes say |
+| `describe`, `describe_behavior` | a line of text each |
+
+## `std:life/alien`
+
+```c
+import "std:life/alien";
+```
+
+Alien lifeforms, sculpted with `loki:sdf` onto `std:3d/rig` skeletons: eleven body plans, from a grey humanoid and a reptilian biped through a carapaced quadruped, an arachnid, a serpent, a wyvern, to a hovering medusa, an ooze, a crystal golem, a starfish and a treant. It needs no SDL. An alien is a list of parts (a body, eyes, and for a wyvern wings), each of one `stuff`, with its colours in the corners of its mesh. [examples/3d/alien](../../../examples/3d/alien/alien.loki) draws them.
+
+```c
+alien.Alien a = alien.from_name("spider");     // or build(spec); lod 0 to 2
+a.set_root(pos, yaw);
+a.animate(phase, speed, time);
+for (alien.Part p : a.parts) { /* skinned: g3d.update_mesh with a.deform_part(i); else draw_matrix at p.bone */ }
+```
+
+| API | Notes |
+|---|---|
+| `enum AlienPlan` | `Grey`, `Saurian`, `Beast`, `Arachnid`, `Serpent`, `Wyvern`, `Medusa`, `Ooze`, `Crystal`, `Starfish`, `Treant` |
+| `enum HornKind`, `Stuff` | horns; what a part is made of — `Skin`, `Chitin`, `Eyes`, `Slime`, `Crystal`, `Bark`, `Membrane`, `Horn`, `Glow` — and `surface(part, spec)` is its texture |
+| `Spec` | `plan`, proportions (`height`, `bulk`, `limb_len`, `limb_thick`, `head_size`), features (`eyes`, `limbs`, `tentacles`, `horns`, `horn_size`, `plating`, `glow`, `markings`), palette (`skin`, `accent`, `glow_color`, `eye_color`) |
+| `Alien build(Spec spec)` | the creature. `Alien` has `parts`, `sk` (`rig.Rig`), `set_root(pos, yaw, ...)`, `animate(phase, speed, time)`, `deform_part(i)`, `total_triangles()`, `free()` |
+| 13 presets | `grey`, `watcher`, `saurian`, `beast`, `spider`, `crab`, `cobra`, `wyvern`, `medusa`, `ooze`, `golem`, `starfish`, `treant` (+ `*_spec`, `preset_names()`, `spec_by_name`, `from_name`) |
+| `string preset_for(string taxon)` | the preset that looks like a common or invented name (`"Xenomorph"` → `spider`, `"jellyfish"` → `medusa`), `""` if none does |
+| `Agent agent(Alien a, vec3 home, int seed)` | `update(dt, ground)` — loiters near home, and walks, flies, hovers or oozes as its body plan does |
+
+## `std:life/alien_genes`
+
+```c
+import "std:life/alien_genes";
+```
+
+The aliens of `std:life/alien` from three `u64`s, without SDL. How genes work is in [`std:life/genes`](#stdlifegenes). Every number is a creature, and `encode(decode(g)) == g`.
+
+```c
+alien_genes.Genome g = alien_genes.preset("medusa");
+alien_genes.Genome child = alien_genes.breed(g, alien_genes.random(rng), rng);
+alien.Alien a = alien_genes.build(child);
+print(alien_genes.describe(g));         // "medusa, with 8 eyes, ... glowing ..."
+```
+
+| API | Notes |
+|---|---|
+| `Genome` | `{ u64 body; looks; behavior; }` — three independent 64-bit chromosomes, swappable |
+| `decode_body` / `encode_body`, `decode_looks` / `encode_looks`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless, for all 192 bits. `BODY`, `LOOKS` and `BEHAVIOR` are their tables; `all(g)` and `of(c)` go to three `u64`s and back |
+| `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48 hex digits (50 characters) and 96 bases |
+| `to_spec(g, lod, name)`, `from_spec(spec)`, `build(g, lod)` | the creature, only its `alien.Spec`, or built |
+| `preset(name)`, `preset_names()`, `random(rng, exotic)`, `random_wild(rng)` | the 13 presets, or strangers — plain or wild |
+| `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed`, `evolve_generation` | as in `humanoid_genes`: the same `rng` gives the same children |
+| `bit_distance`, `similarity`, `compatible` | 0..192, 0..1 by what one sees, the same body plan |
+| `temperament`, `role`, `plan_of`, `eye_count`, `height`, `speed`, `boldness`, `aggression`, `sociality`, `curiosity`, `vocal_pitch`, `thermal_pref`, `glow` | single traits (`enum Temper`, `Age`, `Role`) |
+| `spawn_agent(g, alien, home, seed)` | a wandering `alien.Agent` that behaves as its genes say |
 | `describe`, `describe_behavior` | a line of text each |
 
 ## `std:life/texture_genes`

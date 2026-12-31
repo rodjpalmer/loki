@@ -1,0 +1,266 @@
+// examples/3d/alien/alien.loki
+//
+// Alien lifeforms from std:life/alien, and strangers made of three numbers by std:life/alien_genes:
+// one at a time on a turntable, or ten of them loosing about in a hive.
+//
+//   Left / Right   the presets                     R   somebody new (hive: ten others)
+//   X              somebody stranger: horns, wild hides   C   a child of the last two you looked at
+//   G              stand, walk, run                L   level of detail
+//   B              bones                           M   the hive
+//   drag, wheel    look around                     Esc leave
+//
+//     loki examples/3d/alien/alien.loki [hive | a preset | 48 hex digits]
+
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:textures";
+import "loki:math";
+import "loki:sys";
+import "std:vec3";
+import "std:3d/camera3d";
+import "std:life/alien";
+import "std:life/alien_genes";
+import "std:art/shiny";
+
+enum Gait { Standing, Walking, Running }
+const float[] SPEEDS = [0.0, 0.5, 1.0];
+const float[] STEPS = [1.2, 4.2, 7.0];
+
+// Somebody on the graphics card
+class Shown {
+    alien.Alien being;
+    g3d.Mesh[] meshes;
+    g3d.Material[] materials;
+
+    // Moves the skinned parts to where the bones are. Once a frame, before drawing
+    void sync() {
+        for (int i, alien.Part p : being.parts) if (p.skinned) g3d.update_mesh(meshes[i], being.deform_part(i));
+    }
+    void draw() {
+        for (int i, alien.Part p : being.parts) {
+            if (p.skinned) g3d.draw(meshes[i], g3d.Transform{}, materials[i]);
+            else g3d.draw_matrix(meshes[i], being.sk.matrix(p.bone), materials[i]);
+        }
+    }
+    void free() {
+        for (g3d.Mesh m : meshes) g3d.free_mesh(m);
+        being.free();
+    }
+}
+
+map[string]textures.Maps surfaces;          // one per kind of stuff: shared by all who wear it
+
+Shown! show(alien.Alien a) {
+    Shown s = Shown{ .being = a, .meshes = [], .materials = [] };
+    for (alien.Part p : a.parts) {
+        string key = alien.surface_key(p, a.spec);
+        if (!surfaces.has(key)) surfaces[key] = try textures.maps(alien.surface(p, a.spec), 256);
+        g3d.Material m = p.stuff == .Eyes ? g3d.material(255, 255, 255) : g3d.mapped(surfaces[key].color, surfaces[key].normal);
+        m.specular = p.specular;
+        m.shininess = p.shininess;
+        s.meshes.push(g3d.mesh(p.mesh.vertices, p.mesh.indices));
+        s.materials.push(m);
+    }
+    return s;
+}
+
+Event ev = {};
+gpu.Target view;
+gpu.Target shade;
+g3d.Mesh ground;
+g3d.Mesh plinth;
+g3d.Material grass;
+g3d.Material stone;
+
+math.Rng dice = math.rng(42);
+string[] presets = alien.preset_names();
+int which = 0;
+int lod = 0;
+Gait gait = .Standing;
+bool hive = false;
+bool bones = false;
+bool dragging = false;
+float yaw = 0.5;
+float dist = 4.2;
+float height = 1.5;
+float phase = 0;
+float time = 0;
+float focus_y = 0.8;
+
+alien_genes.Genome genome;
+alien_genes.Genome before;
+string title = "";
+Shown one;
+Shown[] crowd;
+alien.Agent[] walkers;
+// How high a plan's body sits above its root, so floaters are not half in the ground
+float rest_lift(alien.AlienPlan p) {
+    switch (p) {
+        case .Medusa: return 0.9;
+        case .Wyvern: return 1.2;
+        case .Serpent: return 0.14;
+    }
+    return 0.0;
+}
+
+bool! look_at(alien_genes.Genome g, string name) {
+    before = genome;
+    genome = g;
+    title = name;
+    return try rebuild();
+}
+
+bool! rebuild() {
+    if (one != null) one.free();
+    one = try show(alien_genes.build(genome, lod));
+    float lift = rest_lift(one.being.spec.plan);
+    one.being.set_root(vec3.of(0, lift, 0));
+    focus_y = lift + one.being.spec.height * 0.42;
+    return true;
+}
+
+bool! settle() {
+    for (Shown s : crowd) s.free();
+    crowd = [];
+    walkers = [];
+    for (int i = 0; i < 10; i++) {
+        alien_genes.Genome g = i < 4
+            ? alien_genes.preset(presets[dice.next_int(0, presets.len - 1)])
+            : (i < 8 ? alien_genes.random(dice) : alien_genes.random_wild(dice));
+        alien.Alien a = alien_genes.build(g, 1);
+        vec3.Vec3 home = vec3.of((i % 5 - 2) * 2.0, 0, (i / 5) * 2.6 - 1.3);
+        walkers.push(alien_genes.spawn_agent(g, a, home, 101 + i * 37));
+        crowd.push(try show(a));
+    }
+    return true;
+}
+
+bool! init() {
+    try window_open_3d("Loki - aliens", 1280, 720);
+    view = try gpu.window_target(4);
+    shade = try g3d.shadow_target(2048);
+    ground = g3d.plane(60, 60, 30);
+    plinth = g3d.cylinder(0.85, 0.06, 48);
+    textures.Maps g = try textures.maps(shiny.grass(), 512);
+    grass = g3d.mapped(g.color, g.normal);
+    grass.smooth = true;
+    grass.specular = 0.02;
+    textures.Maps p = try textures.maps(shiny.limestone(), 256);
+    stone = g3d.mapped(p.color, p.normal);
+    stone.specular = 0.05;
+
+    string want = sys.args().len > 0 ? sys.args()[0] : presets[0];
+    for (int i, string n : presets) if (n == want) which = i;
+    genome = alien_genes.preset(presets[which]);
+    hive = want == "hive";
+    if (hive) {
+        try settle();
+        frame_view();
+    }
+    alien_genes.Genome start = alien_genes.from_hex(want) catch genome;
+    return try look_at(start, start == genome ? presets[which] : "from its genes");
+}
+
+void frame_view() {
+    dist = hive ? 11.0 : 4.2;
+    height = hive ? 3.6 : 0.6;
+}
+
+bool! press(Key key) {
+    switch (key) {
+        case Key.M:
+            hive = !hive;
+            frame_view();
+            if (hive && crowd.len == 0) try settle();
+        case Key.B: bones = !bones;
+        case Key.G: gait = Gait((int(gait) + 1) % 3);
+        case Key.L: lod = (lod + 1) % 3; try rebuild();
+        case Key.R:
+            if (hive) try settle();
+            else try look_at(alien_genes.random(dice), "a stranger");
+        case Key.X: try look_at(alien_genes.random_wild(dice), "a stranger from far away");
+        case Key.C: try look_at(alien_genes.breed(before, genome, dice), "a child of the last two");
+        case Key.Left, Key.LeftBracket, Key.Right, Key.RightBracket:
+            which = (which + (key == Key.Left || key == Key.LeftBracket ? presets.len - 1 : 1)) % presets.len;
+            try look_at(alien_genes.preset(presets[which]), presets[which]);
+    }
+    return true;
+}
+
+void draw_people() {
+    if (hive) for (Shown s : crowd) s.draw();
+    else one.draw();
+}
+
+void draw_bones(alien.Alien a) {
+    vec3.Vec3[] p = a.sk.bone_segments();
+    for (int i = 0; i + 1 < p.len; i += 2) g3d.line(p[i].x, p[i].y, p[i].z, p[i + 1].x, p[i + 1].y, p[i + 1].z, 255, 240, 120);
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .MouseDown: dragging = true;
+            case .MouseUp: dragging = false;
+            case .MouseMove:
+                if (dragging) {
+                    yaw -= ev.dx * 0.007;
+                    height = clamp(height + ev.dy * 0.006 * dist, -0.8, 9.0);
+                }
+            case .MouseWheel: dist = clamp(dist * pow(0.88, ev.y), 0.7, 25.0);
+            case .KeyDown:
+                if (ev.key == Key.Escape) return false;
+                press(ev.key) catch (e) { print(e); };
+        }
+    }
+
+    float step = min(dt, 0.05);
+    time += step;
+    if (hive) {
+        for (alien.Agent a : walkers) a.update(step);
+        for (Shown s : crowd) s.sync();
+    } else {
+        phase += step * STEPS[int(gait)];
+        one.being.animate(phase, SPEEDS[int(gait)], time);
+        one.sync();
+    }
+
+    vec3.Vec3 target = vec3.of(0, hive ? 0.9 : focus_y, 0);
+    g3d.Camera cam = camera3d.orbit(target, yaw + PI, dist, height).camera();
+    cam.fov = 38;
+    cam.near = 0.05;
+
+    g3d.begin_shadow(shade, -0.45, -0.75, 0.55, 0, 0.8, 0, hive ? 16.0 : 4.0);
+    draw_people();
+    g3d.end();
+
+    g3d.begin(view, cam, 176, 196, 214);
+    g3d.fog(176, 196, 214, 14, 32);
+    g3d.sun(-0.45, -0.75, 0.55, 255, 242, 224, 0.95);
+    g3d.ambient(156, 172, 198, 0.52);
+    g3d.shadows(shade, 0.75, 1.0);
+    g3d.draw(ground, g3d.Transform{ .y = hive ? 0.0 : -0.06 }, grass);
+    if (!hive) g3d.draw(plinth, g3d.Transform{ .y = -0.03 }, stone);
+    draw_people();
+    if (bones) {
+        if (hive) for (Shown s : crowd) draw_bones(s.being);
+        else draw_bones(one.being);
+    }
+    g3d.end();
+
+    set_color(0, 0, 0, 255);
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    set_color(24, 32, 44, 255);
+    if (hive) draw_text("Ten aliens   R: ten others   M: one of them   drag, wheel: look around", 16, 14);
+    else {
+        draw_text(format("{}, {}   {} triangles, detail {}", title, lower(gait.description), one.being.total_triangles(), lod), 16, 14);
+        draw_text(alien_genes.describe(genome) + ".", 16, 34);
+        draw_text(alien_genes.describe_behavior(genome) + "   " + alien_genes.to_hex(genome), 16, 54);
+        set_color(255, 255, 255, 255);
+        draw_text("Left/Right: presets  R: stranger  X: stranger still  C: child  G: gait  L: detail  B: bones  M: hive", 16, window_height() - 26);
+    }
+    present();
+    return true;
+}

@@ -1,0 +1,677 @@
+// std:life/alien_genes - 192-bit 3-chromosome procedural genetics for std:life/alien.
+//
+// Each creature is encoded in three independent 64-bit chromosomes:
+//   body     - plan, build, proportions, age, eyes, limbs, tentacles, horns, plating, glow, skin
+//   looks    - skin, accent and glow colours, eye colour, hide, pattern, maw, finish, aura
+//   behavior - temperament, speed, agility, boldness, sociality, role, gait, quirks
+//
+// Every possible bit pattern decodes to a valid creature, encode(decode(g)) == g
+// is strictly lossless for all 192 bits, and chromosomes can be swapped freely
+// (e.g. Genome{ .body = spider.body, .looks = medusa.looks, .behavior = golem.behavior }).
+//
+// What a gene is, and how genes are crossed, changed and written, is in std:life/genes; here is what
+// they mean for an alien.
+//
+// Zero SDL dependency: works headless in VM, JIT, loki-tp, and tests.
+
+import "loki:math";
+import "std:art/color";
+import "std:vec3";
+import "std:life/alien";
+import "std:life/genes";
+
+// ---------------------------------------------------------------------------
+// Public enums, Genome struct, and decoded gene views
+// ---------------------------------------------------------------------------
+
+enum Temper { Docile, Calm, Wary, Bold, Fierce, Erratic }
+enum Age { Spawn, Juvenile, Young, Adult, Mature, Elder, Venerable, Ancient }
+enum Role { Grazer, Predator, Scavenger, Ambusher, Filter, Parasite, Wanderer, Sentinel }
+
+// 192-bit 3-chromosome value struct.
+struct Genome {
+    u64 body;
+    u64 looks;
+    u64 behavior;
+}
+// The 20 genes of `body`. The tags are those of std:life/genes.
+struct BodyGenes {
+    @bits(4) @choice(10) @kind int plan;       // alien.AlienPlan 0..10 (11..15 wrap % 11)
+    @bits(4)                  int height;      // 0.50..2.40 m
+    @bits(4)                  int bulk;        // 0.60..1.80
+    @bits(4)                  int limb_len;    // 0.70..1.40
+    @bits(4)                  int limb_thick;  // 0.60..1.60
+    @bits(3)                  int head_size;   // 0.70..1.50
+    @bits(3) @choice           int eyes;       // 0..7, as 2..9 eyes
+    @bits(3) @choice           int limbs;      // 0..7, as 4..11 limbs
+    @bits(3) @choice           int tentacles;  // 0..8
+    @bits(2) @choice @showy    int horns;      // alien.HornKind 0..4 (5..7 wrap % 5)
+    @bits(2)                  int horn_size;   // 0.60..1.80
+    @bits(2) @choice           int plating;    // 0..3 rows of carapace or hood
+    @bits(3)                  int glow;        // 0.0..1.0 bioluminescence
+    @bits(3) @choice @plain(3) int skin_kind;  // 0..3 plain, 4..5 weathered, 6..7 any colour
+    @bits(3) @choice           int age;        // Age
+    @bits(2) @choice @showy    int stance;     // posture (described)
+    @bits(3) @choice @showy    int face;       // maw and jaw (described)
+    @bits(3) @choice @showy    int marks;      // body markings (described)
+    @bits(4) @plain(9)         int quirk;      // 0..15 personal quirk (described)
+    @bits(5) @choice @showy    int heritage;   // 0..31 strain or lineage (described)
+}
+
+// The 21 genes of `looks`.
+struct LooksGenes {
+    @bits(5) @wheel            int skin_hue;       // 0..4
+    @bits(2)                   int skin_sat;       // 5..6
+    @bits(3)                   int skin_val;       // 7..9
+    @bits(4) @wheel            int accent_hue;     // 10..13
+    @bits(2)                   int accent_sat;     // 14..15
+    @bits(3)                   int accent_val;     // 16..18
+    @bits(4) @wheel            int glow_hue;       // 19..22
+    @bits(2)                   int glow_sat;       // 23..24
+    @bits(3)                   int glow_val;       // 25..27
+    @bits(3) @choice           int eye_color;      // 28..30 0..7 eye palette
+    @bits(3) @choice           int hide;           // 31..33 what it is covered in (described)
+    @bits(3) @choice           int pattern;        // 34..36 its markings (described)
+    @bits(2)                   int pattern_scale;  // 37..38
+    @bits(2)                   int pattern_contrast; // 39..40
+    @bits(3) @choice           int maw;            // 41..43 its mouth (described)
+    @bits(3) @choice           int finish;         // 44..46 how its skin catches light (described)
+    @bits(3) @choice           int aura;           // 47..49 its glow arranged as (described)
+    @bits(3) @choice           int eyes_arr;       // 50..52 how its eyes are set (described)
+    @bits(3) @choice           int voice;          // 53..55 how it sounds (described)
+    @bits(4) @plain(12)        int texture_seed;   // 56..59 0..15
+    @bits(4) @plain(12)        int pattern_seed;   // 60..63 0..15
+}
+
+// The 18 genes of `behavior`.
+struct BehaviorGenes {
+    @bits(3) @choice(5) @kind int temperament;   // 0..2   0..5 exact Temper (6..7 wrap % 6)
+    @bits(4)            int speed_gene;          // 3..6   0.55..1.65
+    @bits(4)            int agility;             // 7..10  0.55..1.70
+    @bits(4)            int boldness;            // 11..14 0.0..1.0
+    @bits(4)            int curiosity;           // 15..18 0.0..1.0 (roam_radius 2.5..13.5)
+    @bits(4)            int sociality;           // 19..22 0.0..1.6 (cohesion)
+    @bits(4)            int personal_space;      // 23..26 0.4..2.2 (separation)
+    @bits(4)            int stamina;             // 27..30 0.0..1.0
+    @bits(4)            int vigilance;           // 31..34 0.5..1.8 (fear_radius)
+    @bits(4)            int aggression;          // 35..38 0.0..1.0
+    @bits(3) @choice    int role;                // 39..41 0..7 exact Role
+    @bits(3) @choice    int gait;                // 42..44 0..2 walk, 3..5 run, 6..7 sneak
+    @bits(3)            int thermal_pref;        // 45..47 0.0 arctic .. 1.0 desert
+    @bits(3) @choice    int vocal_pitch;         // 48..50 0.6..2.0
+    @bits(3) @choice    int diet;                // 51..53 0..7 foraging preference (described)
+    @bits(3) @choice    int habitat;             // 54..56 0..7 fauna.Habitat affinity (described)
+    @bits(3) @choice    int music;               // 57..59 0..7 taste in sound (described)
+    @bits(4) @choice    int quirk_seed;          // 60..63 0..15
+}
+
+const genes.Locus[] BODY = genes.table(type_of(BodyGenes));
+const genes.Locus[] LOOKS = genes.table(type_of(LooksGenes));
+const genes.Locus[] BEHAVIOR = genes.table(type_of(BehaviorGenes));
+
+struct Decoded {
+    BodyGenes body;
+    LooksGenes looks;
+    BehaviorGenes behavior;
+}
+
+Genome genome(u64 body, u64 looks, u64 behavior) {
+    return Genome{.body = body, .looks = looks, .behavior = behavior};
+}
+
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.body, g.looks, g.behavior];
+}
+
+Genome of(u64[] c) {
+    return Genome{.body = c[0], .looks = c[1], .behavior = c[2]};
+}
+// ---------------------------------------------------------------------------
+// What the values of the genes mean
+// ---------------------------------------------------------------------------
+
+int resolve_plan(int raw) {
+    int p = raw % 11;
+    return p < 0 ? p + 11 : p;
+}
+
+string plan_name(int plan_id) {
+    switch (resolve_plan(plan_id)) {
+        case 0: return "grey";
+        case 1: return "saurian";
+        case 2: return "beast";
+        case 3: return "arachnid";
+        case 4: return "serpent";
+        case 5: return "wyvern";
+        case 6: return "medusa";
+        case 7: return "ooze";
+        case 8: return "crystal golem";
+        case 9: return "starfish";
+        case 10: return "treant";
+    }
+    return "grey";
+}
+
+const color.Color[] EYES = [
+    color.rgb(242, 242, 232), color.rgb(228, 180, 54), color.rgb(212, 92, 44), color.rgb(150, 62, 48),
+    color.rgb(58, 120, 78), color.rgb(76, 134, 202), color.rgb(152, 96, 220), color.rgb(40, 222, 190)
+];
+
+color.Color eye_from_gene(int raw) {
+    return EYES[raw & 7];
+}
+
+int eye_to_gene(color.Color eye) {
+    int best = 0;
+    float least = 1e9;
+    for (int i, color.Color o : EYES) {
+        float r = eye.r - o.r;
+        float g = eye.g - o.g;
+        float b = eye.b - o.b;
+        float d = r * r + g * g + b * b;
+        if (d < least) {
+            least = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// Alien skin takes any colour on the wheel; weathered hides are darker, exotic ones glossier
+color.Color skin_from_genes(LooksGenes l, int skin_kind) {
+    color.Color c = genes.colour(l.skin_hue, 31, l.skin_sat, l.skin_val);
+    if (skin_kind >= 6) return c.scaled(0.92);
+    if (skin_kind >= 4) return c.scaled(0.82);
+    return c;
+}
+
+Temper temperament_from_gene(int raw) {
+    int t = raw % 6;
+    return Temper(t < 0 ? t + 6 : t);
+}
+
+Role role_from_gene(int raw) {
+    return Role(raw & 7);
+}
+
+Age age_from_gene(int raw) {
+    return Age(raw & 7);
+}
+
+// Names for the genes that only colour a telling, as const tables indexed by the gene
+const string[] HIDE_NAMES = ["smooth skin", "scaled hide", "fur", "quills", "bony plates", "wet slime", "crystal facets", "bark"];
+const string[] PATTERN_NAMES = ["plain", "spotted", "striped", "banded", "mottled", "speckled", "veined", "patchy"];
+const string[] MAW_NAMES = ["a soft mouth", "a beak", "fangs", "a proboscis", "mandibles", "a horned maw", "tusks", "nothing at all"];
+const string[] FINISH_NAMES = ["matte", "satin", "glossy", "oily", "iridescent", "dust-flecked", "moist", "waxy"];
+const string[] AURA_NAMES = ["no glow", "faint spots", "glowing bands", "a halo", "pulsing veins", "ringing rings", "drifting sparks", "a bright aura"];
+const string[] EYES_ARR_NAMES = ["set forward", "spread wide", "in a cluster", "around the crown", "in a row", "scattered", "paired high", "ringed"];
+const string[] VOICE_NAMES = ["a hiss", "a growl", "a chitter", "a drone", "a trill", "a shriek", "a rumble", "silence"];
+const string[] STANCE_NAMES = ["upright", "low and loose", "hunched", "raised and proud"];
+const string[] FACE_NAMES = ["a narrow skull", "a broad skull", "a crushing jaw", "a long snout", "a crab-like face", "a smooth dome", "a spined head", "many-jawed"];
+const string[] MARKS_NAMES = ["unmarked", "freckled", "scarred", "blushed", "lined", "tattooed", "mottled", "pale patches"];
+const string[] QUIRK_NAMES = ["calm", "restless", "curious", "territorial", "nocturnal", "playful", "wary", "drawn to light", "solitary", "a mimic", "a hoarder", "a singer", "still", "watchful", "gluttonous", "sleepy"];
+const string[] HERITAGE_NAMES = ["wild-born", "deep strain", "ice strain", "desert strain", "jungle strain", "mountain strain", "coastal strain", "cave strain", "ash strain", "void strain", "primal strain", "refined strain", "swarm strain", "elder strain", "hybrid strain", "lost strain"];
+const string[] DIET_NAMES = ["grazing", "hunting", "scavenging", "ambush", "filtering", "parasitic", "omnivorous", "carnivorous"];
+const string[] HABITAT_NAMES = ["forest", "grassland", "water", "wetland", "mountain", "desert", "city", "sky"];
+const string[] MUSIC_NAMES = ["atonal", "rhythmic", "melodic", "droning", "clicking", "whistling", "harmonic", "dissonant"];
+const string[] GAIT_NAMES = ["a walk", "a run", "a sneak", "a bound", "a glide", "a crawl", "a slither", "a hop"];
+// ---------------------------------------------------------------------------
+// Reading and writing, without loss
+// ---------------------------------------------------------------------------
+
+BodyGenes decode_body(u64 b) {
+    return genes.decode<BodyGenes>(BODY, b);
+}
+
+u64 encode_body(BodyGenes g) {
+    return genes.encode(BODY, g);
+}
+
+LooksGenes decode_looks(u64 l) {
+    return genes.decode<LooksGenes>(LOOKS, l);
+}
+
+u64 encode_looks(LooksGenes g) {
+    return genes.encode(LOOKS, g);
+}
+
+BehaviorGenes decode_behavior(u64 b) {
+    return genes.decode<BehaviorGenes>(BEHAVIOR, b);
+}
+
+u64 encode_behavior(BehaviorGenes g) {
+    return genes.encode(BEHAVIOR, g);
+}
+
+Decoded decode(Genome g) {
+    return Decoded{.body = decode_body(g.body), .looks = decode_looks(g.looks), .behavior = decode_behavior(g.behavior)};
+}
+
+Genome encode(Decoded d) {
+    return Genome{.body = encode_body(d.body), .looks = encode_looks(d.looks), .behavior = encode_behavior(d.behavior)};
+}
+
+// 48 digits, with a dash between the chromosomes. Reading skips dashes, '_' and spaces
+string to_hex(Genome g) {
+    return genes.to_hex(all(g));
+}
+
+Genome! from_hex(string s) {
+    return of(try genes.from_hex(s, 3));
+}
+
+// 96 of the bases A, C, G and T
+string to_codons(Genome g) {
+    return genes.to_acgt(all(g));
+}
+
+Genome! from_codons(string s) {
+    return of(try genes.from_acgt(s, 3));
+}
+
+// ---------------------------------------------------------------------------
+// Phenotype Bridge: std:life/alien
+// ---------------------------------------------------------------------------
+
+int fold_seed(Genome g) {
+    u64 mix = g.body ^ ((g.looks << 13) | (g.looks >> 51)) ^ ((g.behavior << 29) | (g.behavior >> 35));
+    int s = int(mix & u64(0x7FFFFFFF));
+    return s == 0 ? 1 : s;
+}
+alien.Spec to_spec(Genome g, int lod = 0, string name = "") {
+    BodyGenes b = decode_body(g.body);
+    LooksGenes l = decode_looks(g.looks);
+
+    int plan = resolve_plan(b.plan);
+    Age age = age_from_gene(b.age);
+
+    float tall = genes.span(b.height, 15, 0.5, 2.4);
+    float bulk = genes.span(b.bulk, 15, 0.6, 1.8);
+    float limb = genes.span(b.limb_len, 15, 0.7, 1.4);
+    float thick = genes.span(b.limb_thick, 15, 0.6, 1.6);
+    float head = genes.span(b.head_size, 7, 0.7, 1.5);
+
+    // Age shifts the proportions: the young have larger heads, the old a little smaller
+    if (age == .Spawn)         { tall *= 0.45; head *= 1.35; bulk *= 0.85; }
+    else if (age == .Juvenile) { tall *= 0.65; head *= 1.22; bulk *= 0.90; }
+    else if (age == .Young)    { tall *= 0.85; head *= 1.08; }
+    else if (age >= .Elder)    { tall *= 0.95; }
+
+    int eyes = 2 + (b.eyes & 7);
+    if (eyes > 9) eyes = 9;
+    int limbs = 4 + (b.limbs & 7);
+
+    color.Color skin = skin_from_genes(l, b.skin_kind & 7);
+    color.Color accent = genes.colour(l.accent_hue, 15, l.accent_sat, l.accent_val);
+    color.Color glow_c = genes.colour(l.glow_hue, 15, l.glow_sat, l.glow_val);
+    color.Color eye = eye_from_gene(l.eye_color);
+    if (age >= .Elder) accent = accent.scaled(0.85);
+
+    return alien.Spec{
+        .name = name == "" ? "alien_" + genes.to_hex([g.body])[0:6] : name,
+        .seed = fold_seed(g),
+        .lod = lod,
+        .plan = alien.AlienPlan(plan),
+        .height = tall, .bulk = bulk, .limb_len = limb, .limb_thick = thick, .head_size = head,
+        .eyes = eyes, .limbs = limbs, .tentacles = b.tentacles & 7,
+        .horns = alien.HornKind(b.horns % 5), .horn_size = genes.span(b.horn_size, 3, 0.6, 1.8),
+        .plating = b.plating & 3,
+        .glow = genes.span(b.glow, 7, 0.0, 1.0),
+        .markings = genes.span(l.pattern_contrast, 3, 0.0, 1.0),
+        .skin = skin, .accent = accent, .glow_color = glow_c, .eye_color = eye
+    };
+}
+
+alien.Alien build(Genome g, int lod = 0) {
+    return alien.build(to_spec(g, lod));
+}
+
+// How many times the usual size. 1 if the spec says nothing
+float times(float x, float usual) {
+    return x > 0.0 && usual > 0.0 ? x / usual : 1.0;
+}
+
+// The genome nearest to any alien.Spec: to_spec gives about the same creature again
+Genome from_spec(alien.Spec spec) {
+    BodyGenes bg = BodyGenes{
+        .plan = int(spec.plan) % 16,
+        .height = genes.nearest(spec.height > 0.0 ? spec.height : 1.4, 0.5, 2.4, 15),
+        .bulk = genes.nearest(times(spec.bulk, 1.0), 0.6, 1.8, 15),
+        .limb_len = genes.nearest(times(spec.limb_len, 1.0), 0.7, 1.4, 15),
+        .limb_thick = genes.nearest(times(spec.limb_thick, 1.0), 0.6, 1.6, 15),
+        .head_size = genes.nearest(times(spec.head_size, 1.0), 0.7, 1.5, 7),
+        .eyes = genes.clampi(spec.eyes - 2, 0, 7),
+        .limbs = genes.clampi((spec.limbs > 0 ? spec.limbs : 4) - 4, 0, 7),
+        .tentacles = genes.clampi(spec.tentacles, 0, 7),
+        .horns = int(spec.horns) % 5,
+        .horn_size = genes.nearest(times(spec.horn_size, 1.0), 0.6, 1.8, 3),
+        .plating = genes.clampi(spec.plating, 0, 3),
+        .glow = genes.nearest(spec.glow, 0.0, 1.0, 7),
+        .skin_kind = 1,
+        .age = int(Age.Adult),
+        .stance = 1,
+        .face = 3,
+        .marks = 0,
+        .quirk = genes.clampi(spec.seed & 15, 0, 15),
+        .heritage = 2
+    };
+
+    genes.ColourGenes sk = genes.colour_genes(spec.skin, 31);
+    genes.ColourGenes ac = genes.colour_genes(spec.accent, 15);
+    genes.ColourGenes gl = genes.colour_genes(spec.glow_color, 15);
+    LooksGenes lg = LooksGenes{
+        .skin_hue = sk.hue, .skin_sat = sk.sat, .skin_val = sk.val,
+        .accent_hue = ac.hue, .accent_sat = ac.sat, .accent_val = ac.val,
+        .glow_hue = gl.hue, .glow_sat = gl.sat, .glow_val = gl.val,
+        .eye_color = eye_to_gene(spec.eye_color),
+        .hide = 1, .pattern = 1, .pattern_scale = 2,
+        .pattern_contrast = genes.nearest(spec.markings, 0.0, 1.0, 3),
+        .maw = 3, .finish = 1, .aura = 2, .eyes_arr = 3, .voice = 3,
+        .texture_seed = genes.clampi(spec.seed & 15, 0, 15),
+        .pattern_seed = genes.clampi((spec.seed >> 4) & 15, 0, 15)
+    };
+
+    BehaviorGenes bh = default_behavior_genes(spec.seed);
+
+    return Genome{
+        .body = encode_body(bg),
+        .looks = encode_looks(lg),
+        .behavior = encode_behavior(bh)
+    };
+}
+
+BehaviorGenes default_behavior_genes(int seed) {
+    return BehaviorGenes{
+        .temperament = 1,
+        .speed_gene = 7,
+        .agility = 7,
+        .boldness = 6,
+        .curiosity = 7,
+        .sociality = 6,
+        .personal_space = 7,
+        .stamina = 7,
+        .vigilance = 7,
+        .aggression = 4,
+        .role = 0,
+        .gait = 1,
+        .thermal_pref = 3,
+        .vocal_pitch = 3,
+        .diet = 1,
+        .habitat = 0,
+        .music = 3,
+        .quirk_seed = genes.clampi(seed & 15, 0, 15)
+    };
+}
+// ---------------------------------------------------------------------------
+// Presets, and behaviour & trait accessors
+// ---------------------------------------------------------------------------
+
+string[] preset_names() {
+    return alien.preset_names();
+}
+
+u64 make_beh(int temp, int spd, int agi, int bold, int cur, int soc, int pspace, int stam, int vig, int agg, int role_i, int gait, int therm, int pitch, int diet_i, int hab, int mus, int qk) {
+    return encode_behavior(BehaviorGenes{
+        .temperament = temp, .speed_gene = spd, .agility = agi, .boldness = bold, .curiosity = cur,
+        .sociality = soc, .personal_space = pspace, .stamina = stam, .vigilance = vig, .aggression = agg,
+        .role = role_i, .gait = gait, .thermal_pref = therm, .vocal_pitch = pitch,
+        .diet = diet_i, .habitat = hab, .music = mus, .quirk_seed = qk
+    });
+}
+
+Genome preset(string name) {
+    string k = lower(name);
+    Genome g = from_spec(alien.spec_by_name(k, 1, 0));
+    u64 bh = g.behavior;
+    switch (k) {
+        case "grey":     bh = make_beh(1, 6, 7, 6, 7, 5, 7, 7, 8, 3, 6, 1, 3, 4, 6, 6, 3, 2);
+        case "watcher":  bh = make_beh(3, 9, 9, 10, 9, 4, 6, 8, 10, 5, 6, 2, 3, 6, 6, 6, 5, 4);
+        case "saurian":  bh = make_beh(3, 8, 8, 11, 7, 7, 6, 9, 8, 9, 1, 1, 4, 2, 2, 0, 2, 5);
+        case "beast":    bh = make_beh(4, 8, 6, 12, 6, 9, 5, 10, 7, 12, 1, 2, 3, 1, 2, 4, 2, 6);
+        case "spider":   bh = make_beh(4, 10, 12, 11, 8, 3, 8, 9, 9, 13, 3, 2, 3, 5, 2, 4, 4, 7);
+        case "crab":     bh = make_beh(2, 5, 5, 9, 5, 7, 6, 8, 8, 8, 5, 0, 3, 3, 7, 2, 3, 8);
+        case "cobra":    bh = make_beh(3, 8, 9, 10, 8, 4, 7, 8, 10, 11, 3, 2, 4, 6, 2, 3, 5, 9);
+        case "wyvern":   bh = make_beh(3, 12, 11, 12, 9, 5, 6, 10, 9, 10, 1, 2, 3, 1, 2, 7, 3, 10);
+        case "medusa":   bh = make_beh(1, 6, 6, 7, 9, 8, 7, 6, 7, 4, 4, 1, 2, 6, 4, 2, 6, 11);
+        case "ooze":     bh = make_beh(0, 3, 3, 4, 5, 6, 9, 5, 5, 3, 4, 0, 3, 5, 6, 3, 3, 12);
+        case "golem":    bh = make_beh(2, 4, 4, 13, 4, 5, 5, 12, 6, 9, 6, 0, 5, 0, 1, 5, 2, 13);
+        case "starfish": bh = make_beh(0, 4, 4, 6, 6, 9, 8, 7, 7, 4, 0, 0, 3, 4, 4, 2, 4, 14);
+        case "treant":   bh = make_beh(0, 3, 4, 8, 5, 10, 6, 11, 6, 5, 0, 0, 2, 1, 0, 0, 5, 15);
+    }
+    return g with { behavior = bh };
+}
+
+Temper temperament(Genome g) {
+    return temperament_from_gene(decode_behavior(g.behavior).temperament);
+}
+
+Role role(Genome g) {
+    return role_from_gene(decode_behavior(g.behavior).role);
+}
+
+alien.AlienPlan plan_of(Genome g) {
+    return alien.AlienPlan(resolve_plan(decode_body(g.body).plan));
+}
+
+int eye_count(Genome g) {
+    return 2 + (decode_body(g.body).eyes & 7);
+}
+
+float height(Genome g) {
+    return to_spec(g).height;
+}
+
+float speed(Genome g) {
+    return genes.span(decode_behavior(g.behavior).speed_gene, 15, 0.55, 1.65);
+}
+
+float boldness(Genome g) {
+    return genes.share(decode_behavior(g.behavior).boldness, 15);
+}
+
+float aggression(Genome g) {
+    return genes.share(decode_behavior(g.behavior).aggression, 15);
+}
+
+float sociality(Genome g) {
+    return genes.span(decode_behavior(g.behavior).sociality, 15, 0.0, 1.6);
+}
+
+float curiosity(Genome g) {
+    return genes.span(decode_behavior(g.behavior).curiosity, 15, 2.5, 13.5);
+}
+
+float vocal_pitch(Genome g) {
+    return genes.span(decode_behavior(g.behavior).vocal_pitch, 7, 0.60, 2.00);
+}
+
+float thermal_pref(Genome g) {
+    return genes.share(decode_behavior(g.behavior).thermal_pref, 7);
+}
+
+float glow(Genome g) {
+    return genes.span(decode_body(g.body).glow, 7, 0.0, 1.0);
+}
+
+// Puts the behavior genes onto a wandering agent
+alien.Agent spawn_agent(Genome g, alien.Alien a, vec3.Vec3 home, int seed = 1) {
+    BehaviorGenes bh = decode_behavior(g.behavior);
+    int s = seed == 0 ? (fold_seed(g) ^ bh.quirk_seed) : seed;
+    alien.Agent ag = alien.agent(a, home, s == 0 ? 1 : s);
+    ag.speed_scale = genes.span(bh.speed_gene, 15, 0.55, 1.65);
+    ag.turn_rate = genes.span(bh.agility, 15, 2.8, 9.5);
+    ag.roam_radius = genes.span(bh.curiosity, 15, 2.5, 13.5);
+    ag.boldness = genes.share(bh.boldness, 15);
+    ag.aggression = genes.share(bh.aggression, 15);
+    return ag;
+}
+// ---------------------------------------------------------------------------
+// Human-readable descriptions
+// ---------------------------------------------------------------------------
+
+string color_word(color.Color c) {
+    return c.name();
+}
+
+string temperament_name(Temper t) {
+    switch (t) {
+        case .Docile: return "docile";
+        case .Calm:   return "calm";
+        case .Wary:   return "wary";
+        case .Bold:   return "bold";
+        case .Fierce: return "fierce";
+        case .Erratic: return "erratic";
+    }
+    return "calm";
+}
+
+string role_name(Role r) {
+    switch (r) {
+        case .Grazer:    return "grazer";
+        case .Predator:  return "predator";
+        case .Scavenger: return "scavenger";
+        case .Ambusher:  return "ambusher";
+        case .Filter:    return "filter feeder";
+        case .Parasite:  return "parasite";
+        case .Wanderer:  return "wanderer";
+        case .Sentinel:  return "sentinel";
+    }
+    return "wanderer";
+}
+
+string describe(Genome g) {
+    BodyGenes b = decode_body(g.body);
+    LooksGenes l = decode_looks(g.looks);
+    alien.Spec s = to_spec(g);
+    Age age = age_from_gene(b.age);
+
+    string out = plan_name(resolve_plan(b.plan));
+    if (s.height >= 2.0) out += " (large)";
+    else if (s.height <= 0.8) out += " (small)";
+    if (age == .Spawn || age == .Juvenile) out += ", still young";
+    else if (age >= .Elder) out += ", grown old";
+
+    out += ", with " + string(s.eyes) + " eyes";
+    out += ", " + HIDE_NAMES[l.hide & 7];
+    if ((l.pattern & 7) != 0) out += " " + PATTERN_NAMES[l.pattern & 7];
+    if (s.glow > 0.15) out += ", " + AURA_NAMES[l.aura & 7];
+
+    out += "; " + color_word(s.skin) + " skin and " + color_word(s.accent) + " markings";
+    if (s.glow > 0.15) out += ", glowing " + color_word(s.glow_color);
+    return out;
+}
+
+string describe_behavior(Genome g) {
+    BehaviorGenes bh = decode_behavior(g.behavior);
+    string spd = bh.speed_gene >= 11 ? "Swift" : bh.speed_gene <= 4 ? "Slow" : "Steady";
+    string tmp = temperament_name(temperament(g));
+    if (bh.aggression >= 11) tmp += ", quarrelsome";
+    if (bh.boldness >= 11) tmp = "bold, " + tmp;
+    else if (bh.boldness <= 4) tmp = "timid, " + tmp;
+    return spd + ", " + tmp + " " + role_name(role(g));
+}
+// ---------------------------------------------------------------------------
+// Random generation, Crossover, Mutation, Distance & Evolution
+// ---------------------------------------------------------------------------
+
+Genome random(math.Rng rng, bool exotic = false) {
+    u64 b = genes.random(rng);
+    u64 l = genes.random(rng);
+    u64 bh = genes.random(rng);
+
+    BodyGenes bg = decode_body(b);
+    if (!exotic) {
+        // Most aliens are plain: few horns, little plating, ordinary skin and no tentacles
+        bg.horns = rng.next_float() < 0.70 ? 0 : rng.next_int(1, 4);
+        bg.plating = rng.next_float() < 0.60 ? 0 : rng.next_int(1, 3);
+        bg.skin_kind = rng.next_float() < 0.72 ? rng.next_int(0, 3) : rng.next_int(4, 5);
+        bg.tentacles = rng.next_float() < 0.60 ? 0 : rng.next_int(2, 8);
+    }
+    b = encode_body(bg);
+
+    LooksGenes lg = decode_looks(l);
+    if (!exotic && lg.glow_val > 5 && rng.next_float() < 0.5) lg.glow_val = rng.next_int(2, 5);
+    l = encode_looks(lg);
+
+    return Genome{.body = b, .looks = l, .behavior = bh};
+}
+
+// Dramatic generator: extreme builds, vivid colours, horns, plating and strong glow
+Genome random_wild(math.Rng rng) {
+    Genome base = random(rng, true);
+    BodyGenes bg = decode_body(base.body);
+    bg.plan = rng.next_int(0, 10);
+    bg.height = genes.extreme(rng, 15);
+    bg.bulk = genes.extreme(rng, 15);
+    bg.limb_len = genes.extreme(rng, 15);
+    bg.limb_thick = genes.extreme(rng, 15);
+    bg.head_size = genes.extreme(rng, 7);
+    bg.eyes = rng.next_int(0, 7);
+    bg.horns = rng.next_float() < 0.70 ? rng.next_int(1, 4) : 0;
+    bg.plating = rng.next_int(0, 3);
+    bg.glow = genes.extreme(rng, 7);
+    bg.skin_kind = rng.next_int(5, 7);
+
+    LooksGenes lg = decode_looks(base.looks);
+    lg.skin_sat = rng.next_int(1, 3);
+    lg.accent_sat = rng.next_int(2, 3);
+    lg.glow_sat = rng.next_int(2, 3);
+    lg.glow_val = rng.next_int(4, 7);
+
+    return Genome{.body = encode_body(bg), .looks = encode_looks(lg), .behavior = base.behavior};
+}
+
+Genome crossover(Genome a, Genome b, math.Rng rng, bool blend_continuous = true) {
+    return Genome{
+        .body = genes.cross(BODY, a.body, b.body, rng, blend_continuous),
+        .looks = genes.cross(LOOKS, a.looks, b.looks, rng, blend_continuous),
+        .behavior = genes.cross(BEHAVIOR, a.behavior, b.behavior, rng, blend_continuous)
+    };
+}
+
+// Below bit `bit_pos` (0 to 192, body first) it is a, from there on b
+Genome crossover_point(Genome a, Genome b, int bit_pos) {
+    return of(genes.splice(all(a), all(b), bit_pos));
+}
+
+Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_plan = true, bool exotic = false, float drama = 0.0) {
+    genes.Drift wild = genes.Drift{.rate = rate, .drama = drama, .lock = lock_plan, .exotic = exotic};
+    genes.Drift calm = wild with { drama = 0.0 };
+    return Genome{
+        .body = genes.mutate(BODY, g.body, rng, wild),
+        .looks = genes.mutate(LOOKS, g.looks, rng, calm),
+        .behavior = genes.mutate(BEHAVIOR, g.behavior, rng, calm)
+    };
+}
+
+Genome mutate_bits(Genome g, math.Rng rng, int flips = 1) {
+    return of(genes.flip(all(g), rng, flips));
+}
+
+Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool lock_plan = true, bool exotic = false, float drama = 0.0) {
+    Genome child = crossover(a, b, rng, true);
+    return mutate(child, rng, mutation_rate, lock_plan, exotic, drama);
+}
+
+int bit_distance(Genome a, Genome b) {
+    return genes.distance(all(a), all(b));
+}
+
+// 0 to 1: how alike two creatures are, gene by gene
+float similarity(Genome a, Genome b) {
+    float body = genes.likeness(BODY, a.body, b.body);
+    float looks = genes.likeness(LOOKS, a.looks, b.looks);
+    return body * 0.5 + looks * 0.3 + genes.likeness(BEHAVIOR, a.behavior, b.behavior) * 0.2;
+}
+
+bool compatible(Genome a, Genome b) {
+    return resolve_plan(decode_body(a.body).plan) == resolve_plan(decode_body(b.body).plan);
+}
+
+signature float Fitness(Genome g);
+
+// As many as before. The `elite` best live on, the others are bred from winners of small contests
+Genome[] evolve_generation(Genome[] pop, Fitness score, math.Rng rng, float mutation_rate = 0.08, int elite = 2, bool lock_plan = true, bool exotic = false, float drama = 0.0) {
+    return genes.evolve(pop, score, (a, b) => breed(a, b, rng, mutation_rate, lock_plan, exotic, drama), rng, elite);
+}

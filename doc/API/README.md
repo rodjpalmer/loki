@@ -77,7 +77,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | Page | Covers |
 |---|---|
 | [core.md](std/core.md) | `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween` |
-| [life.md](std/life.md) | `std:life/fauna`, `genes`, `fauna_genes`, `humanoid`, `humanoid_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage` |
+| [life.md](std/life.md) | `std:life/fauna`, `genes`, `fauna_genes`, `humanoid`, `humanoid_genes`, `alien`, `alien_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage` |
 | [art.md](std/art.md) | `std:art/shiny`, `color`, `sprites`, `font` |
 | [game.md](std/game.md) | `std:game/actions`, `scene`, `saves`, `procgen`, `nav`, `weather` |
 | [earth.md](std/earth.md) | `std:earth/geo`, `tiles`, `terrain`, `places`, `slippy`, `nature` |
