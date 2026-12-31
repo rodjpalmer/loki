@@ -128,8 +128,6 @@ For everything in the kit:
 - [ ] `switch` and `if` as expressions.
 - [ ] Tagged unions, enums with data: `Idle`, `Move(float x, float y)`, `Attack(int target)`.
 - [ ] Tuples / anonymous value structs (`(int, bool)` + destructuring), in the [notes](#tuples).
-- [ ] `==` on two `Any` values compares the values; now equal strings can differ and `0 == false` is true.
-- [ ] Enums and runes keep their type inside an `Any`; now they print and compare as numbers.
 - [ ] Perhaps: extension methods, so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them.
 - [ ] Doc comments (`///`), for hover text and generated API pages.
 
@@ -425,7 +423,7 @@ Anonymous value structs (`(int, bool)` / `tuple<A, B, ...>`) with destructuring.
   - Trade-off: doesn't provide composite map keys (`map[(i32, i32)]Tile`) or `Iter<(A, B)>`, where a 1-line inline POD `struct` already works.
 - **Alternative 2 — Destructuring `Any[]` (`int a, string b = f()` over `Any[]`):**
   - Saves cast boilerplate at the call site, but stays runtime-checked only (no compile-time arity/type safety).
-  - Still allocates an `Array_Obj` on the heap, keeps both caller and callee out of the JIT, isn't a value/map key, and loses enum/rune tags inside `Any`.
+  - Still allocates an `Array_Obj` on the heap, keeps both caller and callee out of the JIT, and isn't a value/map key.
 - **Generic `Pair<A, B>` note:**
   - `struct Pair<A, B>` works today as a static, inline-packable pair/HList (no `Any`; `Pair<i32, i32>` packs in 8 bytes), though fixed type depth prevents arbitrary-length `length`/`reverse` without variadic generics.
   - Recursive/dynamic Lisp-style `cons`/`car`/`cdr` lists require a `class` (`class Cons<T>` for typed lists, or `class Pair<Any, Any>` for full dotted pairs/S-expressions).

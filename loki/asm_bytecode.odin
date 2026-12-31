@@ -522,9 +522,7 @@ asm_init_error_types :: proc(prog: ^Program) {
 	ek := program_add_type(prog, .Enum, "ErrorKind")
 	names := []string{"Failed", "NotFound", "Exists", "Denied", "Invalid", "Closed", "Timeout", "Unreachable", "End"}
 	for nm, i in names {
-		append(&ek.enum_names, nm)
-		append(&ek.enum_vals, i64(i))
-		append(&ek.enum_strs, make_const_string(nm))
+		enum_add(ek, nm, i64(i), false, "")
 	}
 	et := program_add_type(prog, .Struct, "Error")
 	et.is_value = false
@@ -1064,7 +1062,7 @@ asm_assemble_func :: proc(prog: ^Program, fd: ^Asm_Func_Decl, file: string) -> s
 			emit_ins(f, .Iface_Field if op_name == "iface_field" else .Iface_Set_Field, ni, 0, ins_line)
 
 		// Type-indexed ops
-		case "make_struct", "make_slice", "zero", "enum_str", "own_slice",
+		case "make_struct", "make_slice", "zero", "enum_str", "enum_text", "box", "own_slice",
 		     "is", "cast", "slice_push", "slice_remove", "map_keys", "map_values":
 			ty, terr := asm_parse_type(prog, &c)
 			if terr != "" do return terr
@@ -1074,6 +1072,8 @@ asm_assemble_func :: proc(prog: ^Program, fd: ^Asm_Func_Decl, file: string) -> s
 			case "make_slice":   op = .Make_Slice
 			case "zero":         op = .Zero
 			case "enum_str":     op = .Enum_Str
+			case "enum_text":    op, b = .Enum_Str, 1
+			case "box":          op = .Box
 			case "own_slice":    op = .Own_Slice
 			case "is":           op = .Is
 			case "cast":         op = .Cast
@@ -1082,7 +1082,7 @@ asm_assemble_func :: proc(prog: ^Program, fd: ^Asm_Func_Decl, file: string) -> s
 			case "map_keys":     op = .Map_Keys
 			case "map_values":   op = .Map_Values
 			}
-			emit_ins(f, op, i32(ty.index), 0, ins_line)
+			emit_ins(f, op, i32(ty.index), b, ins_line)
 
 		case "make_array", "make_fixed_array", "make_map":
 			ty, terr := asm_parse_type(prog, &c)
@@ -1283,9 +1283,9 @@ assemble_program :: proc(vm: ^VM, source: string, file: string) -> (prog: ^Progr
 					if vt.kind != .Int do return fail(prog, ac_err(&ec, vt, "expected integer enum value"))
 					val = vt.i_val
 				}
-				append(&t.enum_names, mn.text)
-				append(&t.enum_vals, val)
-				append(&t.enum_strs, make_const_string(mn.text))
+				text, has_text := "", false
+				if ac_peek(&ec).kind == .Str do text, has_text = ac_next(&ec).text, true
+				enum_add(t, mn.text, val, has_text, text)
 				next_val = val + 1
 				if ac_peek(&ec).kind == .Comma do ac_next(&ec)
 			}

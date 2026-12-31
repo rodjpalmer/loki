@@ -509,9 +509,8 @@ void draw_tuning_drawer(float dt, TuningState st) {
                 st.auto_cycle = false;
                 skies.turn_to(ns);
             }
-            string[] kinds = ["Clear", "Cloudy", "Overcast", "Foggy", "Rain", "Storm", "Snow", "Sandstorm", "Ash"];
             weather.Weather now = skies.w.above.now;
-            int nk = ui_ctx.dropdown("weather_dd", kinds, int(now.kind));
+            int nk = ui_ctx.dropdown("weather_dd", weather.Kind.descriptions, int(now.kind));
             if (nk != int(now.kind)) now.set(weather.Kind(nk));
             now.flashes = ui_ctx.toggle("Lightning Flashes", now.flashes > 0) ? 1.0 : 0.0;
 

@@ -1204,6 +1204,13 @@ migrate_value :: proc(v: ^Value, np: ^Program, visited: ^map[^Obj]bool, across :
 			if !migrate_value(&item, np, visited, across) { visited[v.obj] = false; return false }
 		}
 		return true
+	case .Int:
+		if ot := boxed_type(v^); ot != nil {
+			nt := remap_type(ot, np, across)
+			if nt == nil do return false
+			v.off = i32(nt.index)
+		}
+		return true
 	case .Packed:
 		ot := packed_type(v^)
 		if ot == nil do return false
@@ -1304,6 +1311,16 @@ interface TryIter<T> { T value; bool! next(); void close(); }
 
 T[]  __all<T>(Iter<T> it)        { T[] all = []; for (T x : it) all.push(x); return all; }
 T[]! __try_all<T>(TryIter<T> it) { T[] all = []; for (T x : try it) all.push(x); return all; }
+
+// Color.from_name("Red") and Color.from_value(2)
+E! __enum_from_name<E>(string name) {
+    for (E e : E.values) if (e.name == name) return e;
+    return Error{ .NotFound, format("{} has no '{}'", type_of(E).name, name), null };
+}
+E! __enum_from_value<E>(int value) {
+    for (E e : E.values) if (e.value == value) return e;
+    return Error{ .NotFound, format("{} has no member that is {}", type_of(E).name, value), null };
+}
 
 const float PI  = 3.14159265358979323846;
 const float TAU = 6.28318530717958647692;

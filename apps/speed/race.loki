@@ -27,7 +27,7 @@ const float MISSILE_SPEED = 215;
 const float MINE_ARMED = 0.7;       // seconds
 
 enum Phase { Menu, Countdown, Racing, Results }
-enum Weapon { None, Bolts, Missile, Mines, Shield, Turbo }
+enum Weapon { None, Bolts "Pulse", Missile, Mines, Shield, Turbo }
 enum What { Bolt, Missile, Mine }
 
 // What a frame of the race looks and sounds like.

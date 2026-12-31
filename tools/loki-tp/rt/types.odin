@@ -31,6 +31,7 @@ Loki_Type :: struct {
 	is_value: bool,       // a struct, not a class
 	index:    int,
 	name:     string,
+	name_of:  proc(v: i64) -> string, // enums
 	size:     int,        // of a variable of this type
 	obj_size: int,        // classes: of the object
 	elem:     int,
@@ -97,7 +98,9 @@ _loki_box_any :: proc(t: ^Loki_Type, p: rawptr) -> Loki_Any {
 	if t.kind == .Func && (^Loki_Raw_Fn)(p).call == nil do return {}
 	tid := t.index
 	#partial switch t.kind { // numbers in an Any are always the widest
-	case .Int, .Enum, .Rune:
+	case .Enum, .Rune:
+		return _loki_box(t.index, _loki_int(t, p))
+	case .Int:
 		return _loki_box(LOKI_T_U64, u64(_loki_int(t, p))) if t.unsigned else _loki_box(LOKI_T_INT, _loki_int(t, p))
 	case .Float:
 		return _loki_box(LOKI_T_FLOAT, _loki_float(t, p))
@@ -105,6 +108,14 @@ _loki_box_any :: proc(t: ^Loki_Type, p: rawptr) -> Loki_Any {
 	q := _loki_new(t.size)
 	mem.copy(q, p, t.size)
 	return {tid, q}
+}
+
+// An int, an enum or a rune.
+_loki_is_whole :: proc(tid: int) -> bool {
+	#partial switch _loki_types[tid].kind {
+	case .Int, .Enum, .Rune: return true
+	}
+	return false
 }
 
 _loki_new :: proc(size: int) -> rawptr {
@@ -179,7 +190,12 @@ _loki_write :: proc(b: ^strings.Builder, t: ^Loki_Type, p: rawptr, quote := fals
 	}
 	switch t.kind {
 	case .Void, .Null: strings.write_string(b, "null")
-	case .Int, .Enum, .Rune:
+	case .Enum: strings.write_string(b, t.name_of((^i64)(p)^))
+	case .Rune:
+		if quote do strings.write_byte(b, '\'')
+		strings.write_rune(b, rune((^i64)(p)^))
+		if quote do strings.write_byte(b, '\'')
+	case .Int:
 		if t.unsigned do strings.write_u64(b, u64(_loki_int(t, p)))
 		else do strings.write_i64(b, _loki_int(t, p))
 	case .Float: _loki_write_float(b, _loki_float(t, p))

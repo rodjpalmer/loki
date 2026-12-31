@@ -28,6 +28,7 @@
 | `a.length`, `a.size()`, `a.append(x)` | `a.len`, `a.push(x)`, `a.pop()`, `a.remove(i)`, `a.clear()` |
 | `void add(int[] xs, int x) { xs.push(x); }` | Slice headers pass by value — **return it**: `int[] add(int[] xs, int x) { xs.push(x); return xs; }` |
 | `try { f(); } catch (e) {}` or `throw err;` | `auto v = try f();` or `auto v = f() catch fallback;` or `return error(.Invalid, "msg");` |
+| `switch` or `string[] NAMES` to turn an enum into words | `e.name`, `e.description`: write the words in the enum |
 | Calling `T!` function without `try`/`catch` | Must handle every `T!` return with `try` or `catch` |
 | `struct Node { Node next; }` or `my_struct == null` | `struct` is a non-null value type; use `class` for references, `null`, or recursion |
 | `this.x = 5;` inside a `struct` method | `this` is read-only in `struct` methods: return `this with { x = 5 };` (use `class` to mutate) |
@@ -190,8 +191,11 @@ void show(Area a) {
 }
 
 // Enums
-enum State { Idle, Run = 2, Jump }
-State st = .Idle;                         // shorthand when type is known, or State.Idle
+enum State { Idle, Run = 2 "On the run", Jump }    // name, value, description: the last two may be left out
+State st = .Run;                          // shorthand when type is known, or State.Idle
+print(st.name, st.value, st.description); // Run 2 On the run. Description by default: NeonCity -> "Neon City"
+State s2 = State.from_name("Jump") catch .Idle;    // State!; also State.from_value(2). State(2) is unchecked
+for (State s : State.values) print(s);    // also State.names, State.descriptions (string[], for menus)
 ```
 
 ---

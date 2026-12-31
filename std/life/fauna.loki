@@ -20,7 +20,7 @@ import "std:3d/rig";
 // ---------------------------------------------------------------------------
 
 enum BodyPlan { Quadruped, Avian, Aquatic, Sprawling, Arthropod }
-enum Pattern { Solid, Dorsal, Striped, Spotted, Banded, Calico, Patched, Points }     // Points: dark face and legs
+enum Pattern { Solid, Dorsal "counter-shaded", Striped, Spotted, Banded, Calico, Patched, Points "dark-faced" }     // Points: dark face and legs
 enum HornStyle { None, Curved, Antler, Tusks, RhinoHorn, Triple, Crown, Cattle, Hooked }
 enum EarStyle { None, Pointed, Rounded, Long, Floppy, Giant, Tufted, Fin }
 enum DorsalCrest { None, Spikes, Sail, Plates, Frill, Mane, Dragon, Wings }

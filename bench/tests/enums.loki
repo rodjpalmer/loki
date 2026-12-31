@@ -1,0 +1,137 @@
+// Enums: every member has a name, a value and a description, and an enum in an
+// Any keeps its type.
+
+enum Theme { Oldschool "Old School", Natural, NeonCity = 7, CRTScreen, leaf_litter, Quiet "" }
+enum Fruit { Apple, Pear }
+
+struct Tile {
+    Theme theme;
+    rune sign;
+    int n;
+}
+
+struct Small { Fruit fruit; }
+
+class Holder {
+    Theme theme;
+    Any any;
+}
+
+string kind_of(Any x) {
+    switch (x) {
+        case int i:    return "int " + string(i);
+        case Fruit f:  return "fruit " + f.name;
+        case Theme t:  return "theme " + t.description;
+        case rune r:   return "rune " + string(r);
+        case string s: return "string " + s;
+    }
+    return "other";
+}
+
+Theme! named(string s) { return Theme.from_name(s); }
+
+test "a member has a name, a value and a description" {
+    Theme t = .NeonCity;
+    assert(t.name == "NeonCity" && t.value == 7 && t.description == "Neon City");
+    assert(Theme.Oldschool.description == "Old School" && Theme.Oldschool.value == 0);
+    assert(Theme.Natural.description == "Natural");
+    assert(Theme.CRTScreen.description == "CRT Screen" && Theme.CRTScreen.value == 8);
+    assert(Theme.leaf_litter.description == "leaf litter");
+    assert(Theme.Quiet.description == "" && Theme.Quiet.name == "Quiet");
+    assert(string(t) == t.name);
+    int v = t.value + 1;
+    assert(Theme(v) == .CRTScreen);
+}
+
+test "from a name and from a value" {
+    assert((Theme.from_name("Natural") catch Theme.Quiet) == .Natural);
+    assert((Theme.from_value(8) catch Theme.Quiet) == .CRTScreen);
+    named("Nowhere") catch (e) {
+        assert(e.kind == .NotFound && e.message == "Theme has no 'Nowhere'", e.message);
+        Theme.from_value(99) catch (f) {
+            assert(f.message == "Theme has no member that is 99", f.message);
+            return;
+        };
+    };
+    assert(false);
+}
+
+test "the lists of an enum" {
+    assert(Theme.values.len == 6 && Theme.values[2] == .NeonCity);
+    assert(Fruit.names[1] == "Pear" && Theme.descriptions[0] == "Old School");
+    string all = "";
+    for (Theme t : Theme.values) all += t.name + ",";
+    assert(all == "Oldschool,Natural,NeonCity,CRTScreen,leaf_litter,Quiet,", all);
+    assert(type_of(Theme).descriptions[2] == "Neon City");
+}
+
+test "a number that is no member" {
+    Theme t = Theme(50);
+    assert(t.name == "Theme(50)" && t.description == "Theme(50)" && t.value == 50);
+}
+
+test "an enum in an Any keeps its type" {
+    Any a = Theme.NeonCity;
+    assert(string(a) == "NeonCity" && format("{}", a) == "NeonCity", string(a));
+    assert(format("{:d} {:>9}|", a, a) == "7  NeonCity|", format("{:d} {:>9}|", a, a));
+    assert(type_of(a) == type_of(Theme) && type_of(a).name == "Theme");
+    assert(kind_of(Fruit.Pear) == "fruit Pear" && kind_of(Theme.Oldschool) == "theme Old School");
+    assert(kind_of(1) == "int 1" && kind_of('é') == "rune é" && kind_of("x") == "string x");
+    assert(kind_of(Fruit.Pear.value) == "int 1" && kind_of(int(Fruit.Pear)) == "int 1");
+    Fruit f = Fruit(Any(Fruit.Pear));
+    assert(f == .Pear && int(a) == 7);
+    int n = int(a);
+    Any back = n;
+    assert(kind_of(back) == "int 7" && kind_of(Theme(n)) == "theme Neon City");
+    Any plain = 1;
+    assert(Fruit(plain) == .Pear);
+}
+
+test "in lists, maps, structs and lambdas" {
+    Any[] xs = [Any(Fruit.Pear), Any(3), Any('a')];
+    assert(string(xs) == "[Pear, 3, 'a']", string(xs));
+    assert(string([Fruit.Pear, Fruit.Apple]) == "[Pear, Apple]");
+    Tile tile = {.NeonCity, 'x', 3};
+    assert(string(tile) == "Tile{.theme = NeonCity, .sign = 'x', .n = 3}", string(tile));
+    assert(string(Small{.Pear}) == "Small{.fruit = Pear}", string(Small{.Pear}));
+    map[Fruit]Theme m = {};
+    m[.Pear] = .Natural;
+    assert(string(m) == "{Pear: Natural}", string(m));
+    Fruit[2] pair = [.Pear, .Apple];
+    assert(string(pair) == "[Pear, Apple]", string(pair));
+    Any() get = () => Fruit.Pear;
+    assert(kind_of(get()) == "fruit Pear");
+    Holder h = { .Natural, Fruit.Pear };
+    assert(kind_of(h.any) == "fruit Pear" && string(h) == "Holder{.theme = Natural, .any = Pear}", string(h));
+}
+
+test "through reflection" {
+    Holder h = { .Natural, null };
+    TypeField f = type_of(Holder).field("theme");
+    assert(kind_of(f.get(h)) == "theme Natural");
+    f.set(h, Theme.Quiet);
+    assert(h.theme == .Quiet);
+    f.set(h, 7);
+    assert(h.theme == .NeonCity && kind_of(f.get(h)) == "theme Neon City");
+    assert(!type_of(Theme).accepts(Fruit.Pear) && type_of(Theme).accepts(Theme.Quiet) && type_of(Theme).accepts(0));
+    Any[] items = items_of([Fruit.Pear]);
+    assert(kind_of(items[0]) == "fruit Pear");
+}
+
+test "two Any values are equal when type and value are" {
+    Any red = Fruit.Apple;
+    Any old = Theme.Oldschool;
+    Any zero = 0;
+    Any no = false;
+    Any s = "ab";
+    Any t = "a" + "b";
+    assert(red != old && red != zero && zero != no && s == t);
+    assert(red == Any(Fruit.Apple) && zero == Any(0) && s != Any("abc"));
+}
+
+void echo(MessageQueue io, Any state) { io.send(state); }
+
+test "in a message" {
+    MessageQueue q = spawn(echo, Fruit.Pear);
+    assert(kind_of(q.recv()) == "fruit Pear");
+}

@@ -39,16 +39,6 @@ Shape shape() {
 }
 
 enum What { Wall, Floor, Ceiling, Post, Door }
-string name_of(What w) {
-    switch! (w) {
-        case .Wall:    return "wall";
-        case .Floor:   return "floor";
-        case .Ceiling: return "ceiling";
-        case .Post:    return "post";
-        case .Door:    return "door";
-    }
-}
-
 // For g3d.mesh. A door is one piece for all of them: around its middle, across x. See Door.
 struct Piece {
     What what;

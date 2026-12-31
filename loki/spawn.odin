@@ -224,6 +224,7 @@ w_value :: proc(w: ^Writer, v: Value) {
 	case .Int:
 		w_u8(w, M_INT)
 		w_i64(w, v.i)
+		w_u32(w, u32(v.off)) // the type of an enum in an Any
 	case .UInt:
 		w_u8(w, M_UINT)
 		w_i64(w, i64(v.uv))
@@ -354,7 +355,9 @@ r_value :: proc(r: ^Reader) -> Value {
 	case M_NIL:
 		return {}
 	case M_INT:
-		return val_int(r_i64(r))
+		v := val_int(r_i64(r))
+		v.off = i32(r_u32(r))
+		return v
 	case M_UINT:
 		return val_uint(u64(r_i64(r)))
 	case M_PACKED:

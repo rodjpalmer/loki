@@ -70,7 +70,7 @@ const string FONT_SYM  = "fonts/NotoSansSymbols2-Regular.ttf";
 
 // --- enums & value structs --------------------------------------------------
 
-enum Suit { Spades, Hearts, Diamonds, Clubs }
+enum Suit { Spades "♠", Hearts "♥", Diamonds "♦", Clubs "♣" }
 enum Zone { None, Stock, Waste, Foundation, Tableau }
 enum DrawMode { One, Three }
 enum Felt { Emerald, Crimson, Midnight, Walnut }
@@ -92,7 +92,7 @@ struct Card {
         }
         return string(rank());
     }
-    string label() { return rank_text() + suit_glyph(suit()); }
+    string label() { return rank_text() + suit().description; }
 }
 
 // A card on the table: a pile, and the place in it
@@ -159,46 +159,10 @@ Card top_of(Card[] pile) { return pile[pile.len - 1]; }
 
 // --- suit / theme helpers (exhaustive switch!) ------------------------------
 
-string suit_glyph(Suit s) {
-    switch! (s) {
-        case .Spades:   return "♠";
-        case .Hearts:   return "♥";
-        case .Diamonds: return "♦";
-        case .Clubs:    return "♣";
-    }
-}
-
-string suit_letter(Suit s) {
-    switch! (s) {
-        case .Spades:   return "S";
-        case .Hearts:   return "H";
-        case .Diamonds: return "D";
-        case .Clubs:    return "C";
-    }
-}
-
 int suit_color(Suit s) {
     switch! (s) {
         case .Hearts, .Diamonds: return 0xC62828;
         case .Spades, .Clubs:    return 0x1E222D;
-    }
-}
-
-string felt_name(Felt f) {
-    switch! (f) {
-        case .Emerald:  return "Emerald";
-        case .Crimson:  return "Crimson";
-        case .Midnight: return "Midnight";
-        case .Walnut:   return "Walnut";
-    }
-}
-
-string back_name(CardBack b) {
-    switch! (b) {
-        case .Royal:    return "Royal";
-        case .Burgundy: return "Burgundy";
-        case .Gold:     return "Gold";
-        case .Tartan:   return "Tartan";
     }
 }
 
@@ -722,7 +686,7 @@ void draw_vec_suit(Suit suit, float cx, float cy, float r, int color) {
 
 void draw_suit_glyph(Suit suit, font.Font f, float cx, float cy, float r, int color) {
     if (has_noto) {
-        f.center(suit_glyph(suit), cx, cy - f.line_height() * 0.5, color);
+        f.center(suit.description, cx, cy - f.line_height() * 0.5, color);
     } else {
         draw_vec_suit(suit, cx, cy, r, color);
     }
@@ -997,11 +961,9 @@ void toggle_music() {
 // The settings, which both menus have
 void add_settings(scene.Menu m) {
     string[] draws = ["Draw 1", "Draw 3"];
-    string[] felts = [felt_name(.Emerald), felt_name(.Crimson), felt_name(.Midnight), felt_name(.Walnut)];
-    string[] backs = [back_name(.Royal), back_name(.Burgundy), back_name(.Gold), back_name(.Tartan)];
     m.choice("draw", "Mode", draws, cfg.draw_mode);
-    m.choice("felt", "Felt", felts, cfg.felt);
-    m.choice("card_back", "Card Back", backs, cfg.back);
+    m.choice("felt", "Felt", Felt.descriptions, cfg.felt);
+    m.choice("card_back", "Card Back", CardBack.descriptions, cfg.back);
     m.range("music", "Music", cfg.music, 0, 10);
     m.range("sfx", "Sound", cfg.sfx, 0, 10);
 }
@@ -1237,7 +1199,7 @@ void trigger_hint() {
         if (m.from_zone == .Stock) {
             toast(m.recycled ? "Hint: Recycle the waste" : "Hint: Draw from the stock");
         } else if (m.to_zone == .Foundation) {
-            toast(format("Hint: Move to {} foundation", suit_glyph(Suit(m.to_pile))));
+            toast(format("Hint: Move to {} foundation", Suit(m.to_pile).description));
         } else {
             toast(format("Hint: Move to column {}", m.to_pile + 1));
         }
@@ -1505,10 +1467,10 @@ void draw_toolbar(float dt) {
         settings_changed();
         toast(cfg.draw_mode == 0 ? "Switched to Draw 1" : "Switched to Draw 3");
     }
-    if (ctx.button("Felt: " + felt_name(Felt(cfg.felt)))) {
+    if (ctx.button("Felt: " + Felt(cfg.felt).description)) {
         cfg.felt = (cfg.felt + 1) % 4; settings_changed();
     }
-    if (ctx.button("Back: " + back_name(CardBack(cfg.back)))) {
+    if (ctx.button("Back: " + CardBack(cfg.back).description)) {
         cfg.back = (cfg.back + 1) % 4; settings_changed();
     }
     if (ctx.button(cfg.music > 0 ? "Mute" : "Music")) toggle_music();
@@ -1550,7 +1512,7 @@ void draw_board() {
     for (int f, Card[] pile : g.foundations) {
         float x = found_x(f);
         bool glow = (dragging && single && g.can_foundation(held_cards[0], f)) || (has_hint && hint_move.to_zone == .Foundation && hint_move.to_pile == f);
-        draw_slot(x, TOP_Y, has_noto ? suit_glyph(Suit(f)) : suit_letter(Suit(f)), glow);
+        draw_slot(x, TOP_Y, has_noto ? Suit(f).description : Suit(f).name[0:1], glow);
         bool is_sel = sel.zone == .Foundation && sel.pile == f;
         int shown = dragging && is_sel ? pile.len - 2 : pile.len - 1;
         if (shown >= 0) draw_card(face_tex[pile[shown].id], x, TOP_Y, !dragging && is_sel, false);

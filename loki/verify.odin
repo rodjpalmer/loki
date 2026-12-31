@@ -265,7 +265,7 @@ verify_func_bounds :: proc(prog: ^Program, f: ^Func) -> string {
 				return verify_err(f, ip, "negative make_map pair count")
 			}
 
-		case .Zero, .Is, .Cast:
+		case .Zero, .Is, .Cast, .Box:
 			if int(ins.a) < 0 || int(ins.a) >= n_types {
 				return verify_err(f, ip, fmt.tprintf("%v type index %d out of range", ins.op, ins.a))
 			}
@@ -377,7 +377,7 @@ verify_func_flow :: proc(prog: ^Program, f: ^Func) -> string {
 		if s.depth < count {
 			return .Unknown, verify_err(f, ip, fmt.tprintf("stack underflow: need %d, have %d", count, s.depth))
 		}
-		top := s.kinds[s.depth - 1]
+		top := s.kinds[s.depth - 1] if s.depth > 0 else VKind.Unknown
 		s.depth -= count
 		return top, ""
 	}
@@ -704,7 +704,7 @@ verify_func_flow :: proc(prog: ^Program, f: ^Func) -> string {
 			_, err = pop_k(f, ip, &s, 1)
 			if err == "" do err = push_k(f, ip, &s, .Ref)
 
-		case .Own_Slice, .Clone, .Cast:
+		case .Own_Slice, .Clone, .Cast, .Box:
 			_, err = pop_k(f, ip, &s, 1)
 			if err == "" do err = push_k(f, ip, &s, .Unknown)
 

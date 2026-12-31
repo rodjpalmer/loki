@@ -39,9 +39,11 @@ Breed[] BREEDS = [
 ];
 
 // The first four go into the bag, and have a key each
-enum Thing { Potion, Fire, Blink, Dagger, Sword, Shield, Heart, Gold, Crown }
+enum Thing {
+    Potion "a potion", Fire "a scroll of fire", Blink "a scroll of blinking", Dagger "a dagger", Sword "a better sword", Shield "a better shield",
+    Heart "a red heart", Gold "gold", Crown "the crown"
+}
 const int BAG = 4;
-string[] NAMES = ["a potion", "a scroll of fire", "a scroll of blinking", "a dagger", "a better sword", "a better shield", "a red heart", "gold", "the crown"];
 
 class Monster {
     Kind kind;
@@ -243,7 +245,7 @@ class Game {
     }
 
     void take(Lying l) {
-        string text = "You find " + NAMES[int(l.what)] + ".";
+        string text = "You find " + l.what.description + ".";
         switch (l.what) {
             case .Potion, .Fire, .Blink: hero.bag[int(l.what)] += l.n;
             case .Dagger: hero.bag[int(l.what)] += l.n; if (l.n > 1) text = format("You find {} daggers.", l.n);
@@ -258,7 +260,7 @@ class Game {
 
     // One of the bag. Fire and daggers want somebody to be in sight.
     bool use(int slot) {
-        if (slot < 0 || slot >= BAG || hero.bag[slot] <= 0) { tell(.Cannot, hero.at, 0, slot >= 0 && slot < BAG ? "You don't have " + NAMES[slot] + "." : ""); return false; }
+        if (slot < 0 || slot >= BAG || hero.bag[slot] <= 0) { tell(.Cannot, hero.at, 0, slot >= 0 && slot < BAG ? "You don't have " + Thing(slot).description + "." : ""); return false; }
         switch (Thing(slot)) {
             case .Potion:
                 if (hero.hp >= hero.most) { tell(.Cannot, hero.at, 0, "You are well."); return false; }

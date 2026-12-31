@@ -219,7 +219,7 @@ tp_analyze_program :: proc(prog: ^Program, tests: bool, allocator := context.tem
 					tp_mark_type(&tp, v.type)
 				}
 			case .Make_Struct, .Make_Array, .Make_Fixed_Array, .Make_Slice,
-			     .Fixed_To_Slice, .Zero, .Enum_Str, .Own_Slice, .Is, .Cast,
+			     .Fixed_To_Slice, .Zero, .Enum_Str, .Own_Slice, .Is, .Cast, .Box,
 			     .Slice_Push, .Slice_Remove, .Make_Map, .Map_Keys, .Map_Values:
 				if int(ins.a) >= 0 && int(ins.a) < len(prog.types) {
 					tp_mark_type(&tp, prog.types[ins.a])
@@ -902,6 +902,10 @@ tp_step :: proc(
 		t := prog.types[ins.a]
 		tp_mark_type(tp, t)
 		cur[len(cur) - 1] = t
+
+	case .Box:
+		if sp < 1 do return "stack underflow on Box"
+		cur[len(cur) - 1] = prog.t_any
 
 	case .Clone:
 		if sp < 1 do return "stack underflow on Clone"

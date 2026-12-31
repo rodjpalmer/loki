@@ -28,12 +28,12 @@ test "the triangles look into the rooms" {
                 vec3.Vec3 n = b.sub(a).cross(c.sub(a));
                 int k = p.indices[i] * 12;
                 float same = n.x * p.vertices[k + 3] + n.y * p.vertices[k + 4] + n.z * p.vertices[k + 5];
-                assert(same > 0, format("{} is the wrong way round", grid3d.name_of(p.what)));
+                assert(same > 0, format("{} is the wrong way round", p.what.name));
                 if (p.what == grid3d.What.Door) continue;
                 // a little in front of its middle it is open
                 vec3.Vec3 m = a.add(b).add(c).scale(1.0 / 3.0).along(n.normalized(), 0.05);
                 procgen.Spot s = g.spot(m);
-                assert(g.open(s.x, s.y) && m.y > 0 && m.y < g.ceiling(s.x, s.y), format("{} is in the rock", grid3d.name_of(p.what)));
+                assert(g.open(s.x, s.y) && m.y > 0 && m.y < g.ceiling(s.x, s.y), format("{} is in the rock", p.what.name));
             }
         }
     }
@@ -68,7 +68,7 @@ test "rays hit what is there" {
             grid3d.Hit h = g.ray(from, dir, 30);
             float t = 0;
             while (t < 30 && !full(g, from.along(dir, t))) t += 0.01;
-            assert(abs(t - h.dist) < 0.03, format("seed {}: {} at {} instead of {}", seed, grid3d.name_of(h.what), h.dist, t));
+            assert(abs(t - h.dist) < 0.03, format("seed {}: {} at {} instead of {}", seed, h.what.name, h.dist, t));
             assert(h.hit == (t < 30));
             if (!h.hit) continue;
             assert(abs(h.normal.length() - 1) < 0.001 && h.normal.dot(dir) < 0, "it is hit from behind");

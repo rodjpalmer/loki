@@ -209,14 +209,6 @@ float _hand_sign(Hand h) {
     }
 }
 
-string hand_name(Hand h) {
-    switch! (h) {
-        case .Right:  return "Right";
-        case .Center: return "Center";
-        case .Left:   return "Left";
-    }
-}
-
 Hand next_hand(Hand h) {
     switch! (h) {
         case .Right:  return .Center;

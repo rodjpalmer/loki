@@ -282,7 +282,7 @@ class Particles {
 
 Particles particles(float scale = 1) {
     Particles p = Particles{.scale = scale, .effects = [], .places = []};
-    for (int _ : type_of(Kind).values) p.places.push(-1);
+    for (Kind _ : Kind.values) p.places.push(-1);
     return p;
 }
 

@@ -21,10 +21,10 @@ import "loki:audio";
 const int PROGRAMS = 128;
 
 // The 16 families, 8 programs in each: Family(program / 8)
-enum Family { Piano, Chromatic, Organ, Guitar, Bass, Strings, Ensemble, Brass, Reed, Pipe, Lead, Pad, Effects, Ethnic, Percussive, Sounds }
-
-const string[] FAMILIES = ["Piano", "Chromatic Percussion", "Organ", "Guitar", "Bass", "Strings", "Ensemble", "Brass",
-    "Reed", "Pipe", "Synth Lead", "Synth Pad", "Synth Effects", "Ethnic", "Percussive", "Sound Effects"];
+enum Family {
+    Piano, Chromatic "Chromatic Percussion", Organ, Guitar, Bass, Strings, Ensemble, Brass, Reed, Pipe,
+    Lead "Synth Lead", Pad "Synth Pad", Effects "Synth Effects", Ethnic, Percussive, Sounds "Sound Effects"
+}
 
 const string[] NAMES = [
     "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano", "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavinet",

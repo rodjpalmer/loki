@@ -8,7 +8,7 @@ Full editor support for **Loki** (`.loki`) and **Loki VM bytecode assembly** (`.
 - **Live diagnostics (`loki -check -stdin`)**: Checks on open, on save, and debounced while typing (including untitled buffers and `.lasm` verifier checks). Surfaces compiler errors, warnings, and `meta.toml` notes directly in the editor.
 - **Compiler-backed intelligence (`loki -symbols -stdin`)**:
   - **Document Outline**: hierarchical `struct`/`class` (fields & methods), `enum` members, functions (with JIT badge), globals, and `test` blocks (with regex fallback when a file doesn't compile yet).
-  - **Hover**: signatures, struct/class layout (`inline` / `pod` / `heap` + byte size), enum values, JIT status (`⚡ JIT compiled` or reason interpreted), plus built-in **`.lasm` opcode reference**.
+  - **Hover**: signatures, struct/class layout (`inline` / `pod` / `heap` + byte size), enum values and descriptions, JIT status (`⚡ JIT compiled` or reason interpreted), plus built-in **`.lasm` opcode reference**.
   - **Go to Definition & clickable `import "..."` links**: resolves modules, aliases, types, methods, functions, and globals across files.
   - **Completions**: `import "..."` paths (`loki:*`, `sdl:*`, and discovered `std:*` modules), `alias.` / `Enum.` / `var.` members, globals, functions with snippet placeholders, and `.lasm` opcodes/directives/`@labels`.
   - **Signature Help**: active parameter highlighting inside function and method calls.

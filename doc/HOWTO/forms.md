@@ -7,7 +7,7 @@
 ```c
 import "std:ui/forms";
 
-enum Mode { Coop, Versus }
+enum Mode { Coop "All together", Versus }
 
 struct Server {
     @needed string name;
@@ -31,7 +31,7 @@ void! main() {
 Server s = forms.edit(server) catch (e) { return; };
 ```
 
-Fields that are text, numbers, `bool` or an enum are asked for. Others, such as lists, stay as they are. A label is made from the name: `max_players` is "Max players".
+Fields that are text, numbers, `bool` or an enum are asked for. Others, such as lists, stay as they are. A label is made from the name: `max_players` is "Max players". An enum shows the descriptions of its members: "All together" and "Versus" here.
 
 ## In a Window
 

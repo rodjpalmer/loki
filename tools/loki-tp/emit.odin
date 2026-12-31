@@ -419,7 +419,10 @@ emit_types :: proc(e: ^TP_Emit) {
 		for name, i in t.enum_names {
 			fmt.sbprintf(sb, "\tcase %d: return %q\n", t.enum_vals[i], name)
 		}
-		strings.write_string(sb, "\t}\n\treturn fmt.aprintf(\"%d\", v)\n}\n\n")
+		fmt.sbprintf(sb, "\t}}\n\treturn fmt.aprintf(\"%s(%%d)\", v)\n}}\n\n", t.name)
+		fmt.sbprintf(sb, "_enum_text_%d :: proc(v: i64) -> string {{\n\tswitch v {{\n", t.index)
+		for text, i in t.enum_texts do fmt.sbprintf(sb, "\tcase %d: return %q\n", t.enum_vals[i], loki.as_string(text))
+		fmt.sbprintf(sb, "\t}}\n\treturn _enum_str_%d(v)\n}}\n\n", t.index)
 	}
 }
 
@@ -447,6 +450,8 @@ emit_tables :: proc(e: ^TP_Emit) {
 		#partial switch t.kind {
 		case .Int:
 			if loki.is_unsigned_scalar(t.scalar) do strings.write_string(sb, ", unsigned = true")
+		case .Enum:
+			fmt.sbprintf(sb, ", name_of = _enum_str_%d", t.index)
 		case .Slice:
 			fmt.sbprintf(sb, ", elem = %d", desc_index(t.elem))
 		case .Fixed_Array:
@@ -2118,6 +2123,7 @@ emit_ins_raw :: proc(
 			// An Any whose type is known here. The answer still depends on null.
 			ft, tt := tp_compute_type(prog, rt), tp_compute_type(prog, target)
 			same := ft == tt || ft.kind == .Int && tt.kind == .Int || ft.kind == .Func && tt.kind == .Func
+			if target.kind == .Enum || target.kind == .Rune do same = false // those are boxed
 			if target.kind == .Interface do same = ft.kind != .Null && loki.satisfies(ft, target)
 			if same && tp_is_direct(ft) do fmt.sbprintf(sb, "%s%s = %s != nil\n", indent, dst, rv)
 			else do fmt.sbprintf(sb, "%s%s = %v\n", indent, dst, same && ft.kind != .Null)
@@ -2138,7 +2144,7 @@ emit_ins_raw :: proc(
 				fmt.sbprintf(sb, "%sif (%s).ptr == nil do %s = {{}}\n%selse if %s do %s = %s\n%selse do _loki_panic(\x01, %q)\n",
 					indent, rv, dst, indent, tid_test(e, rv, ct), dst, unbox_expr(e, ct, rv), indent, msg)
 			} else {
-				fmt.sbprintf(sb, "%sif (%s).ptr == nil || !(%s) do _loki_panic(\x01, %q)\n", indent, rv, tid_test(e, rv, ct), msg)
+				fmt.sbprintf(sb, "%sif (%s).ptr == nil || !(%s) do _loki_panic(\x01, %q)\n", indent, rv, tid_test(e, rv, target, true), msg)
 				fmt.sbprintf(sb, "%s%s = %s\n", indent, dst, unbox_expr(e, ct, rv))
 			}
 		} else if rt.kind == .Interface && ct != rt && ct != prog.t_any {
@@ -2215,6 +2221,10 @@ emit_ins_raw :: proc(
 
 	case .Own_Slice:
 		// Already statically typed as Loki_Slice(T).
+
+	case .Box:
+		v_v, v_t := sv(e, cur[:], nl, sp - 1)
+		fmt.sbprintf(sb, "%s%s = _loki_box(%d, %s)\n", indent, stack_name(e, sp - 1, prog.t_any), ins.a, coerce_expr(e, v_v, v_t, prog.t_int))
 
 	case .Clone:
 		v_v, v_t := sv(e, cur[:], nl, sp - 1)
@@ -2382,7 +2392,7 @@ emit_ins_raw :: proc(
 	// --- Strings, Formatting, Printing, Assert ---
 	case .Enum_Str:
 		v_v, _ := sv(e, cur[:], nl, sp - 1)
-		fmt.sbprintf(sb, "%s%s = _enum_str_%d(%s)\n", indent, stack_name(e, sp - 1, prog.t_string), ins.a, v_v)
+		fmt.sbprintf(sb, "%s%s = %s_%d(%s)\n", indent, stack_name(e, sp - 1, prog.t_string), "_enum_text" if ins.b != 0 else "_enum_str", ins.a, v_v)
 
 	case .Rune_Str:
 		v_v, _ := sv(e, cur[:], nl, sp - 1)
@@ -2542,7 +2552,14 @@ emit_ins_raw :: proc(
 }
 
 // Is the (non-null) interface value `rv` a `t`?
-tid_test :: proc(e: ^TP_Emit, rv: string, t: ^loki.Type) -> string {
+// Is the value in the interface `rv` a `t`? With `cast`: can it be made into one,
+// as numbers into enums and runes and back (dyn_casts in the VM)?
+tid_test :: proc(e: ^TP_Emit, rv: string, t: ^loki.Type, cast_ := false) -> string {
+	if t.kind == .Enum || t.kind == .Rune {
+		if !cast_ do return fmt.tprintf("(%s).tid == %d", rv, t.index)
+		return fmt.tprintf("((%s).tid == %d || (%s).tid == %d || (%s).tid == %d)", rv, t.index, rv, e.prog.t_int.index, rv, e.prog.t_u64.index)
+	}
+	if t.kind == .Int && cast_ do return fmt.tprintf("_loki_is_whole((%s).tid)", rv)
 	ct := tp_compute_type(e.prog, t)
 	if ct.kind == .Int { // signed or not
 		return fmt.tprintf("((%s).tid == %d || (%s).tid == %d)", rv, e.prog.t_int.index, rv, e.prog.t_u64.index)

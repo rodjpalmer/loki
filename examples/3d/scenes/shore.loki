@@ -94,7 +94,7 @@ bool! init() {
     stones = g3d.copies(places);
     string[] args = sys.args();
     if (args.len > 0) kind = imax(slices.index_of(WATERS, args[0]), 0);
-    if (args.len > 1) for (int i : 0..6) if (lower(string(Coat(i))) == args[1]) { laid = Coat(i); next_laid = laid; amount = 0.85; }
+    if (args.len > 1) for (Coat c : Coat.values) if (lower(c.name) == args[1]) { laid = c; next_laid = c; amount = 0.85; }
     sea = water.surface(land_at, 0, water_of(kind), 110, 24, 20);
     grass = groundcover.cover(land_at);
     grass.add(groundcover.grass() with { fade = 60 }, groundcover.both(groundcover.between(land_at, 1.6, 20, 0.5), groundcover.gentle(land_at, 0.6)));
@@ -200,7 +200,7 @@ bool frame(float dt) {
 
     set_color(12, 14, 22, 190);
     fill_rect(12, 12, 640, 44);
-    letters.draw(WATERS[kind] + (laid != .None ? ", " + lower(string(laid)) : ""), 24, 18);
+    letters.draw(WATERS[kind] + (laid != .None ? ", " + lower(laid.description) : ""), 24, 18);
     letters.draw("1-5 water   6 snow  7 sand  8 moss  9 ash  R rain  0 none   Space splash", 24, 36, 0xAAC8E6);
     present();
     return true;

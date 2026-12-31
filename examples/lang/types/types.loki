@@ -3,7 +3,7 @@
 //     loki examples/lang/types/types.loki
 import "loki:io";
 
-enum Class { Fighter, Mage, Thief }
+enum Class { Fighter, Mage "Battle mage", Thief }
 class Item   { string name; float weight; }
 class Player {
     string name;
@@ -36,7 +36,9 @@ bool edit(Any obj, string field, string text) {
         case .Bool:   f.set(obj, text == "true");
         case .String: f.set(obj, text);
         case .Enum:
-            for (int i, string m : f.type.members) if (m == text) f.set(obj, f.type.values[i]);
+            for (int i, string m : f.type.members) if (m == text) { f.set(obj, f.type.values[i]); return true; }
+            print("no such", f.type, "- one of", f.type.members);
+            return false;
         default: print("can't edit a", f.type); return false;
     }
     return true;
@@ -67,7 +69,10 @@ void! save(io.StringIO to, Type t, Any v) {
 Any! load(io.StringIO from, Type t) {
     string line = try from.read_line();
     switch (t.kind) {
-        case .Int, .Enum: return try parse_int(line);
+        case .Int:        return try parse_int(line);
+        case .Enum:       // saved by its name
+            for (int i, string m : t.members) if (m == line) return t.values[i];
+            return error(.NotFound, format("{} has no '{}'", t, line));
         case .Float:      return try parse_float(line);
         case .Bool:       return line == "true";
         case .String:     return line;
@@ -101,6 +106,7 @@ int! main() {
     edit(p, "hp", "25");
     edit(p, "role", "Thief");
     edit(p, "bag", "full");
+    print(p.name, "is a", lower(p.role.description), "| role", p.role.name, "=", p.role.value, "of", Class.names);
 
     io.MemoryIO file = io.memory(binary(""));      // or a file, or a socket
     try save(io.text(file), type_of(p), p);

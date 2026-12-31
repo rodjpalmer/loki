@@ -23,12 +23,13 @@ const int   RES_HI    = 32;     // Inner 3x3 high-detail terrain chunks
 const int   RES_LO    = 14;     // Outer ring fast LOD terrain chunks
 const int   RES_FLAT  = 4;      // Flat ground grid for Old School & Cyberpunk
 
-enum Theme { Oldschool, Natural, Industrial, Cyberpunk, Random, Real }     // Random: a biome from three numbers
+enum Theme { Oldschool "Old School", Natural, Industrial, Cyberpunk, Random "Random Biome", Real "Real World" }     // Random: a biome from three numbers
 const int MADE_UP = 5;        // the endless ones; what comes after them is real
 
 enum Prop {
-    Pine, Boulder, Pyramid, Cube, Monolith, Factory, Smokestack, Silo, Skyscraper, NeonTower, Tree, Cactus, Palm,
-    Coral, Kelp, Crystal, Mushroom, Spire, Geyser, RoundTower, Needle, Skyway, Arena, LightTree, House, Church, Tower,
+    Pine "Pine Tree", Boulder, Pyramid, Cube "Retro Cube", Monolith, Factory, Smokestack, Silo, Skyscraper, NeonTower "Neon Sign", Tree, Cactus,
+    Palm "Palm Tree", Coral, Kelp, Crystal, Mushroom "Giant Mushroom", Spire "Rock Spire", Geyser, RoundTower "Skyscraper", Needle "Skyscraper",
+    Skyway, Arena, LightTree, House, Church, Tower,
     Prefab,     // PropCol.prefab says which
 }
 
@@ -116,7 +117,7 @@ string[] places;                // folders, see country.loki
 string[] titles;
 string[] world_names() {
     if (titles.len == 0) {
-        titles = [theme_name(.Oldschool), theme_name(.Natural), theme_name(.Industrial), theme_name(.Cyberpunk), theme_name(.Random)];
+        titles = [t.description for t in Theme.values if t != .Real];
         places = country.folders();
         for (string f : places) titles.push(country.title_of(f));
     }
@@ -135,27 +136,12 @@ TerrainConfig to_world(TerrainConfig cfg, int n) {
     return cfg with { theme = .Real, place = places[n - MADE_UP] };
 }
 
-string theme_name(Theme theme) {
-    switch! (theme) {
-        case .Oldschool:  return "Old School";
-        case .Natural:    return "Natural";
-        case .Industrial: return "Industrial";
-        case .Cyberpunk:  return "Cyberpunk";
-        case .Random:     return "Random Biome";
-        case .Real:       return "Real World";
-    }
-}
-
 bool has_water(Theme theme) {
     return theme == .Natural || theme == .Industrial || theme == .Real || theme == .Random && !dry();
 }
 bool is_wild(Theme theme) { return theme == .Natural || theme == .Random || theme == .Real; }
 // Metres in a unit
 float metres(Theme theme) { return theme == .Real ? country.metres : theme == .Random ? biomes.METRES : 10.0; }
-
-string liquid_label(Theme theme) {
-    return (theme == .Industrial) ? "LAVA" : "WATER";
-}
 
 string ground_label(Theme theme) {
     switch! (theme) {
@@ -168,39 +154,7 @@ string ground_label(Theme theme) {
     }
 }
 
-string prop_name(PropCol p) { return (p.kind == .Prefab) ? prefabs.all[p.prefab].label : prop_label(p.kind); }
-
-string prop_label(Prop kind) {
-    switch! (kind) {
-        case .Pine:       return "PINE TREE";
-        case .Boulder:    return "BOULDER";
-        case .Pyramid:    return "PYRAMID";
-        case .Cube:       return "RETRO CUBE";
-        case .Monolith:   return "MONOLITH";
-        case .Factory:    return "FACTORY";
-        case .Smokestack: return "SMOKESTACK";
-        case .Silo:       return "SILO";
-        case .Skyscraper: return "SKYSCRAPER";
-        case .NeonTower: return "NEON SIGN";
-        case .Tree:       return "TREE";
-        case .Cactus:     return "CACTUS";
-        case .Palm:       return "PALM TREE";
-        case .Coral:      return "CORAL";
-        case .Kelp:       return "KELP";
-        case .Crystal:    return "CRYSTAL";
-        case .Mushroom:   return "GIANT MUSHROOM";
-        case .Spire:      return "ROCK SPIRE";
-        case .Geyser:     return "GEYSER";
-        case .RoundTower, .Needle: return "SKYSCRAPER";
-        case .Skyway:     return "SKYWAY";
-        case .Arena:      return "ARENA";
-        case .LightTree: return "LIGHT TREE";
-        case .House:      return "HOUSE";
-        case .Church:     return "CHURCH";
-        case .Tower:      return "TOWER";
-        case .Prefab:     return "OBSTACLE";
-    }
-}
+string prop_name(PropCol p) { return (p.kind == .Prefab) ? prefabs.all[p.prefab].label : upper(p.kind.description); }
 
 // The shape that a prop is to whoever flies into it.
 enum Solid { Box, Pillar, Cone }

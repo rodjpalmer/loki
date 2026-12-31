@@ -165,7 +165,7 @@ bool frame(float dt) {
             case .Q, .Tab:      toggle_alt();
             case .H:
                 vm.cycle_hand();
-                status_msg = "Weapon orientation: " + weapons.hand_name(vm.hand);
+                status_msg = "Weapon orientation: " + vm.hand.name;
             case .R:
                 bool was_rel = active_gun.reloading;
                 active_gun.start_reload();
@@ -281,7 +281,7 @@ void hud(float fov) {
     set_color(10, 14, 22, 195);
     fill_rect(14, 12, 880, 74);
     letters.draw(format("[{}/{}] {}{}  |  Hand: {}  |  Ammo: {}{}  |  Kills: {}",
-                        weapon_idx + 1, arsenal.len, g.weapon.name, mode, weapons.hand_name(vm.hand), ammo, zoom, kills), 24, 20, 0xF0F8FF);
+                        weapon_idx + 1, arsenal.len, g.weapon.name, mode, vm.hand.name, ammo, zoom, kills), 24, 20, 0xF0F8FF);
     letters.draw(format("Active: {} projectiles, {} traces  |  Shots: {}  Hits: {}",
                         guns.projectiles.len, guns.traces.len, guns.shots_fired, guns.hits_recorded), 24, 40, 0xA8E4B0);
     letters.draw(status_msg, 24, 60, 0xAAD0F5);

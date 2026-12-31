@@ -20,7 +20,10 @@ import "loki:texture";
 import "std:art/shiny";
 import "std:life/genes";
 
-enum Family { Soil, Sand, Gravel, Rock, Strata, Turf, Moss, Litter, Ice, Snow, Crust, Flesh, Scales, Crystal, Built, Liquid }
+enum Family {
+    Soil, Sand, Gravel, Rock, Strata "layered rock", Turf, Moss, Litter "leaf litter", Ice, Snow, Crust "cracked crust", Flesh, Scales, Crystal,
+    Built "masonry", Liquid
+}
 enum Growth { None, Moss, Snow, Dust, Lichen }
 
 struct Genome {
@@ -793,7 +796,6 @@ genes.Rgb average(texture.Image img, float lo, float hi) {
 // In words
 // ---------------------------------------------------------------------------
 
-const string[] NAMES = ["soil", "sand", "gravel", "rock", "layered rock", "turf", "moss", "leaf litter", "ice", "snow", "cracked crust", "flesh", "scales", "crystal", "masonry", "liquid"];
 const string[] HUES = ["red", "orange", "yellow", "lime", "green", "jade", "cyan", "azure", "blue", "violet", "magenta", "rose"];
 
 string colour_name(ColourGenes c) {
@@ -811,7 +813,7 @@ string describe(Genome g) {
     string s = "";
     if (d.surface.glow > 5) s += "glowing ";
     if (d.surface.wet > 4 && family != .Liquid && family != .Snow) s += "wet ";
-    s += colour_name(d.colour) + " " + NAMES[d.structure.family];
+    s += colour_name(d.colour) + " " + lower(family.description);
     switch (growth_of(d.surface.growth, family)) {
         case .Moss:   s += " with moss";
         case .Snow:   s += " under snow";

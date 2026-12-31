@@ -85,17 +85,6 @@ void panel(float x, float y, float w, float h, scene.Tint edge) {
     draw_rounded_rect(x, y, w, h, 8, 1.5);
 }
 
-string weapon_name(race.Weapon w) {
-    switch (w) {
-        case .Bolts:   return "PULSE";
-        case .Missile: return "MISSILE";
-        case .Mines:   return "MINES";
-        case .Shield:  return "SHIELD";
-        case .Turbo:   return "TURBO";
-    }
-    return "";
-}
-
 void update(float dt) {
     message_time = max(message_time - dt, 0);
     message_size.update(dt);
@@ -148,7 +137,7 @@ void draw_race(float dt) {
     // the weapon, bottom middle
     if (me.weapon != race.Weapon.None) {
         panel(w / 2 - 105 * k, h - 72 * k, 210 * k, 54 * k, PINK);
-        text(weapon_name(me.weapon), w / 2, h - 60 * k, 2.5 * k, PINK, .Middle);
+        text(upper(me.weapon.description), w / 2, h - 60 * k, 2.5 * k, PINK, .Middle);
         for (int i = 0; i < me.ammo; i++) {
             set_color(255, 255, 255, 220);
             fill_rect(w / 2 + (float(i) - float(me.ammo) / 2) * 12 * k + 2 * k, h - 32 * k, 8 * k, 4 * k);

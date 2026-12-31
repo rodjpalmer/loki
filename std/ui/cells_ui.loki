@@ -92,20 +92,8 @@ string key_name(Event e) {
     if (e.type == .Text) return e.text == " " || rune_count(e.text) != 1 ? "" : e.text;
     if (e.type != .KeyDown) return "";
     switch (e.key) {
-        case .Up: return "Up";
-        case .Down: return "Down";
-        case .Left: return "Left";
-        case .Right: return "Right";
         case .Return: return "Enter";
-        case .Escape: return "Escape";
-        case .Space: return "Space";
-        case .Backspace: return "Backspace";
-        case .Tab: return "Tab";
-        case .Delete: return "Delete";
-        case .Home: return "Home";
-        case .End: return "End";
-        case .PageUp: return "PageUp";
-        case .PageDown: return "PageDown";
+        case .Up, .Down, .Left, .Right, .Escape, .Space, .Backspace, .Tab, .Delete, .Home, .End, .PageUp, .PageDown: return e.key.name;
     }
     return "";
 }

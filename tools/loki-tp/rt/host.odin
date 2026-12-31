@@ -189,6 +189,7 @@ _loki_to_value :: proc(b: ^Loki_Bridge, t: ^Loki_Type, p: rawptr) -> loki.Value 
 	case .Void, .Null, .Queue, .Result: return {}
 	case .Int, .Enum, .Rune:
 		x := _loki_int(t, p)
+		if t.kind != .Int do return loki.box_typed(loki.val_int(x), lt)
 		return loki.val_uint(u64(x)) if t.unsigned else loki.val_int(x)
 	case .Float:  return loki.val_float(_loki_float(t, p))
 	case .Bool:   return loki.val_bool((^bool)(p)^)

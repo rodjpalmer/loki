@@ -462,15 +462,9 @@ g3d.Material liquid(float now) {
 }
 
 string liquid_label() {
-    if (worn.theme == .Random && biomes.kit.liquid != null) return biomes.kit.liquid.kind == .Glow ? "GLOWING WATER" : upper(string(biomes.kit.liquid.kind));
+    if (worn.theme == .Random && biomes.kit.liquid != null) return biomes.kit.liquid.kind == .Glow ? "GLOWING WATER" : upper(biomes.kit.liquid.kind.description);
     if (chosen >= 0 && worn.liquid != .Dry) return upper(strings.replace(worn.liquid_name, "_", " "));
-    switch (worn.liquid) {
-        case .Dry:    return "HARD GROUND";
-        case .Ice:    return "ICE";
-        case .Sludge: return "SLUDGE";
-        case .Lava:   return "LAVA";
-    }
-    return "WATER";
+    return upper(worn.liquid.description);
 }
 
 // ---------------------------------------------------------------------------

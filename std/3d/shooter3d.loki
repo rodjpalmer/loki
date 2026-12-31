@@ -250,7 +250,7 @@ Raycaster on_grid(grid3d.Grid g) {
             .pos       = h.pos,
             .normal    = h.normal,
             .target_id = -1,
-            .material  = grid3d.name_of(h.what),
+            .material  = lower(h.what.name),
         };
     };
 }

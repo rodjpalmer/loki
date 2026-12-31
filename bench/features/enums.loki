@@ -1,11 +1,15 @@
 // Numbers: `enum`, `rune`
-enum Mood { Calm, Angry = 5, Fleeing }
+enum Mood { Calm, Angry = 5 "in a rage", Fleeing }
 Mood next(Mood m) { return m == .Calm ? Mood.Angry : Mood(int(m) + 1); }
 int probe() {
     Mood m = next(next(.Calm));
     if (m != .Fleeing || int(m) != 6) return 1;
     rune r = 'é';
     if (int(r) != 233) return 2;
+    if (m.name != "Fleeing" || m.value != 6 || Mood.Angry.description != "in a rage") return 3;
+    if ((Mood.from_name("Angry") catch Mood.Calm) != .Angry || (Mood.from_value(1) catch Mood.Calm) != .Calm) return 4;
+    Any a = m;
+    if (format("{} {}", a, Mood.names) != "Fleeing [\"Calm\", \"Angry\", \"Fleeing\"]") return 5;
     return 0;
 }
 

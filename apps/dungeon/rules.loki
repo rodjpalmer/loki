@@ -19,9 +19,8 @@ const int HP = 100;
 
 // --- weapons --------------------------------------------------------------------------------
 
-enum Arm { Staff, Frost, Crossbow, Tome, Storm }
+enum Arm { Staff "Ember staff", Frost "Frost horn", Crossbow, Tome "Tome of fire", Storm "Storm rod" }
 const int ARMS = 5;
-string[] ARM_NAMES = ["Ember staff", "Frost horn", "Crossbow", "Tome of fire", "Storm rod"];
 int[] LOAD = [0, 14, 10, 8, 90];                // shots that come with one, and with what lies about for it
 int[] MOST = [0, 42, 24, 16, 240];
 
@@ -468,11 +467,11 @@ class Game {
             case .Ammo:
                 if (ammo[l.n] >= MOST[l.n]) return;
                 ammo[l.n] = imin(ammo[l.n] + LOAD[l.n], MOST[l.n]);
-                s = format("{} for the {}", ["", "Ice", "Bolts", "Pages", "Sparks"][l.n], ARM_NAMES[l.n]);
+                s = format("{} for the {}", ["", "Ice", "Bolts", "Pages", "Sparks"][l.n], Arm(l.n).description);
             case .Arms:
                 arms[l.n] = true;
                 ammo[l.n] = imin(ammo[l.n] + LOAD[l.n] * 2, MOST[l.n]);
-                s = format("{}!", ARM_NAMES[l.n]);
+                s = format("{}!", Arm(l.n).description);
                 wield(Arm(l.n));
             case .Crown: won = true; s = "The crown of Emberdeep is yours."; say(.Won, l.pos);
         }

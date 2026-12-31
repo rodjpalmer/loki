@@ -361,7 +361,8 @@ dis_emit_func :: proc(b: ^strings.Builder, prog: ^Program, f: ^Func, test_name: 
 		case .Make_Struct:      fmt.sbprintf(b, "make_struct %s", dis_type_str(prog.types[ins.a]))
 		case .Make_Slice:       fmt.sbprintf(b, "make_slice %s", dis_type_str(prog.types[ins.a]))
 		case .Zero:             fmt.sbprintf(b, "zero %s", dis_type_str(prog.types[ins.a]))
-		case .Enum_Str:         fmt.sbprintf(b, "enum_str %s", dis_type_str(prog.types[ins.a]))
+		case .Enum_Str:         fmt.sbprintf(b, "%s %s", "enum_text" if ins.b != 0 else "enum_str", dis_type_str(prog.types[ins.a]))
+		case .Box:              fmt.sbprintf(b, "box %s", dis_type_str(prog.types[ins.a]))
 		case .Own_Slice:        fmt.sbprintf(b, "own_slice %s", dis_type_str(prog.types[ins.a]))
 		case .Is:               fmt.sbprintf(b, "is %s", dis_type_str(prog.types[ins.a]))
 		case .Cast:             fmt.sbprintf(b, "cast %s", dis_type_str(prog.types[ins.a]))
@@ -517,7 +518,9 @@ vm_disassemble_asm :: proc(vm: ^VM, func_name := "") -> string {
 				fmt.sbprintf(&b, "enum %s", dis_safe_ident(t.name))
 				strings.write_string(&b, " {\n")
 				for nm, i in t.enum_names {
-					fmt.sbprintf(&b, "    %s = %d\n", nm, t.enum_vals[i])
+					fmt.sbprintf(&b, "    %s = %d ", nm, t.enum_vals[i])
+					dis_quote(&b, str_view(t.enum_texts[i]), false)
+					strings.write_byte(&b, '\n')
 				}
 				strings.write_string(&b, "}\n")
 			case .Struct:

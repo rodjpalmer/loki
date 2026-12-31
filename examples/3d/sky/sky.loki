@@ -84,7 +84,7 @@ bool! init() {
     bool fixed = false;
     for (string a : args) {
         for (int i, weather.Climate c : climates()) if (c.name == a) k = i;
-        for (int i : 0..9) if (lower(string(weather.Kind(i))) == a) { kind = weather.Kind(i); fixed = true; }
+        for (weather.Kind one : weather.Kind.values) if (lower(one.name) == a) { kind = one; fixed = true; }
         hour = float_of(a, hour);
     }
     climate = k;

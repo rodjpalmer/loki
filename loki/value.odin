@@ -57,6 +57,55 @@ Type :: struct {
 	enum_names: [dynamic]string,
 	enum_vals:  [dynamic]i64,
 	enum_strs:  [dynamic]Value, // immortal name strings, for print/string()
+	enum_texts: [dynamic]Value, // and descriptions
+}
+
+enum_add :: proc(t: ^Type, name: string, value: i64, has_text: bool, text: string) {
+	append(&t.enum_names, name)
+	append(&t.enum_vals, value)
+	append(&t.enum_strs, make_const_string(name))
+	append(&t.enum_texts, make_const_string(text if has_text else enum_words(name)))
+}
+
+// The description of a member without one: "NeonCity" is "Neon City", "CRTScreen"
+// is "CRT Screen" and "leaf_litter" is "leaf litter".
+enum_words :: proc(name: string) -> string {
+	upper :: proc(c: u8) -> bool { return c >= 'A' && c <= 'Z' }
+	b := strings.builder_make(context.temp_allocator)
+	for i in 0 ..< len(name) {
+		c := name[i]
+		if c == '_' {
+			if i > 0 && i + 1 < len(name) do strings.write_byte(&b, ' ')
+			continue
+		}
+		if i > 0 && upper(c) && name[i - 1] != '_' {
+			if !upper(name[i - 1]) || i + 1 < len(name) && name[i + 1] >= 'a' && name[i + 1] <= 'z' do strings.write_byte(&b, ' ')
+		}
+		strings.write_byte(&b, c)
+	}
+	return strings.to_string(b)
+}
+
+// Of an enum value: its name or description, immortal; the type and number if it is no member.
+enum_text :: proc(t: ^Type, v: i64, description := false) -> Value {
+	for ev, i in t.enum_vals {
+		if ev == v do return t.enum_texts[i] if description else t.enum_strs[i]
+	}
+	return make_string(fmt.tprintf("%s(%d)", t.name, v))
+}
+
+// An enum or rune in an Any has its type in `off`, where strings have their
+// offset; an int has 0 there. Everywhere else `off` is 0 too: the type is
+// known then (.Box puts it in, .Cast takes it out).
+box_typed :: #force_inline proc(v: Value, t: ^Type) -> Value {
+	v := v
+	if v.kind == .Int do v.off = i32(t.index) if t.kind == .Enum || t.kind == .Rune else 0
+	return v
+}
+
+// The enum or rune type of a value in an Any, or nil.
+boxed_type :: #force_inline proc(v: Value, prog: ^Program = nil) -> ^Type {
+	return packed_type(v, prog) if v.kind == .Int && v.off != 0 else nil
 }
 
 enum_value :: proc(t: ^Type, name: string) -> (i64, bool) {
@@ -1074,7 +1123,7 @@ val_equal :: proc(a, b: Value, nan_equal := false) -> bool {
 	if a.kind != b.kind do return false
 	switch a.kind {
 	case .Nil:       return true
-	case .Int:       return a.i == b.i
+	case .Int:       return a.i == b.i && a.off == b.off
 	case .UInt:      return a.uv == b.uv
 	case .Float:     return a.f == b.f || (nan_equal && a.f != a.f && b.f != b.f)
 	case .Bool:      return a.b == b.b
@@ -1154,9 +1203,24 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		strings.write_string(b, "...")
 		return
 	}
+	typed :: proc(v: Value, t: ^Type) -> Value {
+		return v if t.kind == .Interface else box_typed(v, t)
+	}
 	switch v.kind {
 	case .Nil:   strings.write_string(b, "null")
-	case .Int:   fmt.sbprintf(b, "%d", v.i)
+	case .Int:
+		t := boxed_type(v)
+		if t == nil {
+			fmt.sbprintf(b, "%d", v.i)
+		} else if t.kind == .Enum {
+			name := enum_text(t, v.i)
+			strings.write_string(b, str_view(name))
+			release(name)
+		} else {
+			if quote_strings do strings.write_byte(b, '\'')
+			strings.write_rune(b, rune(v.i))
+			if quote_strings do strings.write_byte(b, '\'')
+		}
 	case .UInt:  fmt.sbprintf(b, "%d", v.uv)
 	case .Bool:  strings.write_string(b, "true" if v.b else "false")
 	case .Float: format_float(b, v.f)
@@ -1175,7 +1239,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		for i in 0 ..< n {
 			if i > 0 do strings.write_string(b, ", ")
 			item := slice_get(v, i)
-			format_value(b, item, true, depth + 1)
+			format_value(b, typed(item, (^Array_Obj)(v.obj).elem), true, depth + 1)
 			release(item)
 		}
 		strings.write_byte(b, ']')
@@ -1188,7 +1252,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 			for i in 0 ..< t.array_len {
 				if i > 0 do strings.write_string(b, ", ")
 				ev := fixed_array_get(v, i)
-				format_value(b, ev, true, depth + 1)
+				format_value(b, typed(ev, t.elem), true, depth + 1)
 				release(ev)
 			}
 			strings.write_byte(b, ']')
@@ -1202,7 +1266,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 				if i > 0 do strings.write_string(b, ", ")
 				fmt.sbprintf(b, ".%s = ", f.name)
 				fv := unpack_value(f.type, buf[f.byte_off : f.byte_off + f.type.byte_size])
-				format_value(b, fv, true, depth + 1)
+				format_value(b, typed(fv, f.type), true, depth + 1)
 				release(fv)
 			}
 			strings.write_byte(b, '}')
@@ -1214,7 +1278,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 			for i in 0 ..< po.type.array_len {
 				if i > 0 do strings.write_string(b, ", ")
 				ev := fixed_array_get(v, i)
-				format_value(b, ev, true, depth + 1)
+				format_value(b, typed(ev, po.type.elem), true, depth + 1)
 				release(ev)
 			}
 			strings.write_byte(b, ']')
@@ -1225,7 +1289,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 				if i > 0 do strings.write_string(b, ", ")
 				fmt.sbprintf(b, ".%s = ", f.name)
 				fv := unpack_value(f.type, po.data[f.byte_off : f.byte_off + f.type.byte_size])
-				format_value(b, fv, true, depth + 1)
+				format_value(b, typed(fv, f.type), true, depth + 1)
 				release(fv)
 			}
 			strings.write_byte(b, '}')
@@ -1236,7 +1300,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 			strings.write_byte(b, '[')
 			for f, i in so.fields {
 				if i > 0 do strings.write_string(b, ", ")
-				format_value(b, f, true, depth + 1)
+				format_value(b, typed(f, so.type.elem), true, depth + 1)
 			}
 			strings.write_byte(b, ']')
 		} else {
@@ -1245,7 +1309,7 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 			for f, i in so.fields {
 				if i > 0 do strings.write_string(b, ", ")
 				fmt.sbprintf(b, ".%s = ", so.type.fields[i].name)
-				format_value(b, f, true, depth + 1)
+				format_value(b, typed(f, so.type.fields[i].type), true, depth + 1)
 			}
 			strings.write_byte(b, '}')
 		}
@@ -1257,9 +1321,9 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 			if m.kv[2 * e].kind == .Nil do continue
 			if !first do strings.write_string(b, ", ")
 			first = false
-			format_value(b, m.kv[2 * e], true, depth + 1)
+			format_value(b, typed(m.kv[2 * e], m.key_type), true, depth + 1)
 			strings.write_string(b, ": ")
-			format_value(b, m.kv[2 * e + 1], true, depth + 1)
+			format_value(b, typed(m.kv[2 * e + 1], m.val_type), true, depth + 1)
 		}
 		strings.write_byte(b, '}')
 	case .Func:
@@ -1335,6 +1399,22 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 		return satisfies(nil, t, v)
 	}
 	return false
+}
+
+// The type of a value in an interface, exactly: a Color is no int there, nor an int a Color.
+dyn_is_exact :: proc(v: Value, t: ^Type) -> bool {
+	#partial switch t.kind {
+	case .Int:         if v.kind == .Int && v.off != 0 do return false
+	case .Enum, .Rune: return v.kind == .Int && int(v.off) == t.index
+	}
+	return dyn_is(v, t)
+}
+
+// Can the value of an interface be made into a `t`? A number can be made into an
+// enum or a rune and back, as outside of an interface; one enum not into another.
+dyn_casts :: proc(v: Value, t: ^Type) -> bool {
+	if (t.kind == .Enum || t.kind == .Rune) && v.kind == .Int && v.off != 0 do return int(v.off) == t.index
+	return dyn_is(v, t)
 }
 
 // Structural (duck typed) interface check.

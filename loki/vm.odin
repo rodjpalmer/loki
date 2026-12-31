@@ -305,7 +305,7 @@ same_ref :: #force_inline proc(x, y: Value) -> bool {
 	if x.kind == .Struct && y.kind == .Struct && (^Struct_Obj)(x.obj).type.is_value {
 		return val_equal(x, y)
 	}
-	return x.obj == y.obj
+	return val_equal(x, y) // of an Any: a number, a string, a list, ...
 }
 
 // Runs `entry` with `argc` arguments already on the stack. On success the
@@ -709,7 +709,7 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Copy_Struct, .Slice, .Make_Bound, .Make_Bound_Iface, .Make_Closure, .Spawn, .Queue_Send,
 		     .Queue_Recv, .Queue_Pending, .Queue_Close, .Queue_Closed, .To_Err, .Make_Array, .Make_Fixed_Array,
 		     .Fixed_To_Slice, .Make_Slice, .Zero, .Enum_Str, .Rune_Str, .Str_Next, .Str_Next_Char, .Glob_Match,
-		     .Print, .Format, .Assert, .To_Str, .To_Bin, .Type_Of, .Own_Slice, .Clone, .Collect, .Iface_Field,
+		     .Print, .Format, .Assert, .To_Str, .To_Bin, .Type_Of, .Own_Slice, .Box, .Clone, .Collect, .Iface_Field,
 		     .Iface_Set_Field, .Is, .Cast, .Slice_Pop, .Slice_Clear, .Make_Map, .Map_Get_Or, .Map_Set,
 		     .Map_Has, .Map_Remove, .Map_Clear, .Map_Keys, .Map_Values, .Map_Next, .Slice_Remove, .Slice_Sort,
 		     .Run_Query:
@@ -1375,17 +1375,7 @@ vm_op :: proc(vm: ^VM, frame: int, ins: Instr) -> bool #no_bounds_check {
 	case .Enum_Str:
 		t := prog.types[ins.a]
 		v := stack[sp - 1].i
-		r: Value
-		found := false
-		for ev, i in t.enum_vals {
-			if ev == v {
-				r = t.enum_strs[i] // immortal: no retain needed
-				found = true
-				break
-			}
-		}
-		if !found do r = make_string(fmt.tprintf("%s(%d)", t.name, v))
-		stack[sp - 1] = r
+		stack[sp - 1] = enum_text(t, v, ins.b != 0)
 
 	case .Rune_Str:
 		buf, w := utf8.encode_rune(rune(stack[sp - 1].i))
@@ -1538,6 +1528,9 @@ vm_op :: proc(vm: ^VM, frame: int, ins: Instr) -> bool #no_bounds_check {
 		stack[sp - 1] = val_type(type_of_value(prog, v))
 		release(v)
 
+	case .Box:
+		stack[sp - 1] = box_typed(stack[sp - 1], prog.types[ins.a])
+
 	case .Own_Slice:
 		if stack[sp - 1].obj == nil do stack[sp - 1] = new_array(prog.types[ins.a].elem, 0)
 
@@ -1639,16 +1632,17 @@ vm_op :: proc(vm: ^VM, frame: int, ins: Instr) -> bool #no_bounds_check {
 
 	case .Is:
 		v := stack[sp - 1]
-		stack[sp - 1] = val_bool(dyn_is(v, prog.types[ins.a]))
+		stack[sp - 1] = val_bool(dyn_is_exact(v, prog.types[ins.a]))
 		release(v)
 
 	case .Cast:
 		t := prog.types[ins.a]
 		v := stack[sp - 1]
-		if !dyn_is(v, t) && !(v.kind == .Nil && is_ref_type(t)) {
+		if !dyn_casts(v, t) && !(v.kind == .Nil && is_ref_type(t)) {
 			vm_raise(vm, "interface value is not a '%s'", type_name(t))
 			return false
 		}
+		if v.kind == .Int && t.kind != .Interface do stack[sp - 1].off = 0 // see box_typed
 
 	case .Slice_Pop:
 		hdr := stack[sp - 1]
@@ -1901,6 +1895,7 @@ format_template :: proc(tmpl: string, args: []Value) -> string {
 		}
 		text := strings.builder_make(context.temp_allocator)
 		number := v.kind == .Int || v.kind == .UInt || v.kind == .Float
+		if v.kind == .Int && v.off != 0 && (f.kind == 0 || f.kind == 's' || f.kind == 'v') do number = false // the name of an enum
 		if number {
 			real := v.f if v.kind == .Float else (f64(v.uv) if v.kind == .UInt else f64(v.i))
 			switch f.kind {

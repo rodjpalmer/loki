@@ -638,7 +638,7 @@ void picker() {
         for (int i, int k : gm.KITS) if (ctx.button(gm.KIT_NAMES[i], k == own ? .Primary : .Default)) choose(k);
     } else if (picking >= 0) {
         float cell = (ww - 150) / 8 - ctx.theme.spacing;
-        for (int f, string family : gm.FAMILIES) {
+        for (int f, string family : gm.Family.descriptions) {
             ctx.row([110, cell, cell, cell, cell, cell, cell, cell, cell], (wh - 70) / 16 - ctx.theme.spacing);
             ctx.muted_label(fit(small, family, 108));
             for (int i : 0..8) {

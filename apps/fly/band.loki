@@ -601,7 +601,7 @@ test "every tune plays every part, and none too loud" {
             for (float x : audio.render_offline(4800)) assert(abs(x) < 0.95, "too loud");
             for (int p = 0; p < PARTS; p++) peaks[p] = max(peaks[p], audio.level(base + p));
         }
-        for (int p = 0; p < PARTS; p++) assert(peaks[p] > 0.004, format("{}, part {} is silent: {}", terrain.theme_name(t), p, peaks));
+        for (int p = 0; p < PARTS; p++) assert(peaks[p] > 0.004, format("{}, part {} is silent: {}", t.name, p, peaks));
     }
     stop();
     audio.stop_all();

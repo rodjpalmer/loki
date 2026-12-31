@@ -187,9 +187,7 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 				c_error(&c, m.line, "duplicate enum member '%s.%s'", ed.name, m.name)
 			}
 			v := m.value if m.has_value else next
-			append(&t.enum_names, m.name)
-			append(&t.enum_vals, v)
-			append(&t.enum_strs, make_const_string(m.name))
+			enum_add(t, m.name, v, m.has_text, m.text)
 			next = v + 1
 		}
 		if len(ed.members) == 0 do c_error(&c, ed.line, "enum '%s' has no members", ed.name)
@@ -1078,6 +1076,15 @@ make_func :: proc(c: ^Compiler, fd: ^Func_Decl, name: string) -> ^Func {
 	return f
 }
 
+// The value on the stack goes into an interface: what the value itself doesn't say of its type.
+@(private)
+emit_boxed :: proc(c: ^Compiler, have: ^Type) {
+	#partial switch have.kind {
+	case .Slice:       emit(c, .Own_Slice, have.index)
+	case .Enum, .Rune: emit(c, .Box, have.index)
+	}
+}
+
 @(private)
 coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 	if have == want do return true
@@ -1120,7 +1127,7 @@ coerce :: proc(c: ^Compiler, have, want: ^Type, line: int) -> bool {
 		return true
 	}
 	if want.kind == .Interface && satisfies(have, want) {
-		if have.kind == .Slice do emit(c, .Own_Slice, have.index)
+		emit_boxed(c, have)
 		hint_type(c, want)
 		return true // an interface value is just the underlying reference
 	}
@@ -2832,6 +2839,7 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		if et := enum_type_named(c, n.a); et != nil {
 			v, ok := enum_value(et, n.name)
 			if !ok {
+				if lt := compile_enum_list(c, et, n.name); lt != nil do return lt
 				c_error(c, n.line, "enum '%s' has no member '%s'", et.name, n.name)
 				return prog.t_void
 			}
@@ -2845,6 +2853,17 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 		if (bt.kind == .String || bt.kind == .Binary || bt.kind == .Slice || bt.kind == .Fixed_Array || bt.kind == .Map) && n.name == "len" {
 			emit(c, .Len)
 			return prog.t_int
+		}
+		if bt.kind == .Enum {
+			switch n.name {
+			case "name", "description":
+				emit(c, .Enum_Str, bt.index, 1 if n.name == "description" else 0)
+				return prog.t_string
+			case "value":
+				return prog.t_int // it is one already
+			}
+			c_error(c, n.line, "an enum value has .name, .value and .description, no '%s'", n.name)
+			return prog.t_void
 		}
 		if bt.kind == .Table do bt = bt.key
 		if bt.kind == .Struct {
@@ -3736,7 +3755,7 @@ compile_generic_call :: proc(c: ^Compiler, n: ^Node, fd: ^Func_Decl, owner: ^Typ
 		if want.kind == .Table && have == want.key do continue
 		if have.kind == .Table && want == have.key do continue
 		if func_fits(have, want) do continue
-		if want.kind == .Interface && have.kind != .Slice && satisfies(have, want) do continue
+		if want.kind == .Interface && have.kind != .Slice && have.kind != .Enum && have.kind != .Rune && satisfies(have, want) do continue
 		c_error(c, n.list[i].line, "cannot use '%s' as '%s'", type_name(have), type_name(want))
 		return prog.t_void
 	}
@@ -3807,6 +3826,18 @@ compile_call :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 			return prog.t_void
 		}
 		return compile_cast(c, to, n.list[0])
+	}
+
+	// Color.from_name("Red"), Color.from_value(2)
+	if callee.kind == .Member && (callee.name == "from_name" || callee.name == "from_value") {
+		if et := enum_type_named(c, callee.a); et != nil {
+			fd := c.generic_funcs["__enum_from_name" if callee.name == "from_name" else "__enum_from_value"]
+			f := instantiate_func(c, fd, {et}, nil, nil, n.line)
+			if c.failed || f == nil do return prog.t_void
+			compile_args(c, n, f.params[:], callee.name)
+			emit(c, .Call, f.index, len(f.params))
+			return f.ret
+		}
 	}
 
 	if callee.kind == .Ident {
@@ -4630,7 +4661,7 @@ compile_cast :: proc(c: ^Compiler, to: ^Type, arg: ^Node) -> ^Type {
 		if from.kind == .Null && to.kind == .Struct && !to.is_value do return to
 	case .Interface:
 		if satisfies(from, to) {
-			if from.kind == .Slice do emit(c, .Own_Slice, from.index)
+			emit_boxed(c, from)
 			return to
 		}
 		if from.kind == .Interface { emit(c, .Cast, to.index); return to }
@@ -4648,6 +4679,25 @@ enum_type_named :: proc(c: ^Compiler, n: ^Node) -> ^Type {
 	t := type_named(c, n)
 	if t == nil || t.kind != .Enum do return nil
 	return t
+}
+
+// Color.values, Color.names, Color.descriptions: new lists, in the order of the enum.
+@(private)
+compile_enum_list :: proc(c: ^Compiler, et: ^Type, name: string) -> ^Type {
+	elem: ^Type
+	switch name {
+	case "values":
+		elem = et
+		for v in et.enum_vals do emit_int(c, v)
+	case "names", "descriptions":
+		elem = c.prog.t_string
+		for v in (et.enum_strs if name == "names" else et.enum_texts) do emit(c, .Const, str_const_index(c, str_view(v)))
+	case:
+		return nil
+	}
+	st := slice_of(c.prog, elem)
+	emit(c, .Make_Array, st.index, len(et.enum_vals))
+	return st
 }
 
 @(private)

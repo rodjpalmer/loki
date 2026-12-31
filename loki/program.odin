@@ -88,7 +88,7 @@ Op :: enum u8 {
 
 	Init_Check,   // a: global, b: jump target if it already has a value (hot reload)
 
-	Enum_Str,     // a: enum type index               i   -> member name
+	Enum_Str,     // a: enum type index, b: 1 = its description  i -> member name
 	Rune_Str,     //                                  r   -> the rune encoded as UTF-8
 	Str_Next,     // a: cursor slot (byte offset)     s   -> byte_index rune true | false
 	Str_Next_Char,// a: cursor slot (byte offset)     s   -> byte_index character true | false
@@ -103,6 +103,7 @@ Op :: enum u8 {
 	Type_Of,      //                                  v   -> its Type (null for null)
 	Own_Slice,    // a: slice type index              s   -> s, never without an array, so as
 	              // an Any it still knows its element type
+	Box,          // a: enum type index, or rune      i   -> i that knows its type, for an Any
 	Clone,        //                                  v   -> shallow copy
 	Collect,      //                                      -> int (objects freed)
 

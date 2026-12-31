@@ -281,7 +281,7 @@ void init(int seed = 0) {
     seeds = seed;
     routed = false;
     ready();
-    for (int k : type_of(Kind).values) of(Kind(k));
+    for (Kind k : Kind.values) of(k);
 }
 void ready() {
     if (routed) return;

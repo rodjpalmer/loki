@@ -509,7 +509,7 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 | `t.fields`, `t.field(name)` | `TypeField`s of a class or struct in order (or the fields an interface requires), each with `name`, `type`, `tags`, `get(obj)`, `set(obj, value)`, and `replaced(obj, value)`, a copy with this field changed |
 | `t.methods` | method names |
 | `t.elem`, `t.key` | what a slice or map holds, and a map's key type; otherwise `null` |
-| `t.members`, `t.values` | an enum's names and their values |
+| `t.members`, `t.values`, `t.descriptions` | an enum's names, their values, and the texts for people |
 | `t.accepts(value)` | would `set` take this value? |
 | `t.create()` | a new class or struct with every field at its default, or the default value of any other type |
 | `t.from_items(Any[])`, `t.from_entries(Any[] keys, Any[] values)` | a new slice or map of this type, each value checked |
@@ -517,7 +517,7 @@ if (type_of(obj) == type_of(Player)) ...      // each type has one Type value
 `items_of(x)` gives the elements of any slice, or the values of any map, as an `Any[]`. `keys_of(m)` gives a map's keys in the same order. `examples/lang/types/types.loki` uses all this to save and load any type.
 
 - **Use `set` on classes, and `replaced` on structs.** Structs are values, and setting a field of a small one is a runtime error.
-- **Enums and runes become plain ints in an `Any`,** so `type_of(x)` says `int` for them there. Go by `f.type`, which is always exact, rather than by `type_of(f.get(obj))`.
+- **Enums and runes keep their type in an `Any`.** They print as their name or character there, `type_of(x)` tells their type, and `case int n:` doesn't match them. `int(x)` still gives the number.
 - **To get a slice or map back out of an `Any`,** name its type first: `alias Ints = int[];`, then `Ints(x)`.
 - **Methods can be listed but not called by name.** To call one on an unknown object, cast it to an interface that has the method.
 
@@ -721,7 +721,7 @@ loki.vm_add_collection(vm, "game", "assets/scripts/lib")
 ### Enums
 
 ```c
-enum Mood { Calm, Angry = 5, Fleeing }   // Fleeing = 6
+enum Mood { Calm, Angry = 5 "in a rage", Fleeing }   // Fleeing = 6
 
 Mood m = Mood.Angry;
 m = .Calm;                   // shorthand wherever the enum type is known
@@ -729,7 +729,14 @@ if (m == .Calm) print(m);    // prints "Calm"
 int n = int(m);              // explicit conversions both ways
 Mood back = Mood(6);
 string s = string(m);        // "Calm"
+
+Mood a = .Angry;
+print(a.name, a.value, a.description);              // Angry 5 in a rage
+Mood b = Mood.from_name("Calm") catch .Fleeing;     // checked: a Mood!, as is Mood.from_value(5)
+for (Mood each : Mood.values) print(each);          // Mood.names and Mood.descriptions are string[]
 ```
+
+Every member has a name, a value and a description. The description is the text after it; without one it is made from the name: `NeonCity` is "Neon City". It is the text to show to people, in a menu or a message, so there is no need for a function that turns an enum into words.
 
 Enums are their own type. You can't mix them with ints or other enums without a conversion, and they support comparisons but not arithmetic. At runtime they're plain ints, so they cost nothing. `print` and `string()` show the member's name, which comes from a preallocated string, so no allocation.
 

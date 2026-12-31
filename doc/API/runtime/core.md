@@ -235,7 +235,7 @@ A field whose function has no `this` gets only its own arguments.
 ## Enums and Switch
 
 ```c
-enum Mood { Calm, Angry = 5, Fleeing }
+enum Mood { Calm, Angry = 5 "in a rage", Fleeing }
 
 void act(Mood m, string line) {
     switch (m) {
@@ -248,6 +248,19 @@ void act(Mood m, string line) {
     }
 }
 ```
+
+Every member of an enum has a name, a value and a description:
+
+| | |
+|---|---|
+| `Name = value "description"` | both parts may be left out: the value is then one more than that of the member before, and the description is the words of the name: `NeonCity` is "Neon City", `CRTScreen` "CRT Screen", `leaf_litter` "leaf litter" |
+| `string m.name` | `"Angry"`: what `string(m)`, `print` and files say. A value that no member has gives `"Mood(7)"` |
+| `int m.value` | `5`, as `int(m)` |
+| `string m.description` | `"in a rage"`: what to show to people |
+| `Mood! Mood.from_name(string)`, `Mood! Mood.from_value(int)` | checked, `.NotFound` if no member has it. `Mood(5)` isn't checked |
+| `Mood.values`, `Mood.names`, `Mood.descriptions` | `Mood[]`, `string[]`, `string[]`: new lists in the order of the enum, for loops and menus |
+
+In an `Any` an enum or a rune keeps its type: it prints as its name or character, `case Mood m:` matches it and `case int n:` doesn't, and `int(x)` gives the number.
 
 There is no fallthrough. Cases can also be ranges (`case 90..100:`) and have guards (`case like "*?" if !muted:`). `like` matches case exactly, `ilike` ignores it.
 
@@ -319,7 +332,7 @@ void main() {
 
 ## Types as Values
 
-`type_of(x)` takes a value or a type expression (`Player`, `Vertex[]`, `f32[4]`, `u16[]`) and gives a `Type`, with `name`, `kind` (`TypeKind` includes `.Class`, `.Struct`, and `.Array`), `size` (packed byte size for POD types), `len` (element count `N` for `T[N]`), `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `accepts(v)`, `create()`, `from_items(items)`, `from_entries(keys, values)` and `from_bytes(binary)`.
+`type_of(x)` takes a value or a type expression (`Player`, `Vertex[]`, `f32[4]`, `u16[]`) and gives a `Type`, with `name`, `kind` (`TypeKind` includes `.Class`, `.Struct`, and `.Array`), `size` (packed byte size for POD types), `len` (element count `N` for `T[N]`), `fields`, `field(name)`, `methods`, `elem`, `key`, `members`, `values`, `descriptions`, `accepts(v)`, `create()`, `from_items(items)`, `from_entries(keys, values)` and `from_bytes(binary)`.
 
 | Signature | Notes |
 |---|---|

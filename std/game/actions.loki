@@ -146,10 +146,10 @@ class Map {
         for (int round = 0; round < 2; round++) for (Input i : of(name).inputs) {
             if (on_pad(i) != with_pad && round == 0) continue;
             switch! (i.kind) {
-                case .Key:    return format("{}", Key(i.code));
+                case .Key:    return Key(i.code).description;
                 case .Mouse:  return i.code == 1 ? "Left click" : i.code == 3 ? "Right click" : "Middle click";
-                case .Button: return format("{}", gamepad.Button(i.code));
-                case .Stick, .Push: return format("{}", gamepad.Axis(i.code));
+                case .Button: return gamepad.Button(i.code).description;
+                case .Stick, .Push: return gamepad.Axis(i.code).description;
             }
         }
         return "?";

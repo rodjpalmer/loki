@@ -24,17 +24,21 @@ import "std:life/genes";
 
 enum Culture {
     English, Nordic, Alpine, Hanseatic, Mediterranean, Greek, Roman, Gothic, French, Russian, Ottoman, Arab, Persian, Sahel, African, Egyptian,
-    Mughal, Dravidian, Thai, Tibetan, Chinese, Japanese, Oceanic, Maya, Pueblo, Colonial, Deco, Modern, Elven, Dwarven, Orcish, Cyber
+    Mughal, Dravidian, Thai, Tibetan, Chinese, Japanese, Oceanic, Maya, Pueblo, Colonial, Deco "Art Deco", Modern "modern",
+    Elven "elven", Dwarven "dwarven", Orcish "orcish", Cyber "cyberpunk"
 }
 const int EARTH = 28;               // so many of them are of this world
 
-enum Use { Hut, House, Manor, Shop, Inn, Workshop, Barn, Tower, Castle, Hall, Palace, Temple, Shrine, Market, Gate, Monument }
+enum Use { Hut, House, Manor, Shop, Inn, Workshop, Barn, Tower, Castle, Hall "town hall", Palace, Temple, Shrine, Market "market hall", Gate, Monument }
 
 enum Roof { Flat, Gable, Hip, Mansard, Stepped, Curled, Cone, Barrel, Shed, Dome }
 enum Opening { Square, Round, Pointed, Horseshoe, Slit, Band, Porthole }
 enum Column { None, Post, Round, Heavy }
 enum Dome { Half, Onion, Bulb, Cone, Spire }
-enum Faith { Steeple, Classical, Domes, Onions, Pyramid, Pagoda, Gopuram, Stupa, Mud, Raised, Stave, Stones, Spires }
+enum Faith {
+    Steeple "church", Classical "temple", Domes "domed temple", Onions "onion church", Pyramid "step pyramid", Pagoda, Gopuram, Stupa, Mud "mud mosque",
+    Raised "shrine", Stave "stave church", Stones "stone circle", Spires "hall of spires"
+}
 
 struct Genome {
     u64 plan;
@@ -1906,20 +1910,15 @@ Genome plain(Use use, Culture culture, int seed = 5) {
     });
 }
 
-const string[] PEOPLES = ["English", "Nordic", "Alpine", "Hanseatic", "Mediterranean", "Greek", "Roman", "Gothic", "French", "Russian", "Ottoman", "Arab", "Persian", "Sahel", "African", "Egyptian",
-    "Mughal", "Dravidian", "Thai", "Tibetan", "Chinese", "Japanese", "Oceanic", "Maya", "Pueblo", "Colonial", "Art Deco", "modern", "elven", "dwarven", "orcish", "cyberpunk"];
-const string[] USES = ["hut", "house", "manor", "shop", "inn", "workshop", "barn", "tower", "castle", "town hall", "palace", "temple", "shrine", "market hall", "gate", "monument"];
-const string[] TEMPLES = ["church", "temple", "domed temple", "onion church", "step pyramid", "pagoda", "gopuram", "stupa", "mud mosque", "shrine", "stave church", "stone circle", "hall of spires"];
-
 // "ruined Gothic church", "large Japanese house with timbers"
 string describe(Genome g) {
     Decoded d = decode(g);
     string s = d.skin.ruin > 5 ? "ruined " : "";
     s += d.plan.width >= 12 ? "large " : d.plan.width <= 3 ? "small " : "";
-    s += PEOPLES[d.plan.culture] + " ";
-    if (d.plan.use == int(Use.Temple)) s += WAYS[d.plan.culture].faith == .Domes && (d.plan.culture == int(Culture.Ottoman) || d.plan.culture == int(Culture.Arab) || d.plan.culture == int(Culture.Persian) || d.plan.culture == int(Culture.Mughal)) ? "mosque" : TEMPLES[int(WAYS[d.plan.culture].faith)];
-    else s += USES[d.plan.use];
-    if (d.style.roof > 5) s += " with a " + lower(string(Roof(d.style.roof - 6))) + " roof";
+    s += Culture(d.plan.culture).description + " ";
+    if (d.plan.use == int(Use.Temple)) s += WAYS[d.plan.culture].faith == .Domes && (d.plan.culture == int(Culture.Ottoman) || d.plan.culture == int(Culture.Arab) || d.plan.culture == int(Culture.Persian) || d.plan.culture == int(Culture.Mughal)) ? "mosque" : lower(WAYS[d.plan.culture].faith.description);
+    else s += lower(Use(d.plan.use).description);
+    if (d.style.roof > 5) s += " with a " + lower(Roof(d.style.roof - 6).description) + " roof";
     return s;
 }
 

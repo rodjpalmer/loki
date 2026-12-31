@@ -25,7 +25,7 @@ test "fields of a struct" {
     assert(f.title == "Server" && f.fields.len == 6);
     assert(f.fields[2].label == "Players" && f.fields[2].help == "Without the host");
     assert(f.fields[1].label == "Port" && f.text_of("port") == "7000");
-    assert(strings.join(f.fields[5].choices, "|") == "Coop|Free for all|Versus" && f.chosen_of("mode") == 1);
+    assert(strings.join(f.fields[5].choices, "|") == "Coop|Free For All|Versus" && f.chosen_of("mode") == 1);
     Server same = forms.answers(f, start());
     assert(same.name == "Home" && same.port == 7000 && same.max_players == 8 && same.speed == 1.5 && same.mode == .FreeForAll && same.id == 42);
 }

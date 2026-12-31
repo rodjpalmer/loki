@@ -314,7 +314,7 @@ bool chance(math.Rng r, float p) { return r.next_float() < p; }
 enum Monster { Blob, Walker, Flyer, Crawler, Ghost }
 
 // The same number, the same monster. It looks at you, and is as wide as it is high.
-Sprite monster(int seed, int size = 16) { return monster_of(Monster(dice(seed, 1).next_int(0, type_of(Monster).values.len - 1)), seed, size); }
+Sprite monster(int seed, int size = 16) { return monster_of(Monster(dice(seed, 1).next_int(0, Monster.values.len - 1)), seed, size); }
 
 Sprite monster_of(Monster kind, int seed, int size = 16) {
     math.Rng r = dice(seed, 2);

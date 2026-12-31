@@ -29,7 +29,7 @@ loki -dis-asm:fn script.loki     emit .lasm for a single function
 - `.line N` (inside functions) — overrides recorded line numbers for frontend source mapping.
 - `extern fn <name>(<types...>) -> <ret>` — binds against registered host natives.
 - `struct Name { <type> <field> ... }` (value) / `class Name { ... }` (reference).
-- `enum Name { Member [= int] ... }`.
+- `enum Name { Member [= int] ["description"] ... }`. `enum_str Name` turns a value into the name, `enum_text Name` into the description, and `box Name` (or `box rune`) lets it keep its type in an `Any`.
 - `interface Name { <ret> <method>(<types...>) ... }`.
 - `global [const] <type> <name>`.
 - `fn <Name>(<type> <param>, ...) -> <ret> [captures N] [this] { ... }` — `Owner.Method` links as a method; `fn __init()` is synthesized if omitted.

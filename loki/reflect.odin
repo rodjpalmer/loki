@@ -44,6 +44,7 @@ extern Type        __type_elem(Type t);                // slices and map values;
 extern Type        __type_key(Type t);                 // maps; else null
 extern string[]    __type_members(Type t);             // enums
 extern int[]       __type_values(Type t);              // enums
+extern string[]    __type_descriptions(Type t);        // enums
 extern bool        __type_accepts(Type t, Any v);
 extern Any         __type_create(Type t);
 extern Any         __type_from_items(Type t, Any[] items);
@@ -65,12 +66,13 @@ val_type :: proc(t: ^Type) -> (v: Value) {
 	return
 }
 
-// The type of a runtime value; nil for null. Enums and runes are plain ints
-// at runtime, so they come back as int.
+// The type of a value in an interface; nil for null.
 type_of_value :: proc(prog: ^Program, v: Value) -> ^Type {
 	switch v.kind {
 	case .Nil, .Err: return nil
-	case .Int:    return prog.t_int
+	case .Int:
+		if t := boxed_type(v, prog); t != nil do return t
+		return prog.t_int
 	case .UInt:   return prog.t_u64
 	case .Float:  return prog.t_float
 	case .Bool:   return prog.t_bool
@@ -132,7 +134,8 @@ value_for_type :: proc(v: Value, t: ^Type) -> (Value, bool) {
 	if t.kind == .Float && v.kind == .Int  do return narrow_value(val_float(f64(v.i)), t.scalar), true
 	if t.kind == .Float && v.kind == .UInt do return narrow_value(val_float(f64(v.uv)), t.scalar), true
 	if t.kind == .Float && v.kind == .Float do return narrow_value(v, t.scalar), true
-	if t.kind == .Int && (v.kind == .Int || v.kind == .UInt) do return narrow_value(v, t.scalar), true
+	if t.kind == .Int && (v.kind == .Int || v.kind == .UInt) do return narrow_value(box_typed(v, t), t.scalar), true
+	if t.kind == .Enum || t.kind == .Rune do return val_int(v.i), dyn_casts(v, t)
 	if t.kind == .Func {
 		if v.kind != .Func do return {}, false
 		params, ret, _ := func_value_sig(v)
@@ -152,7 +155,7 @@ value_for_type :: proc(v: Value, t: ^Type) -> (Value, bool) {
 box_value :: proc(v: Value, t: ^Type) -> Value {
 	if v.kind == .Slice && v.obj == nil do return new_array(t.elem, 0)
 	retain(v)
-	return v
+	return v if t.kind == .Interface else box_typed(v, t)
 }
 
 @(private)
@@ -399,6 +402,14 @@ register_reflect :: proc(vm: ^VM) {
 		if t == nil do return {}
 		out, arr := string_slice(vm)
 		for n in t.enum_names do append(&arr.items, make_string(n))
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "__type_descriptions", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		out, arr := string_slice(vm)
+		append(&arr.items, ..t.enum_texts[:]) // immortal
 		out.len = i32(len(arr.items))
 		return out
 	})

@@ -33,7 +33,7 @@ What the player wants, by name, whatever it is done with. How to use it: [HOWTO 
 | `bool down(string name)`, `pressed(name)`, `released(name)`, `float held(name)` | now; since the last update; for how many seconds |
 | `float value(string name)`, `Vec2 direction(string x, string y)` | -1 to 1; two axes, no longer than 1 |
 | `bool take(string name, float within = 0.12)` | pressed at most so many seconds ago? True once for each press |
-| `string label(string name)` | what to press: `"Space"`, or `"South"` after the gamepad was used |
+| `string label(string name)` | what to press: `"Space"`, `"Left Shift"`, or `"South"` after the gamepad was used |
 | `float dead` | a dead zone on top of that of `sdl:gamepad` (0) |
 | `key`, `mouse`, `held_button`, `stick_at` | the functions it asks: replace them for tests, replays and computer players |
 

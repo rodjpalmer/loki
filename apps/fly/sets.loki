@@ -8,7 +8,7 @@ import "std:art/shiny";
 import "terrain";
 import "prefabs";
 
-enum Liquid { Dry, Water, Ice, Sludge, Lava }
+enum Liquid { Dry "Hard Ground", Water, Ice, Sludge, Lava }
 enum Weather { Clear, Motes, Bubbles, Pollen, Fireflies, Snow, Dust, Embers, Rain }
 
 struct Set {
@@ -237,7 +237,6 @@ test "every plant is well made, and as big as what you crash into" {
         float top = 0.0;
         for (terrain.PropCol p : g.props) {
             assert(abs(p.x - 643.0) < 8.0 && abs(p.z + 130.0) < 8.0 && p.h > 0.0 && p.hx > 0.0, s.name + ": where it is");
-            assert(terrain.prop_label(p.kind) != "OBSTACLE", s.name + ": a name");
             top = max(top, p.y + p.h);
         }
         assert(abs(top - high) < 3.0, format("{}: {} high, but {} to crash into", s.name, high, top));
@@ -296,7 +295,7 @@ test "each prefab stands somewhere in its world, where the chunk has it" {
             some += 1;
         }
         int all = WIDE * WIDE * 4;
-        assert(some > all / 12 && some < all * 7 / 10, format("{}: {} prefabs on {} cells", terrain.theme_name(theme), some, all));
+        assert(some > all / 12 && some < all * 7 / 10, format("{}: {} prefabs on {} cells", theme.name, some, all));
         // near and far, a chunk has them at the same place
         int found = 0;
         for (int gx = 1; gx < 4; gx++) {
@@ -315,7 +314,7 @@ test "each prefab stands somewhere in its world, where the chunk has it" {
                 assert(there, terrain.prop_name(p) + ": not where it should be");
             }
         }
-        assert(found > 0 || theme == .Natural, terrain.theme_name(theme) + ": no prefab near the start");
+        assert(found > 0 || theme == .Natural, theme.name + ": no prefab near the start");
     }
     for (prefabs.Info i : prefabs.all) assert(seen[i.name] > 0, i.name + ": nowhere");
 }
@@ -343,6 +342,6 @@ test "sky rings lead through openings" {
                 assert(!terrain.hits_prefab(col, o.x + sin(o.yaw) * d, o.y, o.z - cos(o.yaw) * d, 1.15), format("{}: hit {} from the ring", p.name, d));
             }
         }
-        assert(found > 20, format("{}: only {} rings of 400 lead through something", terrain.theme_name(theme), found));
+        assert(found > 20, format("{}: only {} rings of 400 lead through something", theme.name, found));
     }
 }

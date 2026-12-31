@@ -125,6 +125,8 @@ const LASM_OPCODES = {
   zero: ["<Type>", "-> zero value of type"],
   init_check: ["<global> @label", "Jump if global already initialized (hot reload)"],
   enum_str: ["<Enum>", "i -> member name string"],
+  enum_text: ["<Enum>", "i -> member description string"],
+  box: ["<Enum>", "i -> i that keeps its type in an Any (or rune)"],
   rune_str: ["", "r -> UTF-8 string"],
   str_next: ["<cursor_slot>", "s -> byte_idx rune true | false"],
   str_next_char: ["<cursor_slot>", "s -> byte_idx char true | false"],
@@ -1010,7 +1012,7 @@ class LokiHoverProvider {
         const ev = (qType.enumValues || []).find((e) => e.name === q.word);
         if (ev) {
           const md = new vscode.MarkdownString();
-          md.appendCodeblock(`${qType.name}.${ev.name} = ${ev.value}`, "loki");
+          md.appendCodeblock(`${qType.name}.${ev.name} = ${ev.value} "${ev.description}"`, "loki");
           return new vscode.Hover(md, q.range);
         }
         const fld = (qType.fields || []).find((f) => f.name === q.word);
@@ -1182,8 +1184,18 @@ class LokiCompletionProvider {
       if (qType) {
         for (const ev of qType.enumValues || []) {
           const ci = new vscode.CompletionItem(ev.name, vscode.CompletionItemKind.EnumMember);
-          ci.detail = `= ${ev.value}`;
+          ci.detail = `= ${ev.value} "${ev.description}"`;
           items.push(ci);
+        }
+        if ((qType.enumValues || []).length > 0) {
+          const parts = qual === qType.name || qType.name.endsWith("." + qual)
+            ? [["values", `${qType.name}[]`], ["names", "string[]"], ["descriptions", "string[]"], ["from_name", `${qType.name}!`], ["from_value", `${qType.name}!`]]
+            : [["name", "string"], ["value", "int"], ["description", "string"]];
+          for (const [name, detail] of parts) {
+            const ci = new vscode.CompletionItem(name, vscode.CompletionItemKind.Property);
+            ci.detail = detail;
+            items.push(ci);
+          }
         }
         for (const fld of qType.fields || []) {
           const ci = new vscode.CompletionItem(fld.name, vscode.CompletionItemKind.Field);

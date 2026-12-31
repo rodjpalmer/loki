@@ -53,7 +53,7 @@ float alike(float[] x, float lag) {
 }
 
 test "names" {
-    assert(gm.NAMES.len == 128 && gm.FAMILIES.len == 16 && gm.LEVELS.len == 128);
+    assert(gm.NAMES.len == 128 && gm.Family.values.len == 16 && gm.LEVELS.len == 128);
     assert(gm.name(0) == "Acoustic Grand Piano" && gm.name(73) == "Flute" && gm.name(127) == "Gunshot");
     assert(gm.drum_name(36) == "Bass Drum 1" && gm.drum_name(82) == "Shaker" && gm.drum_name(10) == "");
 }

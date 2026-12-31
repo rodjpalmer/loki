@@ -236,9 +236,9 @@ test "each world has its music" {
     for (terrain.Theme theme : [terrain.Theme.Oldschool, terrain.Theme.Natural, terrain.Theme.Industrial, terrain.Theme.Cyberpunk]) {
         set_theme(theme);
         float music = heard(mixer.MUSIC, 6);
-        assert(music > 0.01, format("{}: the music is at {}", terrain.theme_name(theme), music));
+        assert(music > 0.01, format("{}: the music is at {}", theme.name, music));
         float all = heard(-1, 2);
-        assert(all > 0.005 && all < 0.95, format("{}: {}", terrain.theme_name(theme), all));
+        assert(all > 0.005 && all < 0.95, format("{}: {}", theme.name, all));
     }
     toggle_music();
     heard(-1, 3);

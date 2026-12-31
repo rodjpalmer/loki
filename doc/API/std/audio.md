@@ -115,7 +115,7 @@ The instruments of General MIDI, so that any `.mid` file plays as it is meant to
 | `audio.Instrument program(int number)` | one of the 128, from 0, for `audio.set_instrument` or to change. All are about as loud |
 | `Drum[] kit(int number)` | the drums of a kit: `Drum { int key; string name; audio.Instrument sound; int pitch; int choke; }`, keys 27 to 87 |
 | `string name(int program)`, `drum_name(int key)` | `"Flute"`, `"Hand Clap"`; `""` for a key without a drum |
-| `NAMES`, `FAMILIES`, `Family` | the 128 names, the names of the 16 families, and an enum of these: `gm.Family(program / 8)` |
+| `NAMES`, `Family` | the 128 names, and an enum of the 16 families: `gm.Family(program / 8)`, `gm.Family.descriptions` for their names |
 | `KITS`, `KIT_NAMES` | the kits, by the program that picks them: `0` Standard, `8` Room, `16` Power, `24` Electronic, `25` Analog, `40` Brush, `48` Orchestra |
 
 Many channels at once add up. If a full song is too loud for `audio.master`, turn the clip down with `volume`.

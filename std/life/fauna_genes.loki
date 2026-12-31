@@ -27,8 +27,13 @@ import "std:life/genes";
 // Public enums, Genome struct, and decoded gene views
 // ---------------------------------------------------------------------------
 
-enum Diet { Herbivore, Omnivore, Carnivore, Insectivore, Piscivore, Scavenger, Filter, Opportunist }
+enum Diet { Herbivore, Omnivore, Carnivore, Insectivore, Piscivore, Scavenger, Filter "filter-feeder", Opportunist }
 enum Circadian { Diurnal, Crepuscular, Nocturnal, Cathemeral }
+enum BodyPlan { Quadruped, Avian, Aquatic, Sprawling, Serpent, Arthropod }        // of resolve_plan_id
+enum Skin {                                                                     // of resolve_surface_id
+    Fur "furry", Feathers "feathered", FishScales "fish-scaled", ReptileSkin "reptile-skinned", Chitin "chitinous",
+    Wool = 9 "woolly", Armor "armored-scale", Bark "bark-clad", Stone "stone-clad", Marble "marbled", Leaves "leafy", Ice "crystalline-ice"
+}
 
 // Effect bitflags stored in coat bits 54..58
 const u64 EFFECT_WET = 0x01;
@@ -901,50 +906,6 @@ texture.Recipe surface_recipe(Genome g, int seed = 0) {
 // Human-readable descriptions
 // ---------------------------------------------------------------------------
 
-string plan_name(int plan_id) {
-    switch (resolve_plan_id(plan_id)) {
-        case 0: return "Quadruped";
-        case 1: return "Avian";
-        case 2: return "Aquatic";
-        case 3: return "Sprawling";
-        case 4: return "Serpent";
-        case 5: return "Arthropod";
-    }
-    return "Quadruped";
-}
-
-string surface_name(int surf_id) {
-    switch (surf_id) {
-        case 0:  return "furry";
-        case 1:  return "feathered";
-        case 2:  return "fish-scaled";
-        case 3:  return "reptile-skinned";
-        case 4:  return "chitinous";
-        case 9:  return "woolly";
-        case 10: return "armored-scale";
-        case 11: return "bark-clad";
-        case 12: return "stone-clad";
-        case 13: return "marbled";
-        case 14: return "leafy";
-        case 15: return "crystalline-ice";
-    }
-    return "furry";
-}
-
-string pattern_name(fauna.Pattern p) {
-    switch (p) {
-        case fauna.Pattern.Solid:   return "solid";
-        case fauna.Pattern.Dorsal:  return "counter-shaded";
-        case fauna.Pattern.Striped: return "striped";
-        case fauna.Pattern.Spotted: return "spotted";
-        case fauna.Pattern.Banded:  return "banded";
-        case fauna.Pattern.Calico:  return "calico";
-        case fauna.Pattern.Patched: return "patched";
-        case fauna.Pattern.Points:  return "dark-faced";
-    }
-    return "dorsal";
-}
-
 string hue_name(int hue_32) {
     int h = hue_32 & 31;
     if (h < 2)  return "crimson";
@@ -983,7 +944,7 @@ string describe(Genome g) {
     if (b.limb_asym <= 1) s += " tower-shouldered";
     else if (b.limb_asym >= 6) s += " hopper-legged";
     if (b.neck_ratio >= 6) s += " long-necked";
-    s += " " + surface_name(surf_id);
+    s += " " + Skin(surf_id).description;
 
     fauna.DorsalCrest dc = crest_from_gene(b.dorsal_crest);
     if (dc == fauna.DorsalCrest.Spikes) s += " spined";
@@ -1017,9 +978,9 @@ string describe(Genome g) {
     else if (ttip == fauna.TailTip.Stinger) s += " stinger-tailed";
     else if (ttip == fauna.TailTip.Forked) s += " fork-tailed";
 
-    s += " " + pattern_name(pattern_from_gene(c.pattern));
+    s += " " + lower(pattern_from_gene(c.pattern).description);
     s += " " + color_word(c.primary_hue, c.primary_sat, c.primary_val);
-    s += " " + plan_name(plan_id);
+    s += " " + BodyPlan(plan_id).name;
 
     u64 fx = u64(c.tex_effects);
     string[] tags = [];
@@ -1036,37 +997,13 @@ string describe(Genome g) {
     return s;
 }
 
-string diet_name(Diet d) {
-    switch (d) {
-        case Diet.Herbivore:   return "herbivore";
-        case Diet.Omnivore:    return "omnivore";
-        case Diet.Carnivore:   return "carnivore";
-        case Diet.Insectivore: return "insectivore";
-        case Diet.Piscivore:   return "piscivore";
-        case Diet.Scavenger:   return "scavenger";
-        case Diet.Filter:      return "filter-feeder";
-        case Diet.Opportunist: return "opportunist";
-    }
-    return "omnivore";
-}
-
-string circadian_name(Circadian c) {
-    switch (c) {
-        case Circadian.Diurnal:     return "diurnal";
-        case Circadian.Crepuscular: return "crepuscular";
-        case Circadian.Nocturnal:   return "nocturnal";
-        case Circadian.Cathemeral:  return "cathemeral";
-    }
-    return "diurnal";
-}
-
 string describe_behavior(Genome g) {
     BehaviorGenes bh = decode_behavior(g.behavior);
     string spd = bh.speed_gene >= 11 ? "Swift" : bh.speed_gene <= 4 ? "Measured" : "Steady";
     string tmp = bh.boldness >= 11 ? "bold" : bh.boldness <= 4 ? "timid" : "cautious";
     string soc = bh.sociality >= 10 ? "social" : bh.sociality <= 3 ? "solitary" : "loose-pack";
     string agg = bh.aggression >= 11 ? " fierce" : "";
-    return spd + " " + tmp + agg + " " + soc + " " + circadian_name(circadian_from_gene(bh.circadian)) + " " + diet_name(diet_from_gene(bh.diet));
+    return spd + " " + tmp + agg + " " + soc + " " + lower(circadian_from_gene(bh.circadian).description) + " " + lower(diet_from_gene(bh.diet).description);
 }
 
 // ---------------------------------------------------------------------------

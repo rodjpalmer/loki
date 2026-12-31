@@ -244,7 +244,9 @@ dump_symbols :: proc(vm: ^loki.VM, script: string) -> int {
 				ev := t.enum_vals[ei] if ei < len(t.enum_vals) else 0
 				strings.write_string(&b, `{"name":`)
 				write_json_str(&b, en)
-				fmt.sbprintf(&b, `,"value":%d}`, ev)
+				fmt.sbprintf(&b, `,"value":%d,"description":`, ev)
+				write_json_str(&b, loki.as_string(t.enum_texts[ei]))
+				strings.write_byte(&b, '}')
 			}
 			strings.write_byte(&b, ']')
 

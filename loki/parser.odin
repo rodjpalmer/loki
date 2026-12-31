@@ -141,6 +141,8 @@ Enum_Member :: struct {
 	line:      int,
 	has_value: bool,
 	value:     i64,
+	has_text:  bool, // a description is written after it
+	text:      string,
 }
 
 Enum_Decl :: struct {
@@ -809,6 +811,10 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 				vt := expect(p, .Int, "enum value")
 				m.has_value = true
 				m.value = -vt.ival if neg else vt.ival
+			}
+			if at(p, .String) {
+				m.has_text = true
+				m.text = advance(p).text
 			}
 			append(&ed.members, m)
 			if !accept(p, .Comma) do break

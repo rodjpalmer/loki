@@ -362,7 +362,7 @@ string check_prop_collision(float x, float y, float z) {
                     case .Box:                                      // skyscrapers, factories, cubes, boulders, signs
                         hit = abs(ddx) <= p.hx + 1.15 && abs(ddz) <= p.hz + 1.15;
                 }
-                if (hit) return terrain.prop_label(p.kind);
+                if (hit) return terrain.prop_name(p);
             }
         }
     }

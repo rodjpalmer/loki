@@ -63,7 +63,7 @@ void flatten(string key, Any v, string topic, int ts) {
                 case .Int, .Enum, .Rune: type = "int"; number = int(v);
                 case .Float:             type = "float"; number = float(v);
                 case .Bool:              type = "bool"; number = bool(v) ? 1 : 0;
-                case .String, .Binary:   type = lower(string(kind));
+                case .String, .Binary:   type = lower(kind.name);
             }
             add(topic, ts, key, type, string(v), json.encode(v), number);
     }

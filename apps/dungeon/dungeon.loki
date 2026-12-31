@@ -653,7 +653,7 @@ void draw_front() {
     bar(24, high - 44, 260, 22, g.hp / rules.HP, g.hp < 25 ? 0xff4040 : 0xc83838);
     small.center(string(int(ceil(g.hp))), 154, high - 33 - small.line / 2 * health.value, 0xffffff, 1, health.value);
     int a = int(g.arm);
-    small.right(rules.ARM_NAMES[a], wide - 24, high - 86);
+    small.right(rules.Arm(a).description, wide - 24, high - 86);
     small.right(a == 0 ? "endless" : string(g.ammo[a]), wide - 24, high - 52, a > 0 && g.ammo[a] < 6 ? 0xff7060 : 0xffd890);
     for (int i = 0; i < rules.ARMS; i++) if (g.arms[i]) tiny.draw(string(i + 1), wide - 320 + i * 20, high - 43, i == a ? 0xffd890 : 0x807878);
     tiny.draw(format("Floor {}", g.floor), 24, 15);

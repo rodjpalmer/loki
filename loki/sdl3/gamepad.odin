@@ -25,7 +25,7 @@ enum Button {
     RightPaddle1, LeftPaddle1, RightPaddle2, LeftPaddle2, Touchpad,
 }
 
-enum Axis { LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger }
+enum Axis { LeftX "Left Stick", LeftY "Left Stick", RightX "Right Stick", RightY "Right Stick", LeftTrigger, RightTrigger }
 
 extern int    count();                         // connected pads
 extern bool   connected(int pad);

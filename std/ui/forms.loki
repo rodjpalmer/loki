@@ -336,7 +336,7 @@ Form form_of<T>(T value, string title = "") {
             case .Enum: {
                 int at = 0;
                 for (int i, int v : t.type.values) if (v == int(now)) at = i;
-                f.choice(t.name, label, [words(m) for m in t.type.members], at);
+                f.choice(t.name, label, t.type.descriptions, at);
             }
             default: continue;
         }
