@@ -33,21 +33,35 @@ plan = "Quadruped"
 length = 1.35
 ears = "Pointed"
 primary = 0x76767A
+
 In a program
 
 texture.Recipe r = shiny.get("bricks", seed);
 fauna.Spec s     = fauna.get("wolf");
 string[] all     = shiny.names("walls");
+
 Your own prefabs: a program's assets/prefabs/textures/*.toml is laid over the ones in std, so a game can add or replace prefabs without code. This also works under -bastion.
-Wrong names: get stops with an error that suggests the closest name.
+Wrong names: returns the default for that prefab type (see below)
+
 What moves and what stays
-Moves to TOML	Stays as code
-104 texture recipes that take only a seed	Layer helpers and effects: clouded, grimy, mossy, wet
-Defaults of most of the other 62 recipes	Recipes whose arguments change the maths, such as checker(across, light, dark)
-Animals and people: measurements, colours, behaviour, scientific names	Mesh builders, animation, gene encoding
-Plants, buildings, surfaces: traits by name, turned into genes on load	Random generation and breeding
-Biome places, climates, weapons, movement settings	Weather simulation, weapon and movement logic
-Base values of the sound effects	Seed variations; the 128 MIDI instruments, which are recipes in code
+
+=Moves to TOML	
+104 texture recipes that take only a seed	
+Defaults of most of the other 62 recipes	
+Animals and people: measurements, colours, behaviour, scientific names	
+Plants, buildings, surfaces: traits by name, turned into genes on load	
+Biome places, climates, weapons, movement settings	
+Base values of the sound effects	Seed variations; 
+
+
+=Stays as code
+Layer helpers and effects: clouded, grimy, mossy, wet
+Recipes whose arguments change the maths, such as checker(across, light, dark)
+Mesh builders, animation, gene encoding
+Random generation and breeding
+Weather simulation, weapon and movement logic
+the 128 MIDI instruments, which are recipes in code
+
 UI themes and camera shots stay where they are.
 
 What has to be built
@@ -70,4 +84,3 @@ shiny.brciks() is a compile error today, but shiny.get("brciks") only fails when
 Decisions I'd make
 No short functions left behind: shiny.bricks() goes away, so there is only one way to do it.
 No formulas in the TOML: a prefab that needs maths stays in code.
-std/life/alien.loki waits: it looks like work in progress from another session, so I'd convert it once you say it's finished.
