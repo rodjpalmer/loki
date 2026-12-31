@@ -1,0 +1,482 @@
+// examples/3d/biome/biome.loki
+//
+// A random world from std:life/biome to walk through: land, water, plants, animals, a town, sky and weather.
+//
+//     loki examples/3d/biome/biome.loki [preset or code] [hour] [fly]          (from the repository root)
+//
+//   click      look round with the mouse (Esc: let go of it, and leave)
+//   W A S D    walk (Shift: run)    F        fly: E and Q go up and down
+//   Space      a new world          0 .. 9  how strange new ones are: 0 is Earth
+//   Tab        the next preset      M       a mutation of this one      B   its child with another random one
+//   C / V      copy or paste its code       N       six hours later     H   hide the text
+
+import "loki:csg";
+import "loki:math";
+import "loki:sys";
+import "sdl:desktop";
+import "sdl:g3d";
+import "sdl:input";
+import "sdl:textures";
+import "std:3d/camera3d";
+import "std:3d/groundcover";
+import "std:3d/rig";
+import "std:3d/water";
+import "std:3d/world";
+import "std:life/biome";
+import "std:life/building_genes";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+import "std:life/flora_genes";
+import "std:life/foliage";
+import "std:life/texture_genes";
+import "std:strings";
+import "std:vec3";
+
+const float PIECE = 48;         // metres of land in one mesh
+const int   CELLS = 20;
+const int   REACH = 5;          // pieces that one sees, each way
+const float WOODS = 32;         // squares of trees
+const float NEAR = 45;          // trees with all their leaves
+const float RANGE = 64;         // squares of herds
+const int   STEPS = 8;          // poses of a step or a beat of the wings; after them one at rest
+const float EYE = 1.7;
+
+struct Cell { int x, z; }
+
+class Piece { g3d.Mesh[] layers; }          // null: there is none of that ground
+
+// One look of a species of tree
+class Tree {
+    int species, look;
+    g3d.Mesh wood, leaves, far_wood, far_leaves;
+    g3d.Material bark, leaf;
+    g3d.Copies near, far;
+}
+class Beast {
+    g3d.Mesh[] poses;
+    g3d.Material coat;
+    float stride;                           // metres of one step
+}
+class One { float x, y, z, yaw, phase, speed, size; float tx, tz, rest; }
+class Group { biome.Herd herd; One[] all; float turn; }
+class Built { g3d.Mesh[] meshes; string[] materials; }
+
+Font letters = builtin_font();
+math.Rng rng = math.rng(int(time() * 1000.0));
+world.World w;
+world.Scene scene;
+biome.Kit kit;
+camera3d.Flyer eye;
+bool flying;
+bool plain;                                 // no text
+float strange = 0.2;
+int preset = -1;
+float hour = 10;
+float clock = 0;
+float said = 0;
+string saying = "";
+
+g3d.Material[] grounds = [];                // ground, patches, cliff, shore
+map[Cell]Piece land = {};
+Cell[] wanted = [];
+Tree[] trees = [];
+map[Cell]biome.Spot[] woods = {};
+Cell planted;
+bool planting;
+groundcover.Cover cover;
+water.Surface lake;
+Beast[] beasts = [];
+map[Cell]Group[] herds = {};
+Built[] town = [];
+map[string]g3d.Material skins = {};
+Event ev = {};
+
+bool! init() {
+    string[] args = sys.args();
+    biome.Genome g = biome.random(rng, strange);
+    for (string a : args) {
+        for (int i, string n : biome.preset_names()) if (n == lower(a)) { preset = i; g = biome.preset(n); }
+        if (a == "fly") flying = true;
+        g = biome.from_code(a) catch g;
+        hour = parse_float(a) catch hour;
+    }
+    try window_open_3d("Biome", 1400, 860);
+    scene = world.Scene{ .solid = solid, .cutouts = cutouts, .see_through = see_through, .lights = lights };
+    try enter(g);
+    return true;
+}
+
+g3d.Material! skin(texture_genes.Genome g, bool over) {
+    textures.Maps m = try textures.maps(texture_genes.recipe(g), 256);
+    return g3d.mapped(m.color, m.normal, m.glow) with { specular = 0.05, blend = over, glow = m.glow == null ? 0.0 : 1.0 };
+}
+
+void leave() {
+    for (Cell c, Piece p : land) for (g3d.Mesh m : p.layers) if (m != null) g3d.free_mesh(m);
+    for (Tree t : trees) {
+        for (g3d.Mesh m : [t.wood, t.leaves, t.far_wood, t.far_leaves]) if (m != null) g3d.free_mesh(m);
+        for (g3d.Copies c : [t.near, t.far]) if (c != null) g3d.free_copies(c);
+    }
+    for (Beast b : beasts) if (b != null) for (g3d.Mesh m : b.poses) g3d.free_mesh(m);
+    for (Built b : town) for (g3d.Mesh m : b.meshes) g3d.free_mesh(m);
+    if (cover != null) cover.free();
+    if (lake != null) lake.clear();
+    land = {}; trees = []; woods = {}; beasts = []; herds = {}; town = []; cover = null; lake = null;
+    if (w != null) { hour = w.above.now.clock.hour; w.free(); }
+}
+
+void! enter(biome.Genome g) {
+    leave();
+    kit = biome.kit(g);
+    print(biome.to_code(g), biome.describe(g));
+    w = try world.world(kit.weather, kit.genes.climate.seed);
+    w.ground = (x, z) => kit.height(x, z);
+    w.above.now.clock.hour = hour;
+    w.above.far = PIECE * REACH * 0.95;
+    w.shadow_size = 90;
+    w.above.sun_gain = 0.8;                 // the textures have the brightness that they should be seen with
+    w.above.ambient_gain = 1.1;
+    w.post = w.post with { saturation = -0.08, bloom = 0.2 };
+    grounds = [];
+    for (int i, texture_genes.Genome t : [kit.ground, kit.patches, kit.cliff, kit.shore]) grounds.push(try skin(t, i > 0));
+
+    for (int i, biome.Plant p : kit.trees) {
+        textures.Maps m = try textures.maps(flora_genes.bark(p.genome), 128);
+        for (int look = 0; look < 3; look++) {
+            foliage.Plant near = flora_genes.build(p.genome, look, 1);
+            foliage.Plant far = flora_genes.build(p.genome, look, 2);
+            trees.push(Tree{
+                .species = i, .look = look, .wood = mesh_of(near.wood), .leaves = mesh_of(near.leaves), .far_wood = mesh_of(far.wood), .far_leaves = mesh_of(far.leaves),
+                .bark = g3d.mapped(m.color, m.normal) with { bump = 0.8, specular = 0.06 }, .leaf = g3d.material(255, 255, 255) with { specular = 0.08, glow = flora_genes.glow(p.genome) }
+            });
+        }
+    }
+    planting = false;
+    cover = groundcover.cover((x, z) => kit.height(x, z), 12, 500);
+    for (int i, biome.Plant p : kit.covers) cover.add(flora_genes.to_cover(p.genome), (x, z) => kit.cover_at(i, x, z));
+    if (kit.liquid != null) {
+        biome.Pool p = kit.liquid;
+        lake = water.surface((x, z) => kit.height(x, z), 0, g3d.Water{ .deep = p.deep, .shallow = p.shallow, .clear = p.clear, .waves = p.waves, .length = 4.0 + p.waves * 25.0, .ripples = p.kind == .Ice ? 0.05 : 0.5, .foam = p.waves, .reflect = p.kind == .Lava ? 0.1 : p.kind == .Milk ? 0.5 : 0.9 }, PIECE * REACH, 32, 12);
+    }
+    for (biome.Animal a : kit.animals) beasts.push(null);
+    eye = camera3d.flyer(vec3.of(kit.start_x, 0, kit.start_z), open_way(), -0.05, 5);
+    if (kit.town != null) eye.yaw = atan2(kit.start_x - kit.town.x, kit.start_z - kit.town.z);
+    eye.pos.y = foot(eye.pos.x, eye.pos.z) + (flying ? 14.0 : EYE);
+}
+
+// Where one sees furthest from the start
+float open_way() {
+    float best = 9999;
+    float way = 0;
+    for (int i = 0; i < 16; i++) {
+        float a = TAU * i / 16;
+        float most = 0;
+        for (float r : [6.0, 14.0, 30.0, 60.0]) most = max(most, (foot(kit.start_x - sin(a) * r, kit.start_z - cos(a) * r) - foot(kit.start_x, kit.start_z)) / r);
+        if (most < best) { best = most; way = a; }
+    }
+    return way;
+}
+
+g3d.Mesh mesh_of(foliage.MeshData m) {
+    return m.triangle_count > 0 ? g3d.mesh(m.vertices, m.indices) : null;
+}
+
+float foot(float x, float z) {
+    float h = kit.height(x, z);
+    return kit.liquid == null ? h : max(h, -0.9);           // one swims
+}
+
+Cell cell(float x, float z, float size) {
+    return Cell{int(floor(x / size)), int(floor(z / size))};
+}
+
+// In squares, also across a corner
+int apart(Cell a, Cell b) {
+    return imax(imax(a.x - b.x, b.x - a.x), imax(a.z - b.z, b.z - a.z));
+}
+
+float off(float x, float z) {
+    return sqrt((x - eye.pos.x) * (x - eye.pos.x) + (z - eye.pos.z) * (z - eye.pos.z));
+}
+
+// ---------------------------------------------------------------------------
+// What is around: a little is made in each frame, the nearest first
+// ---------------------------------------------------------------------------
+
+void grow() {
+    Cell at = cell(eye.pos.x, eye.pos.z, PIECE);
+    for (Cell c : land.keys()) if (apart(c, at) > REACH + 1) {
+        for (g3d.Mesh m : land[c].layers) if (m != null) g3d.free_mesh(m);
+        land.remove(c);
+    }
+    int left = land.len == 0 ? 30 : 1;
+    for (int ring = 0; ring <= REACH && left > 0; ring++) for (int z = at.z - ring; z <= at.z + ring; z++) for (int x = at.x - ring; x <= at.x + ring; x++) {
+        Cell c = Cell{x, z};
+        if (left == 0 || apart(c, at) != ring || land.has(c)) continue;
+        Piece p = Piece{ .layers = [] };
+        for (biome.Land l : kit.land(x * PIECE, z * PIECE, PIECE, CELLS)) p.layers.push(l == null ? null : g3d.mesh(l.vertices, l.indices));
+        land[c] = p;
+        left -= 1;
+    }
+    plant();
+    cover.update(eye.pos);
+    if (lake != null) lake.update(eye.pos);
+    if (left > 0) work();
+}
+
+// All trees that can be seen, again when one has walked on a square
+void plant() {
+    Cell at = cell(eye.pos.x, eye.pos.z, WOODS);
+    int n = int(PIECE * REACH / WOODS);
+    int left = woods.len == 0 ? 60 : 4;
+    bool changed = !planting || at.x != planted.x || at.z != planted.z;
+    for (int z = at.z - n; z <= at.z + n; z++) for (int x = at.x - n; x <= at.x + n; x++) {
+        Cell c = Cell{x, z};
+        if (left == 0 || woods.has(c)) continue;
+        woods[c] = kit.trees_in(x, z, WOODS);
+        left -= 1;
+        changed = true;
+    }
+    if (!changed) return;
+    planting = true;
+    planted = at;
+    biome.Spot[] near = [];
+    biome.Spot[] far = [];
+    for (Cell c : woods.keys()) {
+        if (apart(c, at) > n + 1) { woods.remove(c); continue; }
+        bool close = off((c.x + 0.5) * WOODS, (c.z + 0.5) * WOODS) < NEAR;
+        for (biome.Spot s : woods[c]) { if (close) near.push(s); else far.push(s); }
+    }
+    for (Tree t : trees) {
+        for (g3d.Copies c : [t.near, t.far]) if (c != null) g3d.free_copies(c);
+        t.near = copies(biome.places(near, t.species, t.look));
+        t.far = copies(biome.places(far, t.species, t.look));
+    }
+}
+
+g3d.Copies copies(float[] places) {
+    return places.len == 0 ? null : g3d.copies(places);
+}
+
+// Houses and animals: one of them a frame
+void work() {
+    if (kit.town != null && town.len < kit.town.houses.len) {
+        building_genes.Building b = building_genes.build(kit.town.houses[town.len].genome, 1);
+        Built made = Built{ .meshes = [g3d.mesh(m.vertices, m.indices) for m in b.parts], .materials = [m.material for m in b.parts] };
+        for (string n : made.materials) if (!skins.has(n)) {
+            textures.Maps m = textures.maps(building_genes.skin(n), 256) catch null;
+            if (m == null) continue;
+            skins[n] = g3d.mapped(m.color, m.normal) with { bump = 0.9, specular = n == "glass" ? 0.7 : n == "metal" || n == "glazed" ? 0.4 : 0.06 };
+        }
+        town.push(made);
+        return;
+    }
+    for (int i, Beast b : beasts) if (b == null) { beasts[i] = tame(kit.animals[i]); return; }
+}
+
+// An animal in a few poses, each one mesh
+Beast tame(biome.Animal kind) {
+    fauna.Animal a = fauna_genes.build(kind.genome, 2);
+    Beast b = Beast{ .poses = [], .coat = g3d.material(255, 255, 255) with { specular = 0.1 } };
+    float low = 99;
+    float high = -99;
+    for (int i = 0; i <= STEPS; i++) {
+        bool rest = i == STEPS;
+        a.animate(TAU * i / STEPS, rest ? 0.0 : 0.7, 0.0, 0.0, .Walk, rest ? 0.95 : 0.0);
+        fauna.MeshData m = a.pose();
+        if (i == 0) for (int o = 1; o < m.vertices.len; o += 12) { low = min(low, m.vertices[o]); high = max(high, m.vertices[o]); }
+        if (kind.role != .Bird && kind.role != .Swimmer) for (int o = 1; o < m.vertices.len; o += 12) m.vertices[o] = m.vertices[o] - low;
+        b.poses.push(g3d.mesh(m.vertices, m.indices));
+    }
+    b.stride = max((high - low) * 1.1, 0.1);
+    a.free();
+    return b;
+}
+
+// ---------------------------------------------------------------------------
+// Animals: they wander about where they are at home, and run from who comes near
+// ---------------------------------------------------------------------------
+
+void live(float dt) {
+    Cell at = cell(eye.pos.x, eye.pos.z, RANGE);
+    for (int z = at.z - 2; z <= at.z + 2; z++) for (int x = at.x - 2; x <= at.x + 2; x++) {
+        Cell c = Cell{x, z};
+        if (herds.has(c)) continue;
+        Group[] all = [];
+        for (biome.Herd h : kit.herds_in(x, z, RANGE)) {
+            math.Rng dice = math.rng(h.seed);
+            Group g = Group{ .herd = h, .all = [], .turn = dice.next_range(0, TAU) };
+            float wide = 2.0 + sqrt(float(h.count)) * 2.0;
+            for (int i = 0; i < h.count; i++) {
+                One o = One{ .x = h.x + dice.next_range(-wide, wide), .y = h.y, .z = h.z + dice.next_range(-wide, wide), .yaw = dice.next_range(0, TAU), .phase = dice.next_range(0, TAU), .size = dice.next_range(0.85, 1.1), .rest = dice.next_range(0, 8) };
+                float ground = kit.height(o.x, o.z);
+                biome.Role role = kit.animals[h.species].role;
+                if (kit.liquid != null && role != .Bird && (role == .Swimmer ? ground > -0.7 : ground < 0.1)) continue;
+                if (role != .Bird && role != .Swimmer) o.y = ground;
+                o.tx = o.x; o.tz = o.z;
+                g.all.push(o);
+            }
+            all.push(g);
+        }
+        herds[c] = all;
+    }
+    for (Cell c : herds.keys()) {
+        if (apart(c, at) > 3) { herds.remove(c); continue; }
+        for (Group g : herds[c]) {
+            Beast b = beasts[g.herd.species];
+            if (b == null) continue;
+            biome.Role role = kit.animals[g.herd.species].role;
+            if (role == .Bird) fly(g, dt);
+            else for (One o : g.all) walk(o, g.herd, b, role, dt);
+        }
+    }
+}
+
+void walk(One o, biome.Herd home, Beast b, biome.Role role, float dt) {
+    bool fish = role == .Swimmer;
+    bool shy = role != .Hunter && !fish && off(o.x, o.z) < 7.0;
+    float dx = o.tx - o.x;
+    float dz = o.tz - o.z;
+    float left = sqrt(dx * dx + dz * dz);
+    if (shy) { o.tx = o.x + (o.x - eye.pos.x) * 2.0; o.tz = o.z + (o.z - eye.pos.z) * 2.0; o.rest = 0; }
+    float pace = b.stride * (shy ? 3.0 : fish ? 1.4 : 0.8);
+    if (left < 0.3) {
+        o.speed = 0;
+        o.rest -= dt;
+        if (o.rest > 0) return;
+        float wide = 4.0 + sqrt(float(home.count)) * 2.5;
+        o.rest = fish ? 0.0 : rng.next_range(1, 9);
+        o.tx = home.x + rng.next_range(-wide, wide);
+        o.tz = home.z + rng.next_range(-wide, wide);
+        return;
+    }
+    float to = atan2(-dx, -dz);
+    o.yaw += wrap(to - o.yaw, -PI, PI) * min(dt * 4.0, 1.0);
+    o.speed = pace;
+    float x = o.x - sin(o.yaw) * pace * dt;
+    float z = o.z - cos(o.yaw) * pace * dt;
+    float h = kit.height(x, z);
+    bool wet = kit.liquid != null && h < 0.1;
+    if (fish ? h > -0.7 : wet) { o.tx = home.x; o.tz = home.z; if (!shy) { o.tx = o.x; o.tz = o.z; } return; }     // not further
+    o.x = x; o.z = z;
+    o.phase += dt * pace / b.stride * TAU * 0.7;
+    o.y = fish ? clamp(o.y, h + 0.3, -0.35) : h;
+}
+
+// A flock goes round together
+void fly(Group g, float dt) {
+    g.turn += dt * 0.12;
+    float x = g.herd.x + sin(g.turn) * 26.0;
+    float z = g.herd.z + cos(g.turn) * 26.0;
+    float up = max(kit.height(x, z), 0.0) + 7.0 + float(g.herd.seed % 6);
+    for (int i, One o : g.all) {
+        float a = float(i) * 2.4;
+        float r = sqrt(float(i)) * 1.8;
+        o.x = x + cos(a) * r + sin(clock * 0.7 + i) * 0.4;
+        o.z = z + sin(a) * r;
+        o.y += (up + sin(clock * 0.9 + i * 1.7) * 0.6 - o.y) * min(dt * 0.6, 1.0);
+        o.yaw = g.turn - PI * 0.5;
+        o.speed = sin(clock * 0.5 + i) > 0.6 ? 0.0 : 1.0;       // now and then they glide
+        o.phase += dt * 9.0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Pictures
+// ---------------------------------------------------------------------------
+
+void lights() {
+    if (kit.snow_from < 9000.0 && kit.snow_from > -9000.0) g3d.coat(g3d.snow(0.9) with { from = kit.snow_from, over = 9.0 });
+}
+
+void solid() {
+    for (int i, g3d.Material m : grounds) for (Cell c, Piece p : land) if (p.layers[i] != null) g3d.draw(p.layers[i], g3d.Transform{}, m);
+    for (Tree t : trees) {
+        if (t.near != null) {
+            if (t.wood != null) g3d.draw_copies(t.wood, t.near, t.bark, 0.02);
+            if (t.leaves != null) g3d.draw_copies(t.leaves, t.near, t.leaf, 0.05);
+        }
+        if (t.far == null) continue;
+        if (t.far_wood != null) g3d.draw_copies(t.far_wood, t.far, t.bark);
+        if (t.far_leaves != null) g3d.draw_copies(t.far_leaves, t.far, t.leaf);
+    }
+    for (int i, Built b : town) {
+        biome.House h = kit.town.houses[i];
+        for (int k, g3d.Mesh m : b.meshes) g3d.draw(m, g3d.Transform{ .x = h.x, .y = h.y, .z = h.z, .yaw = h.yaw, .scale = 1 }, skins[b.materials[k]] with { glow = b.materials[k] == "lit" || b.materials[k] == "glow" ? 1.0 - w.above.now.air.daylight : 0.0 });
+    }
+    for (Cell c, Group[] all : herds) for (Group g : all) {
+        Beast b = beasts[g.herd.species];
+        if (b == null) continue;
+        for (One o : g.all) {
+            int pose = o.speed <= 0.0 ? STEPS : int(o.phase / TAU * STEPS) % STEPS;
+            g3d.draw(b.poses[pose], g3d.Transform{ .x = o.x, .y = o.y, .z = o.z, .yaw = o.yaw * 180.0 / PI, .scale = o.size }, b.coat);
+        }
+    }
+}
+
+void cutouts() { cover.draw(); }
+
+void see_through() { if (lake != null) lake.draw(clock); }
+
+void say(string text) { saying = text; said = 3; }
+
+bool! frame(float dt) {
+    dt = min(dt, 0.1);
+    clock += dt;
+    said -= dt;
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .MouseDown: input.set_relative_mouse(true);
+            case .MouseMove: if (input.relative_mouse()) eye.turn(-ev.dx * 0.0025, -ev.dy * 0.0025);
+            case .KeyDown:
+                switch (ev.key) {
+                    case .Escape: if (!input.relative_mouse()) return false; input.set_relative_mouse(false);
+                    case .Space:  try enter(biome.random(rng, strange));
+                    case .M:      try enter(biome.mutate(kit.genome, rng, 0.25, 0.2));
+                    case .B:      try enter(biome.breed(kit.genome, biome.random(rng, strange), rng));
+                    case .Tab:
+                        preset = (preset + 1) % biome.preset_names().len;
+                        try enter(biome.preset(biome.preset_names()[preset]));
+                        say(biome.preset_names()[preset]);
+                    case .C:      desktop.set_clipboard(biome.to_code(kit.genome)); say("copied");
+                    case .V:
+                        biome.Genome g = biome.from_code(strings.trim(desktop.clipboard())) catch kit.genome;
+                        if (biome.to_code(g) == biome.to_code(kit.genome)) say("no other code to paste");
+                        else try enter(g);
+                    case .F:      flying = !flying;
+                    case .H:      plain = !plain;
+                    case .N:      w.above.now.clock.skip(6);
+                    default:
+                        int n = int(ev.key) - int(Key.Num1) + 1;        // Num0 comes after Num9
+                        if (n >= 1 && n <= 10) { strange = float(n % 10) / 9.0; say(format("new ones are strange: {:.0f}%", strange * 100)); }
+                }
+        }
+    }
+    bool fast = key_down(.LShift);
+    eye.speed = flying ? (fast ? 45.0 : 16.0) : fast ? 11.0 : 4.5;
+    float pitch = eye.pitch;
+    if (!flying) eye.pitch = 0;
+    eye.move(dt, axis(.S, .W), axis(.A, .D), flying ? axis(.Q, .E) : 0.0);
+    eye.pitch = pitch;
+    float ground = foot(eye.pos.x, eye.pos.z) + EYE;
+    eye.pos.y = flying ? max(eye.pos.y, ground) : lerp(eye.pos.y, ground, min(dt * 10.0, 1.0));
+    grow();
+    live(dt);
+    g3d.Camera cam = eye.shot().camera();
+    w.update(dt, cam);
+    w.render(cam, scene);
+    if (!plain) {
+        letters.draw(biome.describe(kit.genome) + (kit.town == null ? "" : format(", {}", string(kit.town.culture))), 12, 12, 0xFFFFFF);
+        letters.draw(biome.to_code(kit.genome), 12, 32, 0xD0D0D0);
+        letters.draw(format("{}  {}   {:.0f} fps", w.above.now.clock.text(), string(w.above.now.kind), 1.0 / max(dt, 0.001)), 12, 52, 0xD0D0D0);
+        letters.draw("Space: new   Tab: presets   M: mutate   B: breed   0-9: strange   C/V: copy, paste   N: later   F: fly   H: hide this", 12, window_height() - 24, 0xFFFFFF);
+    }
+    if (said > 0) letters.draw(saying, 12, 76, 0xFFE080);
+    present();
+    return true;
+}
+
+float axis(Key less, Key more) {
+    return (key_down(more) ? 1.0 : 0.0) - (key_down(less) ? 1.0 : 0.0);
+}

@@ -123,6 +123,7 @@ examples/2d/shiny/   every generated texture of std:art/shiny as a picture, a ti
 examples/2d/texture_genes/   random textures from three numbers each: choose parents, and breed them
 examples/3d/flora/   random plants from three numbers each: choose parents, breed them, and sow a meadow of them
 examples/3d/buildings/ random buildings of 32 cultures: breed them, move one round the world, found a town
+examples/3d/biome/ a random world to walk through, with its land, plants, animals, town and weather, from a code of 48 letters
 examples/3d/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
 examples/runtime/plugins/  scripts that run in their own VMs, with one that breaks
 examples/lang/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield

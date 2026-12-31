@@ -1,0 +1,224 @@
+// bench/tests/biome.loki
+// std:life/biome: whole worlds from three numbers. No window.
+import "loki:math";
+import "std:life/biome";
+import "std:life/fauna";
+import "std:life/flora_genes";
+import "std:life/genes";
+import "std:life/texture_genes";
+
+bool same(biome.Genome a, biome.Genome b) {
+    return a.climate == b.climate && a.palette == b.palette && a.life == b.life;
+}
+
+// All that a kit does, as one number
+int sum(biome.Kit k) {
+    float s = k.start_x + k.start_z * 3.0 + k.trees.len * 7 + k.covers.len * 11 + k.animals.len * 13;
+    for (int i = 0; i < 12; i++) s += k.height(i * 13.0 - 70.0, i * i * 3.0 - 90.0) * (i + 1);
+    for (int cx = -1; cx < 2; cx++) {
+        for (biome.Spot t : k.trees_in(cx, 1)) s += t.x + t.z * 2.0 + t.species * 5 + t.size;
+        for (biome.Herd h : k.herds_in(cx, 0)) s += h.x + h.species * 17 + h.count;
+    }
+    return int(abs(s) * 100.0) & 0xFFFFFF;
+}
+
+// Whatever holds for every world
+void sound(biome.Genome g) {
+    biome.Kit k = biome.kit(g);
+    assert(k.name.len > 0 && biome.describe(g).len > 3);
+    assert(k.trees.len <= 5 && k.covers.len <= 6 && k.animals.len < 20);
+    int grazers = 0;
+    int hunters = 0;
+    for (biome.Animal a : k.animals) {
+        if (a.role == .Grazer) grazers += 1;
+        if (a.role == .Hunter) hunters += 1;
+        assert(a.herd > 0);
+        if (a.role == .Swimmer) assert(k.liquid != null);
+    }
+    assert(hunters == 0 || grazers > 0, "a hunter without prey");
+    if (grazers > 0) assert(k.trees.len + k.covers.len > 0, "nothing to eat");
+    for (int i = 0; i < 20; i++) {
+        float x = i * 23.0 - 200.0;
+        float z = i * 17.0 - 150.0;
+        float h = k.height(x, z);
+        assert(h > -200.0 && h < 400.0);
+        float[] m = k.mix(x, z);
+        assert(abs(m[0] + m[1] + m[2] + m[3] - 1.0) < 0.001);
+        for (float f : m) assert(f >= 0.0 && f <= 1.0);
+        for (int c = 0; c < k.covers.len; c++) assert(k.cover_at(c, x, z) >= 0.0 && k.cover_at(c, x, z) <= 1.0);
+        if (k.liquid == null) assert(h > 0.0);
+    }
+}
+
+test "every number is a world" {
+    math.Rng rng = math.rng(1);
+    sound(biome.Genome{ 0, 0, 0 });
+    sound(biome.Genome{ ~u64(0), ~u64(0), ~u64(0) });
+    for (int i = 0; i < 40; i++) sound(biome.Genome{ genes.random(rng), genes.random(rng), genes.random(rng) });
+    for (int i = 0; i < 40; i++) sound(biome.random(rng, 0.3));
+}
+
+test "bits come back" {
+    math.Rng rng = math.rng(2);
+    for (int i = 0; i < 50; i++) {
+        biome.Genome g = biome.Genome{ genes.random(rng), genes.random(rng), genes.random(rng) };
+        assert(same(biome.encode(biome.decode(g)), g));
+        assert(same(try biome.from_hex(biome.to_hex(g)), g));
+        assert(same(try biome.from_code(biome.to_code(g)), g));
+    }
+}
+
+bool refused(string s) {
+    biome.Genome none = biome.Genome{ 1, 2, 3 };
+    return same(biome.from_code(s) catch none, none);
+}
+
+test "codes of other rules are refused" {
+    string code = biome.to_code(biome.preset("alps"));
+    assert(code[0:2] == "1.");
+    assert(!refused(code));
+    assert(refused("2." + code[2:]));
+    assert(refused(code[2:]));
+    assert(refused(code[:code.len - 1]));
+    assert(refused("") && refused("1.") && refused("hello") && refused("1.xyz"));
+}
+
+test "seeds give what they always gave" {
+    int all = 0;
+    for (string n : biome.preset_names()) all = (all * 31 + sum(biome.kit(biome.preset(n)))) & 0xFFFFFFF;
+    math.Rng rng = math.rng(99);
+    for (int i = 0; i < 12; i++) all = (all * 31 + sum(biome.kit(biome.random(rng, 0.3)))) & 0xFFFFFFF;
+    assert(all == 88593489, format("{}", all));
+}
+
+test "presets" {
+    string[] names = biome.preset_names();
+    assert(names.len == 19);
+    for (string n : names) {
+        biome.Genome g = biome.preset(n);
+        sound(g);
+        assert(!same(g, biome.preset(n, 2)), n);
+        assert(biome.similarity(g, biome.preset(n, 2)) > 0.8, n);
+    }
+    assert(biome.kit(biome.preset("desert")).liquid == null);
+    assert(biome.kit(biome.preset("volcanic")).liquid.kind == .Lava);
+    assert(biome.kit(biome.preset("snowy")).liquid.kind == .Ice);
+    assert(biome.kit(biome.preset("jungle")).trees.len > 1);
+    assert(biome.kit(biome.preset("seabed")).town == null);
+}
+
+test "things stand where they can" {
+    for (string n : ["forest", "coast", "jungle", "savanna", "glowwood"]) {
+        biome.Kit k = biome.kit(biome.preset(n));
+        int seen = 0;
+        for (int cx = -5; cx < 5; cx++) for (int cz = -5; cz < 5; cz++) {
+            for (biome.Spot s : k.trees_in(cx, cz)) {
+                seen += 1;
+                assert(s.x >= cx * 16.0 && s.x <= (cx + 1) * 16.0 && s.z >= cz * 16.0 && s.z <= (cz + 1) * 16.0);
+                assert(s.species >= 0 && s.species < k.trees.len && s.look >= 0 && s.look < 3);
+                if (k.town != null) assert(biome.far(s.x - k.town.x, s.z - k.town.z) > k.town.reach);
+            }
+            for (biome.Herd h : k.herds_in(cx, cz)) {
+                float y = k.height(h.x, h.z);
+                biome.Role r = k.animals[h.species].role;
+                if (r == .Swimmer) assert(y < 0.0 && h.y < 0.0);
+                else if (r != .Bird) assert(y > 0.0);
+                else assert(h.y > y);
+            }
+        }
+        assert(seen > 10, n);
+    }
+}
+
+test "the same square is always the same" {
+    biome.Kit a = biome.kit(biome.preset("taiga"));
+    biome.Kit b = biome.kit(biome.preset("taiga"));
+    b.trees_in(5, 5);                                   // what one has seen before doesn't matter
+    biome.Spot[] one = a.trees_in(2, -3);
+    biome.Spot[] two = b.trees_in(2, -3);
+    assert(one.len == two.len);
+    for (int i, biome.Spot s : one) assert(s.x == two[i].x && s.y == two[i].y && s.species == two[i].species);
+    int counted = 0;
+    for (int s = 0; s < a.trees.len; s++) for (int look = 0; look < 3; look++) counted += biome.places(one, s, look).len / 8;
+    assert(counted == one.len);
+}
+
+test "land joins without a gap" {
+    biome.Kit k = biome.kit(biome.preset("alps"));
+    biome.Land[] west = k.land(0, 0, 32, 8);
+    biome.Land[] east = k.land(32, 0, 32, 8);
+    assert(west.len == 4 && west[0] != null && west[0].indices.len == 8 * 8 * 6);
+    for (int j = 0; j <= 8; j++) {
+        int a = (j * 9 + 8) * 12;
+        int b = j * 9 * 12;
+        for (int i = 0; i < 6; i++) assert(abs(west[0].vertices[a + i] - east[0].vertices[b + i]) < 0.0001);
+    }
+    for (biome.Land l : west) {
+        if (l == null) continue;
+        assert(l.vertices.len == 81 * 12);
+        for (int i : l.indices) assert(i >= 0 && i < 81);
+        for (int o = 11; o < l.vertices.len; o += 12) assert(l.vertices[o] >= 0.0 && l.vertices[o] <= 1.0);
+    }
+    biome.Land up = biome.land((x, z) => 2.0, 0, 0, 10, 2, 4, (x, z) => x < 1.0 ? 1.0 : 0.0, 0.5);
+    assert(up.indices.len == 2 * 6 && up.vertices[1] == 2.5 && up.vertices[4] == 1.0);
+}
+
+test "a town stands on level ground" {
+    int towns = 0;
+    for (string n : biome.preset_names()) {
+        biome.Kit k = biome.kit(biome.preset(n));
+        if (k.town == null) continue;
+        towns += 1;
+        assert(k.town.houses.len > 3, n);
+        for (biome.House h : k.town.houses) assert(abs(k.height(h.x, h.z) - h.y) < 0.01, n);
+        for (int i, biome.House a : k.town.houses) for (int j = 0; j < i; j++) assert(biome.far(a.x - k.town.houses[j].x, a.z - k.town.houses[j].z) > 9.0, n);
+    }
+    assert(towns > 10);
+}
+
+test "children are like their parents" {
+    math.Rng rng = math.rng(5);
+    biome.Genome a = biome.preset("forest");
+    biome.Genome b = biome.preset("desert");
+    assert(abs(biome.similarity(a, a) - 1.0) < 0.0001);
+    assert(biome.similarity(a, b) < 0.9);
+    float near = 0.0;
+    for (int i = 0; i < 20; i++) {
+        biome.Genome c = biome.breed(a, b, rng);
+        sound(c);
+        near += biome.similarity(a, c) + biome.similarity(b, c);
+        assert(biome.decode(biome.mutate(a, rng, 0.5)).life.strange < 6);     // of Earth, unless one asks
+    }
+    assert(near / 40.0 > biome.similarity(a, b));
+}
+
+test "atlas lays them side by side" {
+    biome.Atlas a = biome.atlas([biome.preset("snowy"), biome.preset("forest"), biome.preset("desert"), biome.preset("jungle")], 300);
+    map[int]int met = {};
+    float last = a.height(-1500, 40);
+    for (int i = -1500; i < 1500; i++) {
+        float h = a.height(i, 40);
+        assert(abs(h - last) < 6.0);                    // no cliff where two meet
+        last = h;
+        if (i % 25 != 0) continue;
+        float all = 0.0;
+        for (float s : a.shares(i, 40)) all += s;
+        assert(abs(all - 1.0) < 0.001);
+        met[a.at(i, 40)] = 1;
+    }
+    assert(met.len > 1);
+}
+
+test "pose is one mesh" {
+    fauna.Animal a = fauna.from_name("deer", 3, 2);
+    fauna.MeshData all = a.pose();
+    fauna.MeshData blind = a.pose(["eyes"]);
+    assert(all.triangle_count == a.total_triangles() && all.vertices.len == all.vertex_count * 12);
+    assert(blind.triangle_count <= all.triangle_count);
+    a.animate(1.0, 1.0, 0.0);
+    fauna.MeshData later = a.pose();
+    float moved = 0.0;
+    for (int i = 0; i < all.vertices.len; i += 12) moved = max(moved, abs(all.vertices[i + 2] - later.vertices[i + 2]));
+    assert(moved > 0.05);
+    a.free();
+}

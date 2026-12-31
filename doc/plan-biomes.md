@@ -77,10 +77,10 @@ k.animals_at(x, z, height, slope, wet);            // herds and flocks
 biome.describe(g);                                 // "cold violet moor with crystal reeds and small grazers"
 ```
 
-- **Pins:** a game can fix any part: `kit(g, pins)` with its own species or a named `shiny` recipe. Hand-made and random mix.
+- **Pins:** a kit is a class: a game changes any part of it. Hand-made and random mix.
 - **Single ones differ:** an animal or tree is its species with a few small genes changed by its place.
 - **Several biomes:** `biome.Atlas` lays them out by heat and wetness over an endless plane. Neighbours share a border where plants thin out and ground mixes.
-- **Presets:** the 14 biomes of `shiny.biomes()` as genomes, to breed and mutate from.
+- **Presets:** the 14 biomes of `shiny.biomes()` and five more as genomes, to breed and mutate from.
 - **A code to share:** 48 hex digits are a world. Changed rules give other worlds for the same code, so the text form starts with a version.
 
 ## Loading
@@ -93,10 +93,10 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 2. **`std:life/genes`**, and `std:life/fauna_genes` on it: done.
 3. **`std:life/texture_genes`**: done.
 4. **`std:life/flora_genes`** and **`std:life/building_genes`**: done.
-5. **`std:life/biome`**: kit, food, climate rules, presets, code.
-6. **`examples/3d/biome`**: a small valley with everything alive. Keys for a new one, mutate, breed two, copy the code.
-7. **`apps/noise_fly`**: "Random" as a world, with its code in the menu.
-8. **Real places:** the regions of `apps/geofetch` have climate, plants and animals. A genome from those makes a biome *like* the Zugspitze anywhere.
+5. **`std:life/biome`**: done.
+6. **`examples/3d/biome`**: done.
+7. **`apps/noise_fly` becomes `apps/fly`**: random biomes from genes as a world, with the code in the menu.
+8. **Real places:** the regions of `apps/geofetch` have climate, plants and animals. A kit from those is the natural biome that `fly` shows over them, and its genome a biome *like* the Zugspitze anywhere.
 
 After 3, 4 and 5 there is something to look at and judge.
 
@@ -107,7 +107,7 @@ After 3, 4 and 5 there is something to look at and judge.
 - Ground and plants are far enough apart in colour to be seen, animals too unless they hide.
 - No food web without food; no plant over budget.
 
-## To Decide
+## Decided
 
-1. **Does a biome make its species, or list them?** Making them keeps a world at 3 numbers. A list allows evolution of a single species inside a world, but the world becomes a file. Suggested: make them, with pins for the rest.
-2. **How strange is random by default?** Suggested: mostly believable, one in five alien, and a setting.
+1. **A biome makes its species**, it doesn't list them: a world stays three numbers. A kit is a class, so a game sets any part by hand.
+2. **Random is mostly believable**, one in five strange, and `random(rng, strange)` is the setting.

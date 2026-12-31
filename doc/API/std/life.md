@@ -12,6 +12,7 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
 | [`std:life/flora_genes`](#stdlifeflora_genes) | plants from three `u64`s: trees, cactus, coral, grass, their children, and where they grow |
 | [`std:life/building_genes`](#stdlifebuilding_genes) | houses, shops, towers, castles and temples of 32 cultures from three `u64`s, cut with `loki:csg` |
+| [`std:life/biome`](#stdlifebiome) | whole worlds from three `u64`s: land, water, plants, animals, weather and a town that belong together |
 | [`std:life/tufts`](#stdlifetufts) | the shapes of small plants for `std:3d/groundcover` |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
@@ -30,6 +31,7 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 | `Spec`, `Animal`, `Part`, `MeshData` | `Animal.sk` (`rig.Rig`), `Animal.parts`, `set_root`, `animate`, `total_triangles()` |
 | `Animal build(Spec spec)` | SDF-sculpted body + smooth LBS skinning + CSG/rigid accents, deterministic `seed` and `lod` (`0`..`2`) |
 | `SurfaceKind` & `surface_recipe(kind, seed)` | `Fur`, `Feathers`, `FishScales`, `ReptileSkin`, `Chitin`, `Wool` → matching `std:art/shiny` normal-map recipe |
+| `MeshData Animal.pose(string[] but = [])` | the animal as it stands now, as one mesh, without the parts named. For herds: make a few poses once, instead of moving the bones of each animal in each frame |
 | `Animal.deform_part(i)` & `Animal.free()` | returns deformed 12-float vertices for `g3d.update_mesh` and releases `sdf.Skin` handles |
 | `texture.Recipe coat(Spec spec)` | the whole skin as one picture: surface, colours and markings. With `spec.coated = true` before `build`, the mesh keeps only belly and shade in its colours and wraps this picture once around (`Part.coated`); paint it with `textures.maps`. Without it the markings are colours of the corners, as coarse as the mesh |
 | `HornStyle`, `float horn_size` | `Curved`, `Antler`, `Tusks`, `RhinoHorn`, `Triple`, `Crown`, `Cattle`, `Hooked` |
@@ -208,6 +210,51 @@ Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Eart
 | `crossover`, `mutate`, `breed`, `similarity`, `decode`, `encode`, `all`, `of`, `to_hex`, `from_hex`, `describe` | as for plants. The use stays unless `lock_use` is false. `PLAN`, `STYLE` and `SKIN` are the tables of genes |
 
 A house takes 5 to 20 ms and has 500 to 3,000 triangles, a palace up to 300 ms and 20,000: build large ones in a spawned function, or with `lod` 1. `parts` can be sent to another function, `solids` can't.
+
+## `std:life/biome`
+
+A whole world from three numbers: land, ground, water, plants, animals, weather and a town, all of which belong together. Climate and colours are handed down to the other modules of `std:life`, which make the species. No window. To walk through some: [`examples/3d/biome`](../../../examples/3d/biome/biome.loki).
+
+```c
+import "std:life/biome";
+
+biome.Kit k = biome.kit(biome.random(math.rng(7)));
+print(biome.describe(k.genome), biome.to_code(k.genome));   // "hot savanna with ponds and a village", "1.001F..."
+float y = k.height(x, z);                                   // the land; its water stands at 0
+for (biome.Spot s : k.trees_in(cx, cz)) plant(k.trees[s.species].genome, s.x, s.y, s.z);
+```
+
+| Signature | Notes |
+|---|---|
+| `struct Genome { u64 climate, palette, life; }` | heat, wetness, shape of the land, liquid, sky; colours of ground, leaves, rock, liquid, haze; how much grows and lives there, how strange it is, who lives there. `decode`, `encode`, `all`, `of` as in the other modules |
+| `Kit kit(Genome g)` | in 1 to 3 ms, and as good in a spawned function: a kit made there of the same genome is the same |
+| `Genome random(rng, float strange = 0.2)` | `strange`: how often it is out of this world. `natural(g, rng)`: the same climate on Earth |
+| `Genome preset(string name, int seed = 1)`, `string[] preset_names()` | `forest meadow taiga snowy alps steppe savanna desert canyon swamp jungle coast volcanic seabed crystal_cave mushroom geyser glowwood violet_moor` |
+| `crossover`, `mutate`, `breed`, `similarity`, `to_hex`, `from_hex` | as in the other modules. `mutate(..., exotic = true)`: a biome of Earth may become a strange one |
+| `string to_code(g)`, `Genome! from_code(string s)` | to share a world: 48 letters behind the `VERSION` of the rules. Fails for a code of other rules, as it would be another world |
+| `string describe(g)` | in words |
+
+| `Kit` | |
+|---|---|
+| `Colours colours`, `float strange`, `string name` | |
+| `texture_genes.Genome ground, patches, cliff, shore` | the shore is also the bed of the water |
+| `Pool liquid` | `null`: none. `kind` (`.Water .Ice .Slime .Lava .Glow .Milk`), `shallow`, `deep`, `clear`, `waves`, `glow`: for `g3d.Water` |
+| `Plant[] trees`, `Plant[] covers` | for `flora_genes.build` and `flora_genes.to_cover` |
+| `Animal[] animals` | `genome`, `name`, `role` (`.Grazer .Hunter .Bird .Swimmer .Crawler`), `herd`. No hunters without grazers, no grazers without plants |
+| `weather.Climate weather`, `float snow_from` | for `std:3d/world`; and the height above which snow lies (9999: nowhere) |
+| `Town town` | `null`: nobody lives here. `culture`, its middle, `reach`, and `House[] houses` (`genome`, `x y z yaw`) |
+| `float start_x, start_z` | a dry and gentle place to begin at |
+| `height(x, z)`, `slope(x, z)`, `wetness(x, z)`, `altitude(h)`, `warmth_at(h)` | of the endless land |
+| `float[] mix(x, z)` | how much of ground, patches, cliff and shore a place shows |
+| `Land[] land(x, z, size, cells, tile = 4)` | that as four meshes, to draw one after the other with `g3d.Material.blend`; `null` where there is none of it |
+| `Spot[] trees_in(cx, cz, size = 16)`, `Herd[] herds_in(cx, cz, size = 64)` | what stands and lives on a square, always the same |
+| `float cover_at(i, x, z)` | the density of `covers[i]` for `groundcover.Cover.add` |
+
+`float[] places(spots, species, look)` makes the numbers for `g3d.copies`. `Land land(height, x, z, size, cells, tile, share, lift)` is a mesh of any land.
+
+A kit is only a class: change what you like. `k.town = null; k.animals.push(...); k.liquid.waves = 2;`
+
+**Several at once:** `Atlas atlas(Genome[] all, float size = 700, int seed = 1)` lays them over an endless land, each where it is as warm and wet as it likes. `shares(x, z)` says how much of each there is, `at(x, z)` which has most, and `height`, `trees_in` and `cover_at` go over softly from one to the next. Towns are left out.
 
 ## `std:life/tufts`
 

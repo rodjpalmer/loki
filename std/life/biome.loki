@@ -1,0 +1,1111 @@
+// std:life/biome - a living world from three numbers: land, ground, water, plants, animals, weather and
+// a town, all of which belong together. It needs no window.
+//
+//     biome.Kit k = biome.kit(biome.random(math.rng(7)));
+//     print(biome.describe(k.genome), biome.to_code(k.genome));
+//     float y = k.height(x, z);                       // the land; the water stands at 0
+//     for (biome.Spot s : k.trees_in(cx, cz, 16)) ... // what stands there: k.trees[s.species]
+//
+// Three chromosomes of 64 bits, which can be swapped freely:
+//     climate - heat, wetness, the shape of the land, its water, wind and sky
+//     palette - the colours of ground, leaves, rock, water and haze, and what glows
+//     life    - how much grows, who eats whom, how large and how strange they are, and who lives there
+//
+// A biome doesn't store its species, it makes them, with the other modules of std:life: climate and
+// palette are handed down to all of them. So 48 letters are a world, and every number is one.
+// Everything in a Kit can be changed: k.animals.push(...), k.town = null, k.liquid.waves = 2.
+// How genes are crossed, changed and written is in std:life/genes.
+
+import "loki:math";
+import "loki:texture";
+import "std:game/weather";
+import "std:life/building_genes";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+import "std:life/flora_genes";
+import "std:life/genes";
+import "std:life/texture_genes";
+import "std:strings";
+
+enum Shape { Hills, Dunes, Terraces, Mesas, Ridges, Islands, Flats, Craters }
+enum Liquid { Water, Ice, Slime, Lava, Glow, Milk }
+enum Role { Grazer, Hunter, Bird, Swimmer, Crawler }
+
+struct Genome {
+    u64 climate;
+    u64 palette;
+    u64 life;
+}
+
+struct ClimateGenes {
+    @bits(4)                  int heat;          // ice .. desert
+    @bits(4)                  int wet;           // of the ground and the air
+    @bits(4)                  int high;          // shore .. mountains: which plants and people like it
+    @bits(4)                  int rough;         // how far up and down it goes
+    @bits(3) @choice          int shape;         // Shape
+    @bits(2)                  int scale;         // how far it is from one hill to the next
+    @bits(4)                  int water;         // 0..2 none, then more and more
+    @bits(3) @choice @plain(3) int liquid;       // 0..3 water, or ice where it is cold; else a Liquid
+    @bits(3)                  int waves;
+    @bits(3)                  int wind;
+    @bits(3)                  int clouds;
+    @bits(3)                  int seasons;
+    @bits(4) @choice          int soil;          // which of the grounds that the climate allows
+    @bits(3) @choice @plain(5) int sky;          // 0..5 that of its climate, 6 another star, 7 none: a cave
+    @bits(6) @choice          int seed;
+    @bits(11) @choice         int spare;         // without a meaning so far
+}
+
+struct PaletteGenes {
+    @bits(5) @wheel           int ground_hue;
+    @bits(2)                  int ground_sat;
+    @bits(3)                  int ground_val;
+    @bits(5) @wheel           int leaf_hue;
+    @bits(2)                  int leaf_sat;
+    @bits(3)                  int leaf_val;
+    @bits(5) @wheel           int rock_hue;
+    @bits(2)                  int rock_sat;
+    @bits(3)                  int rock_val;
+    @bits(5) @wheel           int liquid_hue;
+    @bits(2)                  int liquid_sat;
+    @bits(5) @wheel           int haze_hue;
+    @bits(2)                  int haze_sat;
+    @bits(3)                  int variety;       // how far the species are from these colours
+    @bits(3) @showy           int glow;          // 0..5 none
+    @bits(5) @wheel           int glow_hue;
+    @bits(9) @choice          int spare;         // without a meaning so far
+}
+
+struct LifeGenes {
+    @bits(3)                  int rich;          // how many species of plants
+    @bits(3)                  int trees;         // how close they stand: 0 none
+    @bits(3)                  int cover;         // how much grows on the ground
+    @bits(3)                  int giant;         // how high plants grow
+    @bits(3)                  int beasts;        // how many species of animals
+    @bits(3)                  int size;          // of the animals
+    @bits(3)                  int hunters;
+    @bits(3)                  int birds;
+    @bits(3)                  int swimmers;
+    @bits(3)                  int insects;
+    @bits(3)                  int herd;          // alone .. in large herds
+    @bits(3)                  int hidden;        // how many wear the colours of the ground
+    @bits(3) @choice @plain(5) int strange;      // 0..5 like on Earth, 6 some of it, 7 nothing
+    @bits(3)                  int people;        // 0..3 none, a hamlet .. a town
+    @bits(5) @choice          int culture;       // which of those that suit the climate
+    @bits(6) @choice          int seed;
+    @bits(11) @choice         int spare;         // without a meaning so far
+}
+
+const genes.Locus[] CLIMATE = genes.table(type_of(ClimateGenes));
+const genes.Locus[] PALETTE = genes.table(type_of(PaletteGenes));
+const genes.Locus[] LIFE = genes.table(type_of(LifeGenes));
+
+struct Decoded {
+    ClimateGenes climate;
+    PaletteGenes palette;
+    LifeGenes life;
+}
+
+Decoded decode(Genome g) {
+    return Decoded{ .climate = genes.decode<ClimateGenes>(CLIMATE, g.climate), .palette = genes.decode<PaletteGenes>(PALETTE, g.palette), .life = genes.decode<LifeGenes>(LIFE, g.life) };
+}
+
+Genome encode(Decoded d) {
+    return Genome{ .climate = genes.encode(CLIMATE, d.climate), .palette = genes.encode(PALETTE, d.palette), .life = genes.encode(LIFE, d.life) };
+}
+
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.climate, g.palette, g.life];
+}
+
+Genome of(u64[] c) {
+    return Genome{ .climate = c[0], .palette = c[1], .life = c[2] };
+}
+
+// ---------------------------------------------------------------------------
+// What a biome is made of
+// ---------------------------------------------------------------------------
+
+// All 0xRRGGBB
+struct Colours {
+    int ground, leaf, rock, shallow, deep, haze, glow;
+}
+
+Colours colours(Genome g) {
+    PaletteGenes p = decode(g).palette;
+    int wet = p.liquid_sat;
+    return Colours{
+        .ground = paint(p.ground_hue, p.ground_sat, p.ground_val), .leaf = paint(p.leaf_hue, p.leaf_sat, p.leaf_val), .rock = paint(p.rock_hue, p.rock_sat, p.rock_val),
+        .shallow = paint(p.liquid_hue, wet, 5), .deep = paint(p.liquid_hue, imin(wet + 1, 3), 2), .haze = paint(p.haze_hue, p.haze_sat, 6),
+        .glow = genes.packed(genes.hsv(float(p.glow_hue) * 11.25, 0.75, 1.0))
+    };
+}
+
+int paint(int hue, int sat, int val) {
+    return genes.packed(genes.colour(hue, 31, sat, val));
+}
+
+class Pool {
+    Liquid kind;
+    int shallow, deep;              // colours
+    float clear;                    // metres that one sees down
+    float waves;                    // how high
+    float glow;
+}
+
+class Plant {
+    flora_genes.Genome genome;
+    string name;
+    float share;                    // how common it is next to the others
+    float size;
+}
+
+class Animal {
+    fauna_genes.Genome genome;
+    string name;
+    Role role;
+    int herd;                       // about so many stay together
+    float share;
+}
+
+// One tree or bush. For g3d.copies: places()
+struct Spot {
+    int species;                    // in Kit.trees
+    int look;                       // 0..2: which one of its kind, for flora_genes.build(g, look)
+    float x, y, z, yaw, size;
+}
+
+struct Herd {
+    int species;                    // in Kit.animals
+    int count;
+    float x, y, z;
+    int seed;
+}
+
+struct House {
+    building_genes.Genome genome;
+    float x, y, z, yaw;
+}
+
+class Town {
+    building_genes.Culture culture;
+    float x, y, z;                  // its middle. The land is flat there
+    float reach;
+    House[] houses;
+}
+
+class Kit {
+    Genome genome;
+    Decoded genes;
+    string name;
+    Colours colours;
+    texture_genes.Genome ground, patches, cliff, shore;      // the shore is also the bed of the water
+    Pool liquid;                    // null: there is none. Its level is 0
+    Plant[] trees;                  // large ones: flora_genes.build
+    Plant[] covers;                 // small ones: flora_genes.to_cover
+    Animal[] animals;
+    weather.Climate weather;
+    float snow_from;                // above this height snow lies; 9999: nowhere
+    Town town;                      // null: nobody lives here
+    float start_x, start_z;         // a dry and gentle place to begin at
+    float strange;                  // 0 .. 1
+
+    // How high the land is
+    float height(float x, float z) {
+        float h = raw(x, z);
+        if (town == null) return h;
+        float off = far(x - town.x, z - town.z);
+        return off > town.reach * 1.6 ? h : lerp(town.y, h, math.smoothstep(town.reach, town.reach * 1.6, off));
+    }
+
+    // Without the flat place of a town
+    float raw(float x, float z) {
+        ClimateGenes c = genes.climate;
+        float across = [55.0, 90.0, 140.0, 210.0][c.scale];
+        float tall = min(genes_span(c.rough, 1.2, 30.0), across * 0.17);    // small hills aren't walls
+        int seed = c.seed * 131 + 7;
+        float u = x / across;
+        float v = z / across;
+        float n = 0.0;
+        switch! (Shape(c.shape)) {
+            case .Hills:    n = math.fbm2(u, v, 4, 2.0, 0.42, seed) * 1.3;
+            case .Dunes:    n = pow(1.0 - abs(math.noise2(u * 0.8 + math.noise2(u * 0.5, v * 0.5, seed + 3) * 0.4, v * 2.4, seed)), 2.0) * 1.3 - 0.7;
+            case .Terraces:
+                float t = (math.fbm2(u, v, 3, 2.0, 0.4, seed) + 1.0) * 3.5;
+                float step = floor(t);
+                n = (step + math.smoothstep(0.55, 0.95, t - step)) / 3.5 - 1.0;
+            case .Mesas:    n = math.smoothstep(0.02, 0.20, math.fbm2(u, v, 4, 2.0, 0.45, seed)) * 1.3 - 0.5 + math.noise2(u * 0.7, v * 0.7, seed + 1) * 0.2;
+            case .Ridges:   n = math.ridged2(u * 0.6, v * 0.6, 4, 2.0, 0.45, seed) * 1.7 - 0.7;
+            case .Islands:  n = math.smoothstep(-0.1, 0.6, math.fbm2(u, v, 4, 2.0, 0.45, seed)) * 1.7 - 0.6;
+            case .Flats:    n = math.fbm2(u, v, 3, 2.0, 0.4, seed) * 0.3;
+            case .Craters:
+                float f = math.worley2(u * 1.1, v * 1.1, 0.9, .Euclidean, .F1, seed);
+                n = math.smoothstep(0.1, 0.42, f) * 0.9 - math.smoothstep(0.42, 0.8, f) * 0.6 - 0.45 + math.noise2(u, v, seed) * 0.25;
+        }
+        float h = n * tall + math.noise2(x * 0.11, z * 0.11, seed + 5) * 0.22;
+        if (c.water < 3) return max(h + tall * 0.8, 0.0) + 0.8;                 // no water, so nothing below 0
+        return h + tall * lerp(0.55, -0.35, float(c.water - 3) / 12.0) + 0.3;
+    }
+
+    // Metres up on a metre along
+    float slope(float x, float z) {
+        float h = height(x, z);
+        return far(height(x + 0.7, z) - h, height(x, z + 0.7) - h) / 0.7;
+    }
+
+    // 0 to 1, as flora_genes.suits has it: above 0.95 is under water
+    float wetness(float x, float z) {
+        return wet_at(x, z, height(x, z));
+    }
+    float wet_at(float x, float z, float h) {
+        if (liquid != null && h < 0.0) return 1.0;
+        float w = genes_span(genes.climate.wet, 0.04, 0.86) + math.noise2(x * 0.017, z * 0.017, genes.climate.seed + 77) * 0.14;
+        if (liquid != null && h < 1.6) w += (1.6 - h) * 0.35;
+        return clamp(w, 0.0, liquid != null && h < 0.45 ? 0.93 : 0.88);
+    }
+    float warmth_at(float h) {
+        return clamp(genes_span(genes.climate.heat, 0.0, 1.0) - max(h - 12.0, 0.0) * 0.006, 0.0, 1.0);
+    }
+
+    // How much of its ground, patches, cliff and shore a place shows: 0 to 1 each, 1 together
+    float[] mix(float x, float z) {
+        return mix_at(x, z, height(x, z), slope(x, z));
+    }
+    float[] mix_at(float x, float z, float h, float up) {
+        float steep = math.smoothstep(0.62, 0.95, up);
+        float wet = liquid == null ? 0.0 : 1.0 - math.smoothstep(0.3, 1.3, h + math.noise2(x * 0.09, z * 0.09, 5) * 0.4);
+        float patch = math.smoothstep(0.12, 0.42, math.fbm2(x * 0.021, z * 0.021, 3, 2.0, 0.5, genes.climate.seed + 31));
+        if (town != null) patch = max(patch, 1.0 - math.smoothstep(8.0, 13.0, far(x - town.x, z - town.z)));
+        float low = (1.0 - steep) * (1.0 - wet);
+        return [low * (1.0 - patch), low * patch, steep, wet * (1.0 - steep)];
+    }
+
+    // A square of land, its corner at x, z, as four meshes to draw one after the other: ground, patches, cliff
+    // and shore, each with a texture of its own and see-through where the next one down is seen (g3d.Material.blend).
+    // null: there is none of it here. tile: metres that one picture covers
+    Land[] land(float x, float z, float size, int cells, float tile = 4) {
+        Grid g = grid(height, x, z, size, cells);
+        float[][] seen = [[], [], [], []];
+        float[] most = [0.0, 0.0, 0.0, 0.0];
+        for (int j = 0; j <= cells; j++) for (int i = 0; i <= cells; i++) {
+            float[] m = mix_at(x + i * g.step, z + j * g.step, g.at(i, j), g.slope(i, j));
+            float sum = m[0];
+            for (int k = 0; k < 4; k++) {               // what the ones above will leave of it
+                if (k > 0) sum += m[k];
+                float a = k == 0 ? 1.0 : m[k] < 0.004 ? 0.0 : m[k] / sum;
+                seen[k].push(a);
+                most[k] = max(most[k], a);
+            }
+        }
+        Land[] out = [];
+        for (int k = 0; k < 4; k++) out.push(most[k] > 0.0 ? sheet(g, seen[k], tile, 0.0, k == 2) : null);
+        return out;
+    }
+
+    // Trees and bushes on one square: at cx, cz squares of `size` metres from 0, 0. Always the same ones
+    Spot[] trees_in(int cx, int cz, float size = 16) {
+        Spot[] out = [];
+        if (trees.len == 0) return out;
+        math.Rng rng = dice(cx, cz, 1);
+        float close = genes_share3(genes.life.trees);
+        int tries = int(size * size * 0.085 * (close * close * 0.9 + 0.1) + rng.next_float());
+        for (int i = 0; i < tries; i++) {
+            float x = (float(cx) + rng.next_float()) * size;
+            float z = (float(cz) + rng.next_float()) * size;
+            float pick = rng.next_float();
+            float chance = rng.next_float();
+            Spot s = Spot{ .look = rng.next_int(0, 2), .x = x, .z = z, .yaw = rng.next_range(0.0, 360.0), .size = rng.next_range(0.75, 1.25) };
+            if (town != null && far(x - town.x, z - town.z) < town.reach + 3.0 || far(x - start_x, z - start_z) < 5.0) continue;
+            float h = height(x, z);
+            float up = slope(x, z);
+            float wet = wet_at(x, z, h);
+            float[] odds = [];
+            float sum = 0.0;
+            for (int k, Plant p : trees) {
+                float grove = 0.35 + math.smoothstep(-0.25, 0.45, math.noise2(x * 0.013, z * 0.013, genes.life.seed * 17 + k)) * 1.3;
+                float o = flora_genes.suits(p.genome, warmth_at(h), wet, altitude(h), up) * p.share * grove;
+                odds.push(o);
+                sum += o;
+            }
+            if (sum <= 0.0 || chance > sum * 1.6) continue;
+            pick *= sum;
+            for (int k, float o : odds) {
+                pick -= o;
+                if (pick <= 0.0 && o > 0.0) { s.species = k; break; }
+            }
+            s.size *= trees[s.species].size;
+            s.y = h - 0.05 - up * 0.15;
+            bool free = true;
+            for (Spot other : out) if (far(other.x - x, other.z - z) < 1.1 + 0.8 * (other.size + s.size)) { free = false; break; }
+            if (free) out.push(s);
+        }
+        return out;
+    }
+
+    // How much of a small plant grows at a place, 0 to 1: the density for groundcover.Cover.add
+    float cover_at(int i, float x, float z) {
+        float h = height(x, z);
+        if (liquid == null ? false : h < -1.4) return 0.0;
+        if (town != null && far(x - town.x, z - town.z) < town.reach * 0.6) return 0.0;
+        Plant p = covers[i];
+        float patch = math.smoothstep(-0.35, 0.35, math.noise2(x * 0.045, z * 0.045, genes.life.seed * 7 + i * 13) + p.share - 0.5);
+        if (patch <= 0.01) return 0.0;
+        bool reeds = flora_genes.kind(p.genome) == .Reed;
+        float wet = wet_at(x, z, h);
+        if (reeds) {
+            if (h < -0.9 || h > 0.15) return 0.0;
+            wet = 1.0;
+        } else if (h < 0.4 && liquid != null) return 0.0;
+        return clamp(flora_genes.suits(p.genome, warmth_at(h), wet, altitude(h), slope(x, z) * 0.9) * 1.8, 0.0, 1.0) * patch * p.share;
+    }
+
+    // The herds and flocks at home on one square, always the same ones
+    Herd[] herds_in(int cx, int cz, float size = 64) {
+        Herd[] out = [];
+        math.Rng rng = dice(cx, cz, 2);
+        for (int i, Animal a : animals) {
+            float x = (float(cx) + rng.next_float()) * size;
+            float z = (float(cz) + rng.next_float()) * size;
+            float chance = rng.next_float();
+            int count = imax(int(float(a.herd) * rng.next_range(0.6, 1.4) + 0.5), 1);
+            int seed = rng.next_int(1, 99999);
+            if (chance > a.share * size * size / 4096.0) continue;
+            float h = height(x, z);
+            bool under = liquid != null && h < -0.8;
+            if (a.role == .Swimmer ? !under : a.role != .Bird && (h < 0.3 || slope(x, z) > 0.8)) continue;
+            if (a.role != .Bird && town != null && far(x - town.x, z - town.z) < town.reach) continue;
+            float y = a.role == .Bird ? max(h, 0.0) + rng.next_range(5.0, 12.0) : a.role == .Swimmer ? h * 0.5 : h;
+            out.push(Herd{ .species = i, .count = count, .x = x, .y = y, .z = z, .seed = seed });
+        }
+        return out;
+    }
+
+    float altitude(float h) {
+        return clamp(genes_span(genes.climate.high, 0.0, 0.8) + max(h, 0.0) * 0.006, 0.0, 1.0);
+    }
+    float genes_span(int v, float low, float high) {
+        return lerp(low, high, float(v) / 15.0);
+    }
+    math.Rng dice(int cx, int cz, int what) {
+        return math.rng((cx * 73856093) ^ (cz * 19349663) ^ ((genes.life.seed * 64 + genes.climate.seed + 1) * 83492791) ^ (what * 15485863));
+    }
+}
+
+float genes_share3(int v) {
+    return float(v) / 7.0;
+}
+
+float far(float x, float z) {
+    return sqrt(x * x + z * z);
+}
+
+// For g3d.copies: those of one species that look alike, 8 floats each
+float[] places(Spot[] spots, int species, int look) {
+    float[] out = [];
+    for (Spot s : spots) {
+        if (s.species != species || s.look != look) continue;
+        float light = 0.9 + (s.size * 7.0 - floor(s.size * 7.0)) * 0.2;
+        for (float f : [s.x, s.y, s.z, s.yaw, s.size, light, light, light]) out.push(f);
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Making one
+// ---------------------------------------------------------------------------
+
+Kit kit(Genome g) {
+    Decoded d = decode(g);
+    math.Rng rng = math.rng(d.life.seed * 64 + d.climate.seed + 3);
+    Kit k = Kit{ .genome = g, .genes = d, .name = title(d), .colours = colours(g), .strange = d.life.strange < 6 ? 0.0 : d.life.strange == 6 ? 0.4 : 1.0, .trees = [], .covers = [], .animals = [] };
+    grounds(k, rng);
+    if (d.climate.water >= 3) k.liquid = pool(k);
+    k.weather = air(k);
+    float heat = float(d.climate.heat) / 15.0;
+    k.snow_from = k.strange > 0.0 || heat > 0.6 ? 9999.0 : heat < 0.14 ? -9999.0 : heat * 55.0;
+    begin(k, rng);
+    if (d.life.people > 3) settle(k, rng);
+    plants(k, rng);
+    beasts(k, rng);
+    return k;
+}
+
+// Texture genomes in the colours of the biome
+void grounds(Kit k, math.Rng rng) {
+    ClimateGenes c = k.genes.climate;
+    texture_genes.Family[] f = [];
+    if (k.strange > 0.0) f = [.Soil, .Moss, .Flesh, .Crystal, .Crust, .Scales, .Sand, .Litter];
+    else if (c.heat < 3) f = [.Snow, .Snow, .Ice, .Snow];
+    else if (c.wet > 11) f = [.Moss, .Litter, .Turf, .Soil];
+    else if (c.wet < 4) f = c.heat > 8 ? [.Sand, .Crust, .Gravel, .Sand] : [.Gravel, .Soil, .Turf, .Crust];
+    else f = [.Turf, .Turf, .Moss, .Turf];
+    int hue = k.genes.palette.ground_hue;
+    int near = shifted(k.colours.ground, rng.next_int(-2, 2), rng.next_bool() ? 0.8 : 1.15);
+    int glow = k.genes.palette.glow;
+    k.ground = ground_of(f[c.soil % f.len], k.colours.ground, rng, glow > 6 ? glow : 0, k.genes.palette.glow_hue);
+    texture_genes.Family[] second = k.strange > 0.0 ? f : c.heat < 3 ? [.Gravel, .Ice, .Rock, .Snow] : c.wet < 4 ? [.Gravel, .Crust, .Soil, .Sand] : [.Litter, .Soil, .Moss, .Gravel];
+    k.patches = ground_of(second[(c.soil / 4) % second.len], c.heat < 3 ? mixed(k.colours.ground, k.colours.rock, 0.5) : mixed(near, k.colours.rock, 0.35), rng, glow, k.genes.palette.glow_hue);
+    texture_genes.Family[] walls = k.strange > 0.0 ? [.Rock, .Crystal, .Strata, .Crust] : c.shape == int(Shape.Mesas) || c.wet < 4 ? [.Strata, .Rock, .Strata, .Strata] : [.Rock, .Rock, .Strata, .Rock];
+    k.cliff = ground_of(walls[(c.soil + 1) % 4], k.colours.rock, rng, glow, k.genes.palette.glow_hue);
+    k.shore = ground_of(c.heat < 3 ? .Ice : c.wet > 11 && k.strange == 0.0 ? .Soil : c.soil % 3 == 0 ? .Gravel : .Sand, mixed(k.colours.rock, k.strange > 0.0 ? k.colours.ground : 0xD8C49A, 0.6), rng, 0, 0);
+}
+
+texture_genes.Genome ground_of(texture_genes.Family family, int colour, math.Rng rng, int glow, int glow_hue) {
+    texture_genes.Genome g = texture_genes.coloured(texture_genes.random(rng, int(family), 0.0), texture.Recipe{}, colour);
+    texture_genes.Decoded d = texture_genes.decode(g);
+    d.surface.growth = 0;
+    d.surface.wear = 0;
+    d.structure.cracks = family == .Crust ? d.structure.cracks : 0;
+    d.structure.blotches = imin(d.structure.blotches, 4);
+    d.surface.glow = glow > 5 ? glow : 0;
+    d.colour.glow_hue = glow_hue;
+    return texture_genes.encode(d);
+}
+
+Pool pool(Kit k) {
+    ClimateGenes c = k.genes.climate;
+    Liquid kind = c.liquid > 3 ? Liquid(c.liquid - 2) : c.heat < 2 ? .Ice : .Water;
+    Pool p = Pool{ .kind = kind, .shallow = k.colours.shallow, .deep = k.colours.deep, .clear = 1.2 + float(15 - c.wet) * 0.35, .waves = float(c.waves * c.waves) * 0.012 * (0.5 + float(c.water) / 15.0) };
+    switch! (kind) {
+        case .Water: ;
+        case .Ice:   p.waves = 0.0; p.clear = 1.0; p.shallow = 0xD0E4F0; p.deep = 0x88B4D0;
+        case .Slime: p.waves *= 0.3; p.clear = 0.5;
+        case .Lava:  p.waves *= 0.2; p.clear = 0.05; p.shallow = 0xFF9030; p.deep = 0xE04810; p.glow = 1.0;
+        case .Glow:  p.glow = 0.7; p.shallow = k.colours.glow; p.deep = mixed(k.colours.glow, 0x000020, 0.65);
+        case .Milk:  p.clear = 0.2; p.shallow = mixed(k.colours.shallow, 0xFFFFFF, 0.75); p.deep = mixed(k.colours.shallow, 0xFFFFFF, 0.5);
+    }
+    return p;
+}
+
+weather.Climate air(Kit k) {
+    ClimateGenes c = k.genes.climate;
+    if (c.sky == 7) return weather.haze(k.name, mixed(k.colours.haze, 0x101018, 0.6));
+    float heat = float(c.heat) / 15.0;
+    float wet = float(c.wet) / 15.0;
+    bool lava = k.liquid != null && k.liquid.kind == .Lava;
+    weather.Climate w = c.sky == 6 ? weather.alien() : lava ? weather.volcanic() : heat < 0.28 ? weather.nordic() : heat > 0.6 && wet < 0.3 ? weather.desert() : heat > 0.66 ? weather.tropical() : weather.temperate();
+    float cloud = float(c.clouds) / 7.0;
+    float cold = clamp(1.0 - heat * 3.0, 0.0, 1.0);
+    w.name = k.name;
+    w.warm = lerp(-18.0, 34.0, heat);
+    w.seasons = float(c.seasons) * 2.2;
+    // Clear, Cloudy, Overcast, Foggy, Rain, Storm, Snow, Sandstorm, Ash
+    w.odds = [5.0 * (1.2 - cloud), 1.0 + 4.0 * cloud, 4.0 * cloud * (0.3 + wet), 2.0 * wet * cloud, 5.0 * wet * (1.0 - cold), 2.5 * wet * heat * float(c.wind) / 7.0, 5.0 * cold * (0.3 + wet), wet < 0.25 ? float(c.wind) * 0.3 : 0.0, lava ? 4.0 : 0.0];
+    float tint = c.sky == 6 ? 0.55 : 0.25;
+    w.day = w.day with { horizon = mixed(w.day.horizon, k.colours.haze, tint), zenith = mixed(w.day.zenith, shifted(k.colours.haze, 0, 0.6), tint * 0.7), ground = mixed(w.day.ground, k.colours.ground, 0.4) };
+    w.dusk = w.dusk with { horizon = mixed(w.dusk.horizon, k.colours.haze, tint * 0.6) };
+    w.night = w.night with { horizon = mixed(w.night.horizon, shifted(k.colours.haze, 0, 0.25), tint) };
+    if (c.sky == 6) w.nebula_color = k.colours.glow;
+    return w;
+}
+
+// Somewhere dry and gentle, as near to 0, 0 as there is one
+void begin(Kit k, math.Rng rng) {
+    float best = -9999.0;
+    for (int i = 0; i < 160; i++) {
+        float a = float(i) * 2.4;
+        float r = sqrt(float(i)) * 14.0;
+        float x = cos(a) * r;
+        float z = sin(a) * r;
+        float h = k.raw(x, z);
+        float well = (h < 0.8 ? h * 4.0 - 12.0 : 0.0) - min(k.slope(x, z), 2.0) * 5.0 - r * 0.02;
+        if (well > best) { best = well; k.start_x = x; k.start_z = z; }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Plants
+// ---------------------------------------------------------------------------
+
+const flora_genes.Kind[] LARGE = [.Broadleaf, .Conifer, .Palm, .Willow, .Bush, .Succulent, .Cactus, .Fern, .Snag];
+const flora_genes.Kind[] SMALL = [.Grass, .Flower, .Reed, .Fern, .Mushroom, .Bush, .Succulent];
+const flora_genes.Kind[] ODD = [.Mushroom, .Coral, .Crystal, .Vine, .Succulent, .Fern, .Palm, .Cactus, .Broadleaf, .Willow];
+const flora_genes.Kind[] ODD_SMALL = [.Grass, .Flower, .Mushroom, .Coral, .Fern, .Crystal, .Reed];
+
+void plants(Kit k, math.Rng rng) {
+    LifeGenes l = k.genes.life;
+    int n = l.trees == 0 ? 0 : 1 + (l.rich + 1) / 2;
+    int[] had = [];
+    for (int i = 0; i < n; i++) {
+        bool odd = rng.next_float() < k.strange;
+        int kind = pick(k, odd ? ODD : LARGE, had, odd, rng);
+        if (kind < 0) break;                            // nothing large grows here
+        had.push(kind);
+        k.trees.push(plant(k, kind, odd, i, rng));
+    }
+    n = l.cover == 0 ? 0 : 1 + (l.rich + l.cover) / 3;
+    had = [];
+    for (int i = 0; i < n; i++) {
+        bool odd = rng.next_float() < k.strange;
+        int kind = pick(k, odd ? ODD_SMALL : SMALL, had, odd, rng);
+        if (kind < 0) break;
+        had.push(kind);
+        Plant p = plant(k, kind, odd, i, rng);
+        p.share = clamp((kind == int(flora_genes.Kind.Grass) ? 1.0 : 0.55) * (0.35 + float(l.cover) / 9.0), 0.0, 1.0);
+        k.covers.push(p);
+    }
+}
+
+// A kind that grows in this climate, by chance; -1 if none does
+int pick(Kit k, flora_genes.Kind[] from, int[] had, bool odd, math.Rng rng) {
+    ClimateGenes c = k.genes.climate;
+    float[] odds = [];
+    float sum = 0.0;
+    for (flora_genes.Kind kind : from) {
+        flora_genes.Natural n = flora_genes.NATURAL[int(kind)];
+        bool reeds = kind == .Reed;
+        float o = odd ? 1.0 : inside(c.heat, n.warmth, n.warmth_to) * (reeds ? (k.liquid != null && k.liquid.kind == .Water ? 0.8 : 0.0) : inside(c.wet, n.water, n.water_to));
+        if (kind == .Snag) o *= 0.12;
+        if (kind == .Bush) o *= 0.6;
+        for (int h : had) if (h == int(kind)) o *= kind == .Grass || kind == .Reed ? 0.0 : 0.3;
+        odds.push(o);
+        sum += o;
+    }
+    float at = rng.next_float() * sum;
+    if (sum < 0.02) return -1;
+    for (int i, float o : odds) {
+        at -= o;
+        if (at <= 0.0 && o > 0.0) return int(from[i]);
+    }
+    return int(from[0]);
+}
+
+// 1 between two values of a gene, and less up to three outside of them
+float inside(int v, int low, int high) {
+    int off = v < low ? low - v : v > high ? v - high : 0;
+    return max(1.0 - float(off) / 3.5, 0.0);
+}
+
+Plant plant(Kit k, int kind, bool odd, int i, math.Rng rng) {
+    PaletteGenes p = k.genes.palette;
+    ClimateGenes c = k.genes.climate;
+    flora_genes.Decoded d = flora_genes.decode(flora_genes.random(rng, kind, odd ? 1.0 : 0.0));
+    flora_genes.Kind what = flora_genes.Kind(kind);
+    int off = odd ? 1 + p.variety / 3 : (p.variety + 1) / 3;
+    int hue = (p.leaf_hue + rng.next_int(-off, off)) & 31;
+    if (odd && rng.next_int(0, 7) < p.variety) hue = rng.next_bool() ? p.glow_hue : (p.leaf_hue + 16) & 31;
+    if (what == .Mushroom && !odd) hue = d.leaf.hue;
+    d.leaf = d.leaf with { hue = hue, sat = genes.clampi(p.leaf_sat + rng.next_int(-1, odd ? 1 : 0), what == .Mushroom ? 0 : 1, 3), val = genes.clampi(p.leaf_val + (what == .Conifer ? -1 : 0) + rng.next_int(-1, 1), 1, 7), glow = odd && p.glow > 5 && rng.next_bool() ? p.glow : 0 };
+    d.form.height = genes.clampi(rng.next_int(7, 11) + k.genes.life.giant - 3 + k.genes.life.trees / 4, 2, 15);
+    if (odd) d.form.levels = imin(d.form.levels, 2);
+    bool wet = d.habit.water >= 14;
+    d.habit = d.habit with {
+        warmth = genes.clampi(c.heat + rng.next_int(-1, 1), 0, 15), altitude = genes.clampi(c.high + rng.next_int(-1, 2), 0, 15), tolerance = genes.clampi(d.habit.tolerance, 3, 7), slope = genes.clampi(d.habit.slope, 2, 6),
+        water = what == .Reed || (wet && odd && k.liquid != null) ? 15 : genes.clampi(c.wet + rng.next_int(-2, 2), 0, 13), density = genes.clampi(d.habit.density, 3, 7)
+    };
+    flora_genes.Genome g = flora_genes.encode(d);
+    return Plant{ .genome = g, .name = flora_genes.describe(g), .share = pow(0.72, i), .size = 1.0 };
+}
+
+// ---------------------------------------------------------------------------
+// Animals
+// ---------------------------------------------------------------------------
+
+// Where the animals of Earth live: genes from .. to
+struct Native {
+    string name;
+    Role role;
+    int heat, heat_to, wet, wet_to;
+    int herd;
+    bool shore;                     // only with water
+}
+const Native[] NATIVES = [
+    Native{"deer", .Grazer, 3, 10, 5, 12, 6, false}, Native{"cow", .Grazer, 5, 11, 5, 10, 7, false}, Native{"sheep", .Grazer, 4, 9, 4, 9, 9, false},
+    Native{"horse", .Grazer, 4, 13, 2, 8, 6, false}, Native{"boar", .Grazer, 5, 13, 6, 14, 4, false}, Native{"goat", .Grazer, 3, 14, 1, 8, 5, false},
+    Native{"ibex", .Grazer, 1, 8, 2, 8, 5, false}, Native{"chamois", .Grazer, 1, 7, 3, 9, 6, false},
+    Native{"wolf", .Hunter, 0, 9, 2, 11, 4, false}, Native{"fox", .Hunter, 1, 14, 1, 11, 1, false}, Native{"bear", .Hunter, 0, 9, 4, 12, 1, false},
+    Native{"crocodile", .Hunter, 11, 15, 8, 15, 3, true}, Native{"snake", .Hunter, 9, 15, 0, 15, 1, false},
+    Native{"eagle", .Bird, 0, 14, 0, 11, 1, false}, Native{"crow", .Bird, 2, 12, 1, 12, 7, false}, Native{"robin", .Bird, 4, 12, 5, 14, 5, false},
+    Native{"gull", .Bird, 0, 13, 0, 15, 9, true}, Native{"duck", .Bird, 2, 13, 5, 15, 6, true},
+    Native{"shark", .Swimmer, 8, 15, 0, 15, 2, true}, Native{"trout", .Swimmer, 1, 10, 0, 15, 8, true}, Native{"koi", .Swimmer, 7, 15, 0, 15, 8, true},
+    Native{"lizard", .Crawler, 9, 15, 0, 12, 3, false}, Native{"beetle", .Crawler, 5, 15, 2, 15, 4, false}, Native{"ant", .Crawler, 6, 15, 1, 13, 9, false}, Native{"spider", .Crawler, 6, 15, 0, 14, 2, false}
+];
+
+// Plants first, then those that eat them, then few that eat those
+void beasts(Kit k, math.Rng rng) {
+    LifeGenes l = k.genes.life;
+    int food = (k.trees.len > 0 ? 1 + l.trees / 3 : 0) + (k.covers.len > 0 ? 1 + l.cover / 2 : 0);
+    int grazers = imin((l.beasts + 2) / 2, food);
+    int hunters = imin((l.hunters + 1) / 3, (grazers + 1) / 2);
+    add(k, .Grazer, grazers, rng);
+    add(k, .Hunter, hunters, rng);
+    add(k, .Bird, imin((l.birds + 1) / 3, food + 1), rng);
+    if (k.liquid != null && (k.strange > 0.0 || k.liquid.kind == .Water)) add(k, .Swimmer, (l.swimmers + 1) / 3, rng);
+    add(k, .Crawler, (l.insects + 1) / 3, rng);
+}
+
+void add(Kit k, Role role, int n, math.Rng rng) {
+    ClimateGenes c = k.genes.climate;
+    LifeGenes l = k.genes.life;
+    string[] had = [];
+    for (int i = 0; i < n; i++) {
+        fauna_genes.Genome g;
+        string name = "";
+        int herd = 3;
+        if (rng.next_float() < k.strange) {
+            int[] plans = role == .Bird ? [1] : role == .Swimmer ? [2] : role == .Crawler ? [5, 3, 5] : role == .Hunter ? [0, 3, 0, 4] : [0, 0, 5, 3];
+            g = fauna_genes.random_wild(rng, plans[rng.next_int(0, plans.len - 1)], true);
+            herd = role == .Grazer || role == .Swimmer ? 6 : role == .Bird ? 7 : 2;
+        } else {
+            float[] odds = [];
+            float sum = 0.0;
+            for (Native m : NATIVES) {
+                float o = m.role != role || (m.shore && k.liquid == null) ? 0.0 : inside(c.heat, m.heat, m.heat_to) * inside(c.wet, m.wet, m.wet_to);
+                for (string h : had) if (h == m.name) o = 0.0;
+                odds.push(o);
+                sum += o;
+            }
+            if (sum < 0.02) return;
+            float at = rng.next_float() * sum;
+            int which = 0;
+            for (int j, float o : odds) {
+                at -= o;
+                if (at <= 0.0 && o > 0.0) { which = j; break; }
+            }
+            name = NATIVES[which].name;
+            had.push(name);
+            herd = NATIVES[which].herd;
+            g = fauna_genes.mutate(fauna_genes.preset(NATIVES[which].name), rng, 0.10);
+        }
+        g = suited(k, g, role, rng);
+        herd = imax(int(float(herd) * lerp(0.4, 1.7, genes_share3(l.herd)) + 0.5), 1);
+        k.animals.push(Animal{ .genome = g, .name = name == "" ? fauna_genes.describe(g) : name, .role = role, .herd = herd, .share = role == .Hunter ? 0.22 : role == .Grazer ? 0.5 : 0.4 });
+    }
+}
+
+// What the climate and the colours of the ground make of it
+fauna_genes.Genome suited(Kit k, fauna_genes.Genome g, Role role, math.Rng rng) {
+    ClimateGenes c = k.genes.climate;
+    LifeGenes l = k.genes.life;
+    fauna_genes.Decoded d = fauna_genes.decode(g);
+    d.body.scale = genes.clampi(d.body.scale + (l.size - 3) * (role == .Crawler ? 1 : 2) / 2, 0, 15);
+    if (c.heat < 4 && role != .Swimmer && role != .Crawler) {           // round, with fur and short ears
+        d.body.bulk = imin(d.body.bulk + 2, 15);
+        d.body.limb_len = imax(d.body.limb_len - 1, 0);
+    }
+    if (c.heat > 11 && (role == .Grazer || role == .Hunter)) {
+        d.body.bulk = imax(d.body.bulk - 1, 0);
+        d.body.limb_len = imin(d.body.limb_len + 2, 15);
+    }
+    if (rng.next_int(0, 7) < l.hidden && role != .Swimmer) {            // hard to see
+        genes.ColourGenes h = genes.colour_genes(rgb(mixed(c.wet > 10 && role != .Grazer ? k.colours.leaf : k.colours.ground, k.colours.rock, 0.35)), 31);
+        d.coat = d.coat with { primary_hue = h.hue, primary_sat = imin(h.sat, 2), primary_val = h.val, secondary_hue = h.hue / 2, secondary_sat = imin(h.sat, 1), secondary_val = imax(h.val - 2, 0) };
+    }
+    if (k.strange == 0.0) d.coat.tex_effects = 0;
+    else if (rng.next_bool()) d.coat = d.coat with { accent_hue = k.genes.palette.glow_hue / 2, secondary_hue = k.genes.palette.leaf_hue / 2 };
+    fauna_genes.Diet eats = role == .Grazer ? .Herbivore : role == .Hunter ? .Carnivore : role == .Bird ? .Insectivore : role == .Swimmer ? .Filter : .Scavenger;
+    d.behavior = d.behavior with { diet = int(eats), thermal_pref = c.heat / 2, sociality = genes.clampi(3 + l.herd * 2, 0, 15), aggression = role == .Hunter ? rng.next_int(9, 15) : rng.next_int(0, 6), boldness = role == .Hunter ? rng.next_int(8, 15) : rng.next_int(1, 9) };
+    return fauna_genes.encode(d);
+}
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+void settle(Kit k, math.Rng rng) {
+    LifeGenes l = k.genes.life;
+    float reach = [28.0, 38.0, 58.0, 58.0][l.people - 4];
+    float best = -9999.0;
+    Town t = Town{ .reach = reach, .houses = [] };
+    for (int i = 0; i < 90; i++) {                      // flat, dry, near the start and not far from water
+        float a = float(i) * 2.4 + 1.0;
+        float r = 30.0 + sqrt(float(i)) * 16.0;
+        float x = k.start_x + cos(a) * r;
+        float z = k.start_z + sin(a) * r;
+        float h = k.raw(x, z);
+        float off = 0.0;
+        float low = h;
+        for (int j = 0; j < 6; j++) {
+            float y = k.raw(x + cos(j * 1.047) * reach * 0.8, z + sin(j * 1.047) * reach * 0.8);
+            off = max(off, abs(y - h));
+            low = min(low, y);
+        }
+        float well = -off - r * 0.02 - (low < 0.5 ? (0.5 - low) * 5.0 : 0.0) - (h < 1.2 ? 30.0 : 0.0) - max(h - 12.0, 0.0) * 0.2;
+        if (well > best) { best = well; t.x = x; t.z = z; t.y = h; }
+    }
+    if (best < -26.0) return;                           // nobody could build here
+    t.culture = people(k, rng);
+    building_genes.Genome first = building_genes.random(rng, -1, int(t.culture), 0.0);
+    if (k.strange > 0.5) first = building_genes.random(rng, -1, int(t.culture), 1.0);
+    building_genes.Use[] middle = l.people == 4 ? [.Shrine] : l.people == 5 ? [.Temple] : [.Temple, .Market, .Hall];
+    for (int i, building_genes.Use u : middle) {
+        float a = TAU * float(i) / middle.len;
+        float r = middle.len == 1 ? 0.0 : 15.0;
+        t.houses.push(House{ .genome = building_genes.neighbour(first, rng, int(u)), .x = t.x + sin(a) * r, .y = t.y, .z = t.z + cos(a) * r, .yaw = a * 180.0 / PI + 180.0 });
+    }
+    for (int ring = 0; ring < 2; ring++) {
+        float r = ring == 0 ? (middle.len == 1 ? 21.0 : 34.0) : 52.0;
+        if (r > reach) break;
+        int n = int(TAU * r / 19.0);
+        for (int i = 0; i < n; i++) {
+            if (rng.next_float() < 0.12) continue;      // a gap, to go through
+            float a = TAU * (float(i) + ring * 0.5) / n;
+            t.houses.push(House{ .genome = building_genes.neighbour(first, rng), .x = t.x + sin(a) * r, .y = t.y, .z = t.z + cos(a) * r, .yaw = a * 180.0 / PI + 180.0 });
+        }
+    }
+    k.town = t;
+}
+
+building_genes.Culture people(Kit k, math.Rng rng) {
+    ClimateGenes c = k.genes.climate;
+    if (k.strange > 0.0) return building_genes.Culture(building_genes.EARTH + k.genes.life.culture % 4);
+    float[] odds = [];
+    float sum = 0.0;
+    for (int i = 0; i < building_genes.EARTH; i++) {
+        float o = pow(building_genes.suits(building_genes.Culture(i), float(c.heat) / 15.0, float(c.wet) / 15.0, float(c.high) / 15.0), 3.0);
+        odds.push(o);
+        sum += o;
+    }
+    float at = float(k.genes.life.culture) / 32.0 * sum;
+    for (int i, float o : odds) {
+        at -= o;
+        if (at < 0.0) return building_genes.Culture(i);
+    }
+    return .English;
+}
+
+// ---------------------------------------------------------------------------
+// Several of them side by side
+// ---------------------------------------------------------------------------
+
+// Lays biomes over an endless land, each where it is as warm and as wet as it likes it
+class Atlas {
+    Kit[] kits;
+    float size;                     // of one region, in metres
+    int seed;
+
+    // How much of each kit there is at a place, 1 together. Mostly it is all one
+    float[] shares(float x, float z) {
+        float u = x / size;
+        float v = z / size;
+        float warm = 0.5 + math.fbm2(u, v, 2, 2.0, 0.4, seed) * 0.95;
+        float wet = 0.5 + math.fbm2(u, v, 2, 2.0, 0.4, seed + 1) * 0.95;
+        float[] off = [];
+        float least = 99.0;
+        for (int i, Kit k : kits) {
+            float dx = (float(k.genes.climate.heat) + 0.5) / 16.0 - warm;
+            float dz = (float(k.genes.climate.wet) + 0.5) / 16.0 - wet;
+            float o = far(dx, dz) + float(i) * 0.0001;
+            off.push(o);
+            least = min(least, o);
+        }
+        float sum = 0.0;
+        float[] out = [];
+        for (float o : off) {
+            float s = max(1.0 - (o - least) / 0.07, 0.0);
+            out.push(s * s);
+            sum += s * s;
+        }
+        for (int i = 0; i < out.len; i++) out[i] /= sum;
+        return out;
+    }
+
+    // The kit that has most of a place
+    int at(float x, float z) {
+        int best = 0;
+        float[] s = shares(x, z);
+        for (int i, float v : s) if (v > s[best]) best = i;
+        return best;
+    }
+
+    float height(float x, float z) {
+        float h = 0.0;
+        for (int i, float s : shares(x, z)) if (s > 0.0) h += s * kits[i].height(x, z);
+        return h;
+    }
+
+    // Trees of one kit, thinner towards its neighbours
+    Spot[] trees_in(int kit, int cx, int cz, float size = 16) {
+        Spot[] out = [];
+        if (shares((float(cx) + 0.5) * size, (float(cz) + 0.5) * size)[kit] <= 0.0) return out;
+        for (Spot s : kits[kit].trees_in(cx, cz, size)) {
+            float chance = s.yaw / 360.0;
+            if (shares(s.x, s.z)[kit] > chance) out.push(s with { y = s.y - kits[kit].height(s.x, s.z) + height(s.x, s.z) });
+        }
+        return out;
+    }
+
+    float cover_at(int kit, int i, float x, float z) {
+        float s = shares(x, z)[kit];
+        return s <= 0.0 ? 0.0 : s * kits[kit].cover_at(i, x, z);
+    }
+}
+
+// Towns stand in the middle of a biome of their own, so an atlas has none
+Atlas atlas(Genome[] all, float size = 700, int seed = 1) {
+    Atlas a = Atlas{ .kits = [], .size = size, .seed = seed };
+    for (Genome g : all) {
+        Kit k = kit(g);
+        k.town = null;
+        a.kits.push(k);
+    }
+    return a;
+}
+
+// ---------------------------------------------------------------------------
+// Meshes of the land
+// ---------------------------------------------------------------------------
+
+signature float Field(float x, float z);
+
+// 12 floats a corner, as g3d.mesh and loki:sdf have them
+class Land {
+    float[] vertices;
+    int[] indices;
+}
+
+// Heights, with one more all around for the normals
+class Grid {
+    float x, z, step;
+    int cells;
+    float[] h;
+
+    float at(int i, int j) { return h[(j + 1) * (cells + 3) + i + 1]; }
+    // Metres up on a metre along
+    float slope(int i, int j) { return far(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) / (step * 2.0); }
+}
+
+Grid grid(Field height, float x, float z, float size, int cells) {
+    Grid g = Grid{ .x = x, .z = z, .step = size / cells, .cells = cells, .h = [] };
+    for (int j = -1; j <= cells + 1; j++) for (int i = -1; i <= cells + 1; i++) g.h.push(height(x + i * g.step, z + j * g.step));
+    return g;
+}
+
+// seen: the alpha of each corner. Squares without any are left out. wall: the texture hangs on it, instead of
+// lying on it, so that layers of rock are level
+Land sheet(Grid g, float[] seen, float tile, float lift, bool wall = false) {
+    Land l = Land{ .vertices = [], .indices = [] };
+    int wide = g.cells + 1;
+    for (int j = 0; j < wide; j++) for (int i = 0; i < wide; i++) {
+        float nx = g.at(i - 1, j) - g.at(i + 1, j);
+        float nz = g.at(i, j - 1) - g.at(i, j + 1);
+        float ny = g.step * 2.0;
+        float len = sqrt(nx * nx + ny * ny + nz * nz);
+        float px = g.x + i * g.step;
+        float pz = g.z + j * g.step;
+        float u = wall ? (px + pz) * 0.7 : px;
+        float v = wall ? -g.at(i, j) : pz;
+        for (float f : [px, g.at(i, j) + lift, pz, nx / len, ny / len, nz / len, u / tile, v / tile, 1.0, 1.0, 1.0, seen[j * wide + i]]) l.vertices.push(f);
+    }
+    for (int j = 0; j < g.cells; j++) for (int i = 0; i < g.cells; i++) {
+        int a = j * wide + i;
+        int b = a + wide;
+        if (seen[a] + seen[a + 1] + seen[b] + seen[b + 1] <= 0.0) continue;
+        for (int c : [a, b, a + 1, a + 1, b, b + 1]) l.indices.push(c);
+    }
+    return l;
+}
+
+// A square of any land, its corner at x, z. share: how much of it is seen, as the alpha of its corners, for
+// a texture that lies over another one (null: all of it). lift: metres above the land
+Land land(Field height, float x, float z, float size, int cells, float tile = 4, Field share = null, float lift = 0) {
+    Grid g = grid(height, x, z, size, cells);
+    float[] seen = [];
+    for (int j = 0; j <= cells; j++) for (int i = 0; i <= cells; i++) seen.push(share == null ? 1.0 : clamp(share(x + i * g.step, z + j * g.step), 0.0, 1.0));
+    return sheet(g, seen, tile, lift);
+}
+
+// ---------------------------------------------------------------------------
+// Colours
+// ---------------------------------------------------------------------------
+
+genes.Rgb rgb(int c) {
+    return genes.Rgb{ float((c >> 16) & 255) / 255.0, float((c >> 8) & 255) / 255.0, float(c & 255) / 255.0 };
+}
+
+int mixed(int a, int b, float t) {
+    return weather.mix(a, b, t);
+}
+
+// Another hue, by steps of 11 degrees, and lighter or darker
+int shifted(int c, int hue, float light) {
+    genes.ColourGenes h = genes.colour_genes(rgb(c), 31);
+    genes.Rgb turned = hue == 0 ? rgb(c) : genes.colour((h.hue + hue) & 31, 31, h.sat, h.val);
+    return genes.packed(genes.Rgb{ clamp(turned.r * light, 0.0, 1.0), clamp(turned.g * light, 0.0, 1.0), clamp(turned.b * light, 0.0, 1.0) });
+}
+
+// ---------------------------------------------------------------------------
+// Chance, and what comes of parents
+// ---------------------------------------------------------------------------
+
+// The same climate as it would look on Earth
+Genome natural(Genome g, math.Rng rng) {
+    Decoded d = decode(g);
+    ClimateGenes c = d.climate;
+    PaletteGenes p = d.palette;
+    bool cold = c.heat < 3;
+    bool dry = c.wet < 4;
+    bool bog = c.wet > 12;
+    p = p with {
+        leaf_hue = dry ? rng.next_int(5, 7) : c.heat < 6 ? rng.next_int(8, 11) : rng.next_int(7, 9), leaf_sat = dry || c.heat < 6 ? 1 : 2, leaf_val = c.heat < 6 ? rng.next_int(2, 3) : rng.next_int(2, 4),
+        rock_hue = rng.next_int(0, 3), rock_sat = dry && c.heat > 8 ? rng.next_int(1, 2) : rng.next_int(0, 1), rock_val = rng.next_int(3, 5),
+        liquid_hue = bog ? rng.next_int(6, 12) : rng.next_int(15, 18), liquid_sat = bog ? 1 : 2, haze_hue = rng.next_int(17, 19), haze_sat = rng.next_int(0, 1), variety = rng.next_int(0, 5), glow = 0
+    };
+    if (cold) p = p with { ground_hue = 18, ground_sat = 0, ground_val = 7 };
+    else if (dry) p = p with { ground_hue = rng.next_int(2, 3), ground_sat = c.heat > 8 ? 2 : 1, ground_val = rng.next_int(4, 6) };
+    else if (bog) p = p with { ground_hue = rng.next_int(3, 7), ground_sat = 1, ground_val = 2 };
+    else p = p with { ground_hue = rng.next_int(6, 8), ground_sat = rng.next_int(1, 2), ground_val = rng.next_int(3, 4) };
+    d.climate = c with { liquid = 0, sky = 0 };
+    d.palette = p;
+    d.life = d.life with { strange = 0 };
+    if (dry) d.life.trees = imin(d.life.trees, 3);
+    if (cold) d.life = d.life with { trees = imin(d.life.trees, 2), rich = imin(d.life.rich, 3) };
+    return encode(d);
+}
+
+// strange: how often one is out of this world, 0 to 1
+Genome random(math.Rng rng, float strange = 0.2) {
+    Genome g = Genome{ .climate = genes.random(rng), .palette = genes.random(rng), .life = genes.random(rng) };
+    if (rng.next_float() >= strange) return natural(g, rng);
+    LifeGenes l = genes.decode<LifeGenes>(LIFE, g.life);
+    l.strange = rng.next_float() < 0.35 ? 6 : 7;
+    return g with { life = genes.encode(LIFE, l) };
+}
+
+Genome crossover(Genome a, Genome b, math.Rng rng, bool blend = true) {
+    return Genome{ .climate = genes.cross(CLIMATE, a.climate, b.climate, rng, blend), .palette = genes.cross(PALETTE, a.palette, b.palette, rng, blend), .life = genes.cross(LIFE, a.life, b.life, rng, blend) };
+}
+
+// exotic: a biome of Earth may also become a strange one
+Genome mutate(Genome g, math.Rng rng, float rate = 0.08, float drama = 0.0, bool exotic = false) {
+    genes.Drift d = genes.Drift{ .rate = rate, .drama = drama, .exotic = exotic };
+    return Genome{ .climate = genes.mutate(CLIMATE, g.climate, rng, d), .palette = genes.mutate(PALETTE, g.palette, rng, d), .life = genes.mutate(LIFE, g.life, rng, d) };
+}
+
+Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, float drama = 0.0, bool exotic = false) {
+    return mutate(crossover(a, b, rng), rng, mutation_rate, drama, exotic);
+}
+
+// 0 to 1 by what the genes mean
+float similarity(Genome a, Genome b) {
+    return genes.likeness(CLIMATE, a.climate, b.climate) * 0.4 + genes.likeness(PALETTE, a.palette, b.palette) * 0.3 + genes.likeness(LIFE, a.life, b.life) * 0.3;
+}
+
+string to_hex(Genome g) {
+    return genes.to_hex(all(g));
+}
+
+Genome! from_hex(string s) {
+    return of(try genes.from_hex(s, 3));
+}
+
+// The rules that make a world from its genes. When they change, the same genes are another world
+const int VERSION = 1;
+
+// The text to share a world with: the version and the genes
+string to_code(Genome g) {
+    return format("{}.{}", VERSION, to_hex(g));
+}
+
+// Fails with .Invalid for what is no code, and for one with other rules
+Genome! from_code(string s) {
+    string[] parts = strings.split(s, ".");
+    if (parts.len != 2 || (parse_int(parts[0]) catch -1) != VERSION) return error(.Invalid, format("a world is written as {}. and 48 letters", VERSION));
+    return try from_hex(parts[1]);
+}
+
+// ---------------------------------------------------------------------------
+// Presets
+// ---------------------------------------------------------------------------
+
+// Genes and colours, 0xRRGGBB
+struct Place {
+    string name;
+    int heat, wet, high, rough, scale;
+    Shape shape;
+    int water, liquid;
+    int ground, leaf, rock, pool, haze;
+    int trees, cover, people, strange, soil, sky;
+}
+const Place[] PLACES = [
+    Place{"forest", 7, 8, 4, 6, 1, .Hills, 5, 0,            0x587832, 0x4C7830, 0x8A8680, 0x3A8098, 0xB4CCE0, 6, 5, 4, 0, 0, 0},
+    Place{"meadow", 7, 7, 3, 4, 2, .Hills, 4, 0,            0x6A9038, 0x5C8C34, 0x989088, 0x3A80A0, 0xB8D0E4, 1, 7, 6, 0, 1, 0},
+    Place{"taiga", 4, 7, 5, 8, 2, .Hills, 6, 0,             0x5C6A3C, 0x34583C, 0x7C7C7C, 0x2C6078, 0xB8C8D4, 7, 3, 4, 0, 2, 0},
+    Place{"snowy", 1, 7, 6, 8, 2, .Ridges, 4, 0,            0xF0F4FA, 0x3C5C48, 0x7C848C, 0x5C9CC0, 0xD0DCE8, 2, 0, 4, 0, 0, 0},
+    Place{"alps", 5, 8, 11, 15, 3, .Ridges, 5, 0,           0x5C8038, 0x3C6838, 0x8C8C8C, 0x2C88A0, 0xBCD0E4, 4, 6, 5, 0, 1, 0},
+    Place{"steppe", 6, 4, 4, 3, 3, .Flats, 3, 0,            0xA09850, 0x8C8C48, 0x988C78, 0x4C8090, 0xD0D0C0, 1, 7, 5, 0, 1, 0},
+    Place{"savanna", 12, 5, 4, 4, 3, .Flats, 4, 0,          0xB89850, 0x8C9040, 0xA87C54, 0x6C8468, 0xE0D0B0, 2, 6, 5, 0, 3, 0},
+    Place{"desert", 14, 0, 3, 8, 1, .Dunes, 0, 0,           0xDCB870, 0x7C9058, 0xB87848, 0x3C9098, 0xE8D4B0, 1, 1, 5, 0, 0, 0},
+    Place{"canyon", 12, 2, 7, 13, 1, .Mesas, 4, 0,          0xC88850, 0x848C48, 0xB05C38, 0x7C6C4C, 0xE8C8A0, 2, 2, 5, 0, 1, 0},
+    Place{"swamp", 9, 15, 0, 2, 0, .Flats, 9, 0,            0x4C5028, 0x5C7034, 0x605C50, 0x60683C, 0xB0B898, 5, 6, 4, 0, 0, 0},
+    Place{"jungle", 14, 13, 3, 8, 1, .Hills, 6, 0,          0x486428, 0x388428, 0x747468, 0x3C8C80, 0xB0D8D0, 7, 7, 5, 0, 1, 0},
+    Place{"coast", 11, 7, 0, 6, 2, .Islands, 10, 0,         0x7C9C48, 0x5C8C3C, 0xB0A48C, 0x30B0B8, 0xB0DCEC, 3, 4, 6, 0, 1, 0},
+    Place{"volcanic", 14, 2, 8, 14, 2, .Craters, 5, 5,      0x3C3434, 0x605C38, 0x2C2828, 0xFF7020, 0x8C4C38, 1, 1, 0, 0, 1, 0},
+    Place{"seabed", 11, 10, 0, 7, 0, .Hills, 0, 0,          0xC8C090, 0xE06080, 0x7C7C70, 0x2890A8, 0x2C7C98, 5, 6, 0, 7, 6, 7},
+    Place{"crystal_cave", 4, 5, 6, 9, 0, .Terraces, 5, 6,   0x4C4860, 0x70A8E0, 0x605C80, 0x50D8F0, 0x3C3C64, 5, 2, 0, 7, 3, 7},
+    Place{"mushroom", 8, 13, 2, 5, 1, .Hills, 6, 4,         0x7C6480, 0xD05868, 0x6C6478, 0x78A84C, 0xC0A8D0, 6, 6, 4, 6, 1, 0},
+    Place{"geyser", 6, 8, 7, 5, 0, .Terraces, 6, 7,         0xD8CCA8, 0x7C8C54, 0xC89868, 0x40B8B0, 0xE0E4E4, 1, 2, 0, 0, 1, 0},
+    Place{"glowwood", 8, 11, 3, 6, 1, .Hills, 6, 6,         0x203C44, 0x2C7C78, 0x34344C, 0x30E0D0, 0x243C5C, 7, 6, 5, 7, 1, 6},
+    Place{"violet_moor", 5, 11, 4, 4, 2, .Hills, 7, 7,      0x6C4C7C, 0xA05CB0, 0x54506C, 0x9C84C8, 0xC8A8D8, 3, 7, 5, 7, 1, 6}
+];
+
+string[] preset_names() {
+    return [p.name for p in PLACES];
+}
+
+// A forest for a name that it doesn't know. seed: another one of its kind
+Genome preset(string name, int seed = 1) {
+    Place at = PLACES[0];
+    for (Place p : PLACES) if (p.name == lower(name)) at = p;
+    int own = seed * 977 + 5;                           // each has its own chances
+    for (int i = 0; i < at.name.len; i++) own = (own * 31 + int(at.name[i])) & 0xFFFFFF;
+    math.Rng rng = math.rng(own);
+    genes.ColourGenes ground = genes.colour_genes(rgb(at.ground), 31);
+    genes.ColourGenes leaf = genes.colour_genes(rgb(at.leaf), 31);
+    genes.ColourGenes rock = genes.colour_genes(rgb(at.rock), 31);
+    genes.ColourGenes water = genes.colour_genes(rgb(at.pool), 31);
+    genes.ColourGenes haze = genes.colour_genes(rgb(at.haze), 31);
+    bool glows = at.liquid == 6 || at.sky == 6;
+    return encode(Decoded{
+        .climate = ClimateGenes{ .heat = at.heat, .wet = at.wet, .high = at.high, .rough = at.rough, .scale = at.scale, .shape = int(at.shape), .water = at.water, .liquid = at.liquid, .waves = at.name == "coast" ? 6 : 3, .wind = 3, .clouds = 3, .seasons = 3, .soil = at.soil, .sky = at.sky, .seed = rng.next_int(0, 63) },
+        .palette = PaletteGenes{
+            .ground_hue = ground.hue, .ground_sat = ground.sat, .ground_val = ground.val, .leaf_hue = leaf.hue, .leaf_sat = imax(leaf.sat, 1), .leaf_val = leaf.val, .rock_hue = rock.hue, .rock_sat = rock.sat, .rock_val = rock.val,
+            .liquid_hue = water.hue, .liquid_sat = imax(water.sat, 1), .haze_hue = haze.hue, .haze_sat = haze.sat, .variety = at.strange > 5 ? 5 : 3, .glow = glows ? 6 : 0, .glow_hue = water.hue
+        },
+        .life = LifeGenes{ .rich = 4, .trees = at.trees, .cover = at.cover, .giant = at.name == "jungle" ? 5 : 3, .beasts = 4, .size = 3, .hunters = 3, .birds = at.sky == 7 ? 0 : 4, .swimmers = 4, .insects = 3, .herd = 3, .hidden = 3, .strange = at.strange, .people = at.people, .culture = rng.next_int(0, 31), .seed = rng.next_int(0, 63) }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// In words
+// ---------------------------------------------------------------------------
+
+const string[] HUES = ["red", "orange", "golden", "lime", "green", "jade", "cyan", "azure", "blue", "violet", "magenta", "rose"];
+
+// The kind of land that it is
+string title(Decoded d) {
+    ClimateGenes c = d.climate;
+    LifeGenes l = d.life;
+    if (c.sky == 7) return l.trees > 4 ? "cavern forest" : "cavern";
+    if (c.water > 9 && c.shape == int(Shape.Islands) && c.heat > 2) return c.water > 11 ? "archipelago" : "coast";
+    if (c.water > 11) return c.heat < 3 ? "ice floes" : "lakeland";
+    if (c.liquid == 5 && c.water > 2) return "volcanic land";
+    if (c.heat < 3) return c.high > 9 ? "ice peaks" : "tundra";
+    if (c.high > 10 && c.rough > 9) return "mountains";
+    if (c.wet > 12) return c.heat > 10 ? (l.trees > 3 ? "jungle" : "marsh") : l.trees > 3 ? "swamp" : "moor";
+    if (c.wet < 4 || (c.wet < 5 && c.heat < 10 && l.trees < 3)) return c.shape == int(Shape.Mesas) ? "canyons" : c.heat > 9 ? "desert" : "steppe";
+    if (l.trees > 4) return c.heat < 6 ? "taiga" : c.heat > 11 && c.wet > 8 ? "jungle" : "forest";
+    if (c.heat > 10 && c.wet < 8) return "savanna";
+    return l.trees > 2 ? "woodland" : l.cover > 3 ? "meadows" : c.shape == int(Shape.Mesas) ? "tableland" : "heath";
+}
+
+// "cold violet moor with crystal trees, glowing pools and a hamlet"
+string describe(Genome g) {
+    Decoded d = decode(g);
+    ClimateGenes c = d.climate;
+    PaletteGenes p = d.palette;
+    string s = c.heat < 3 ? "frozen " : c.heat < 5 ? "cold " : c.heat > 13 ? "scorching " : c.heat > 11 ? "hot " : "";
+    if (c.wet > 12 && c.heat > 2) s += "wet ";
+    if (d.life.strange > 5) s += (p.ground_sat == 0 ? (p.ground_val > 5 ? "white" : "grey") : HUES[int((float(p.ground_hue) * 11.6 + 15.0) / 30.0) % 12]) + " ";
+    s += title(d);
+    string[] with_them = [];
+    if (c.water > 2 && c.water <= 11) {
+        string pools = c.water > 7 ? "lakes" : "ponds";
+        with_them.push(c.liquid > 3 ? ["slimy ", "lava ", "glowing ", "milky "][c.liquid - 4] + pools : c.heat < 2 ? "frozen " + pools : pools);
+    }
+    if (d.life.strange > 5) with_them.push(d.life.strange == 7 ? "alien life" : "strange life");
+    if (d.life.people > 3) with_them.push(["a hamlet", "a village", "a town", "a town"][d.life.people - 4]);
+    for (int i, string w : with_them) s += (i == 0 ? " with " : i == with_them.len - 1 ? " and " : ", ") + w;
+    return s;
+}

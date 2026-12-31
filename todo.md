@@ -257,10 +257,10 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **`std:life/texture_genes`**: sixteen families, `random`, `preset`, `breed`. See [the page](doc/API/std/life.md#stdlifetexture_genes).
 - [x] **`std:life/flora_genes`**: sixteen kinds, large ones for `foliage` and small ones for `groundcover`. See [the page](doc/API/std/life.md#stdlifeflora_genes).
 - [x] **`std:life/building_genes`**: sixteen uses in 32 cultures, from huts to cathedrals, with `loki:csg`. See [the page](doc/API/std/life.md#stdlifebuilding_genes).
-- [ ] **`std:life/biome`** (M): `climate`, `palette`, `life`. `biome.kit(g)` makes the species, `plants_at` and `animals_at` say what lives where, `Atlas` lays biomes side by side, pins fix any part by hand, the 14 of `shiny.biomes()` as presets, and a code of 48 hex digits with a version.
-- [ ] **`examples/3d/biome`** (S): a small valley with everything alive; keys for a new one, mutate, breed two, copy the code.
-- [ ] **`apps/noise_fly`** (S): "Random" as a world, with its code in the menu.
-- [ ] **Real places** (M): a genome from a region of `apps/geofetch`, for a biome *like* the Zugspitze anywhere.
+- [x] **`std:life/biome`**: a kit of land, water, plants, animals, weather and a town; nineteen presets, `Atlas`, and a code to share. See [the page](doc/API/std/life.md#stdlifebiome).
+- [x] **`examples/3d/biome`**: a world to walk through; keys for a new one, mutate, breed, copy and paste the code.
+- [ ] **`apps/noise_fly` becomes `apps/fly`** (L): random biomes from genes as a world, with the code in the menu; and over real places a natural biome that follows from their data.
+- [ ] **Real places** (M): a kit from a region of `apps/geofetch` (its climate, woods, land cover and animals), for `apps/fly` and for a biome *like* the Zugspitze anywhere.
 
 Meshes and textures cost, not genes: make them when they are needed, in spawned functions, with a coarse stand-in first, shared by key, and with poses made ahead (moving the bones of every bird took 15 ms a frame).
 

@@ -42,6 +42,7 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 | `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `preset`, `breed`, `mutate`, `describe` |
 | `life/flora_genes` | plants from three `u64`s for `life/foliage` and `3d/groundcover`: sixteen kinds, `random`, `preset`, `breed`, `suits` |
 | `life/building_genes` | buildings from three `u64`s: sixteen uses, 32 cultures; `random`, `preset`, `moved`, `neighbour`, `breed` |
+| `life/biome` | whole worlds from three `u64`s: land, water, species, weather, a town; `random`, `preset`, `breed`, `to_code`, `Atlas` |
 | `life/tufts`       | the shapes of small plants: blades, leaves, ears |
 | `life/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
 

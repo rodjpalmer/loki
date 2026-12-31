@@ -931,6 +931,35 @@ class Animal {
         return sdf.deform(parts[idx].skin, sk.skin_matrices());
     }
 
+    // The animal as it stands now, as one mesh, without the parts named in `but`. For herds: make a few
+    // poses once and draw those, instead of moving the bones of each animal in each frame.
+    MeshData pose(string[] but = []) {
+        MeshData out = MeshData{.vertices = [], .indices = []};
+        for (int i, Part p : parts) {
+            bool left_out = false;
+            for (string b : but) if (b == p.name) left_out = true;
+            if (left_out) continue;
+            float[] v = p.skinned ? deform_part(i) : p.mesh.vertices;
+            float[] m = sk.matrix(p.bone);
+            int first = out.vertices.len / 12;
+            for (int o = 0; o < v.len; o += 12) {
+                float x = v[o]; float y = v[o + 1]; float z = v[o + 2];
+                float nx = v[o + 3]; float ny = v[o + 4]; float nz = v[o + 5];
+                if (p.skinned) {
+                    for (float f : [x, y, z, nx, ny, nz]) out.vertices.push(f);
+                } else {
+                    for (int k = 0; k < 3; k++) out.vertices.push(m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12]);
+                    for (int k = 0; k < 3; k++) out.vertices.push(m[k] * nx + m[k + 4] * ny + m[k + 8] * nz);
+                }
+                for (int k = 6; k < 12; k++) out.vertices.push(v[o + k]);
+            }
+            for (int t : p.mesh.indices) out.indices.push(first + t);
+        }
+        out.vertex_count = out.vertices.len / 12;
+        out.triangle_count = out.indices.len / 3;
+        return out;
+    }
+
     void free() {
         for (int i = 0; i < parts.len; i += 1) {
             if (parts[i].skinned) sdf.free_skin(parts[i].skin);
