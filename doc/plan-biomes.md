@@ -1,6 +1,6 @@
 # Plan: Random Biomes
 
-A draft. Of the modules below, [`std:life/genes` and `std:life/fauna_genes`](API/std/life.md#stdlifegenes) are done. The entries in [todo.md](../todo.md) say what comes first.
+A draft. Of the modules below, [`std:life/genes`, `std:life/fauna_genes` and `std:life/texture_genes`](API/std/life.md#stdlifegenes) are done. The entries in [todo.md](../todo.md) say what comes first.
 
 **Goal:** 3 `u64`s describe a whole living world: its ground, rock and water, its plants, its animals, its sky. Every number gives a valid world, and the same number always gives the same one. It works for textures and plants as `std:life/fauna_genes` does for animals.
 
@@ -31,7 +31,7 @@ All without SDL, so they work in tests, in spawned functions and in `loki-tp`.
 |---|---|---|
 | `std:life/genes` | the shared part: a struct with tags is a chromosome, and from it come reading, writing, crossing, mutating, similarity, hex and ACGT text | done |
 | `std:life/fauna_genes` | animals | done |
-| `std:life/texture_genes` | textures from 3 `u64`s | new |
+| `std:life/texture_genes` | textures from 3 `u64`s | done |
 | `std:life/flora_genes` | plants from 3 `u64`s | new |
 | `std:life/biome` | 3 `u64`s, and all of the above from them | new |
 
@@ -48,15 +48,7 @@ What `std:life/biome` finds there already: `preferred_habitat`, `thermal_pref`, 
 
 ## `std:life/texture_genes`: Textures
 
-| `u64` | Loci |
-|---|---|
-| `structure` | family (soil, sand, rock, plants, ice, crust, flesh, crystal, built), main pattern and its cells, second pattern, how they mix, warp, cracks, grains, layers of rock, seed |
-| `colour` | base hue, harmony (near, opposite, three), saturation, darkest and lightest, colour of joints, spots |
-| `surface` | relief, gloss, wetness, growth on top (moss, snow, rust, ash), glow and its colour, movement for liquids |
-
-- `texture.Recipe recipe(Genome g)`. Recipes tile without a seam already, so every genome does.
-- The family limits which patterns may meet. Without that most random textures are mud; this is where most of the tuning goes.
-- `Genome from(string shiny_name)` for the recipes that fit, so evolution can start from `grass` or `lava`. Unlike the animals it can't be exact for all of them: hand-made recipes have layers that no gene describes.
+Done: `structure`, `colour`, `surface`, with sixteen families. See [its page](API/std/life.md#stdlifetexture_genes).
 
 ## `std:life/flora_genes`: Plants
 
@@ -103,7 +95,7 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 
 1. **Join the two versions of `std:life/fauna`:** done, and `std` has its folders.
 2. **`std:life/genes`**, and `std:life/fauna_genes` on it: done.
-3. **`std:life/texture_genes`**, with a contact sheet of random ones, to see what is ugly and limit it.
+3. **`std:life/texture_genes`**: done.
 4. **`std:life/flora_genes`**, the same way.
 5. **`std:life/biome`**: kit, food, climate rules, presets, code.
 6. **`examples/3d/biome`**: a small valley with everything alive. Keys for a new one, mutate, breed two, copy the code.

@@ -1,0 +1,823 @@
+// std:life/texture_genes - textures from three numbers: soil, rock, ice, scales, water, bricks and
+// things that no planet has seen. It needs no window.
+//
+//     math.Rng rng = math.rng(7);
+//     texture_genes.Genome g = texture_genes.random(rng);
+//     texture.Image img = texture.tile(texture_genes.recipe(g), 256);
+//     Genome child = texture_genes.breed(g, texture_genes.preset("lava"), rng);
+//
+// Three chromosomes of 64 bits, which can be swapped freely:
+//     structure - what it is made of (the family), its patterns, cells, cracks, layers and spots
+//     colour    - a main colour and what goes with it, joints, spots, growth and glow
+//     surface   - relief, shine, what grows or lies on it, water, light, and how liquids move
+//
+// Every value gives a texture, and all of them repeat without a seam. The family decides which
+// patterns may meet: without that, most random textures are mud. How genes are crossed, changed and
+// written is in std:life/genes.
+
+import "loki:math";
+import "loki:texture";
+import "std:art/shiny";
+import "std:life/genes";
+
+enum Family { Soil, Sand, Gravel, Rock, Strata, Turf, Moss, Litter, Ice, Snow, Crust, Flesh, Scales, Crystal, Built, Liquid }
+enum Growth { None, Moss, Snow, Dust, Lichen }
+
+struct Genome {
+    u64 structure;
+    u64 colour;
+    u64 surface;
+}
+
+struct StructureGenes {
+    @bits(4) @choice @kind    int family;        // Family
+    @bits(3) @choice          int style;         // one of its ways to look; they wrap around
+    @bits(4)                  int cells;         // small numbers are large cells
+    @bits(3)                  int stretch;       // flat .. round .. upright
+    @bits(3)                  int warp;
+    @bits(2)                  int octaves;       // 2 to 5
+    @bits(2)                  int gain;          // smooth .. rough
+    @bits(3)                  int jitter;        // regular .. irregular
+    @bits(3)                  int width;         // of joints and lines
+    @bits(3) @showy           int cracks;        // 0..4 none
+    @bits(2)                  int crack_cells;
+    @bits(3)                  int grain;
+    @bits(3) @choice @showy   int second;        // another pattern over it: 0..2 none
+    @bits(3)                  int second_cells;
+    @bits(3)                  int second_amount;
+    @bits(3)                  int bands;         // 0..4 none: layers as in old rock
+    @bits(2) @choice          int lean;          // of bands and waves
+    @bits(3)                  int blotches;      // large patches of the second colour
+    @bits(2)                  int blotch_cells;
+    @bits(2)                  int spots;         // 0..1 none: flowers, pebbles, pores
+    @bits(2)                  int spot_size;
+    @bits(6) @choice          int seed;
+}
+
+struct ColourGenes {
+    @bits(5) @wheel           int hue;
+    @bits(2)                  int sat;
+    @bits(3)                  int val;
+    @bits(3)                  int contrast;      // from its darkest to its lightest
+    @bits(3)                  int drift;         // how the hue turns from dark to light: 3 and 4 hardly
+    @bits(2)                  int fade;          // light parts lose their colour
+    @bits(3) @choice          int harmony;       // where the second colour is: near, a third or half around
+    @bits(2)                  int second_sat;
+    @bits(3)                  int second_val;
+    @bits(3)                  int variety;       // how much single cells differ
+    @bits(3) @choice          int joints;        // what is between the cells: 0..4 dark, 5 pale, 6..7 second colour
+    @bits(4) @wheel           int spot_hue;
+    @bits(2)                  int spot_sat;
+    @bits(3)                  int spot_val;
+    @bits(4) @wheel           int growth_hue;
+    @bits(2)                  int growth_sat;
+    @bits(3)                  int growth_val;
+    @bits(5) @wheel           int glow_hue;
+    @bits(2)                  int glow_sat;
+    @bits(7) @choice          int spare;         // without a meaning so far
+}
+
+struct SurfaceGenes {
+    @bits(4)                  int relief;
+    @bits(4)                  int gloss;         // dull .. shiny
+    @bits(3)                  int soft;          // sharp .. soft edges
+    @bits(3) @choice @showy   int growth;        // 3 moss, 4 snow, 5 dust, 6 lichen, else none
+    @bits(3)                  int growth_cover;
+    @bits(2)                  int growth_cells;
+    @bits(3)                  int wet;           // 0..4 dry
+    @bits(3) @showy           int glow;          // 0..5 none
+    @bits(2) @choice          int glow_where;    // cracks and joints, cells, spots, second pattern
+    @bits(2)                  int pulse;
+    @bits(3) @choice          int flow;          // liquids: 0..3 churn, 4..7 also go somewhere
+    @bits(3)                  int wear;          // 0..3 clean
+    @bits(3)                  int waves;         // liquids: how much foam or net of light
+    @bits(26) @choice         int spare;         // without a meaning so far
+}
+
+const genes.Locus[] STRUCTURE = genes.table(type_of(StructureGenes));
+const genes.Locus[] COLOUR = genes.table(type_of(ColourGenes));
+const genes.Locus[] SURFACE = genes.table(type_of(SurfaceGenes));
+
+struct Decoded {
+    StructureGenes structure;
+    ColourGenes colour;
+    SurfaceGenes surface;
+}
+
+Decoded decode(Genome g) {
+    return Decoded{
+        .structure = genes.decode<StructureGenes>(STRUCTURE, g.structure),
+        .colour = genes.decode<ColourGenes>(COLOUR, g.colour),
+        .surface = genes.decode<SurfaceGenes>(SURFACE, g.surface)
+    };
+}
+
+Genome encode(Decoded d) {
+    return Genome{
+        .structure = genes.encode(STRUCTURE, d.structure),
+        .colour = genes.encode(COLOUR, d.colour),
+        .surface = genes.encode(SURFACE, d.surface)
+    };
+}
+
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.structure, g.colour, g.surface];
+}
+
+Genome of(u64[] c) {
+    return Genome{ .structure = c[0], .colour = c[1], .surface = c[2] };
+}
+
+// ---------------------------------------------------------------------------
+// The colours of a genome
+// ---------------------------------------------------------------------------
+
+struct Palette {
+    int dark, main, light;          // 0xRRGGBB
+    int second, second_dark;
+    int joint;
+    int spot;
+    int growth_dark, growth_light;
+    int glow;
+}
+
+// Turns and lightens a colour of genes: hue in degrees, sat and val 0 to 1
+int paint(float hue, float sat, float val) {
+    return genes.packed(genes.hsv(hue, clamp(sat, 0.0, 0.92), clamp(val, 0.02, 0.98)));
+}
+
+// Between two colours: 0 is a, 1 is b
+int mix(int a, int b, float t) {
+    int c = 0;
+    for (int shift = 0; shift < 24; shift += 8) {
+        float from = float((a >> shift) & 255);
+        c += genes.clampi(int(from + (float((b >> shift) & 255) - from) * t + 0.5), 0, 255) << shift;
+    }
+    return c;
+}
+
+// What the genes for colour and light can reach
+const float SAT_LOW = 0.06;
+const float SAT_HIGH = 0.80;
+const float VAL_LOW = 0.20;
+const float VAL_HIGH = 0.94;
+const float[] HARMONY = [14.0, -14.0, 32.0, -32.0, 120.0, -120.0, 180.0, 150.0];
+
+Palette palette(ColourGenes c) {
+    float hue = float(c.hue) * 11.25;
+    float sat = genes.span(c.sat, 3, SAT_LOW, SAT_HIGH);
+    float val = genes.span(c.val, 7, VAL_LOW, VAL_HIGH);
+    float reach = genes.span(c.contrast, 7, 0.18, 0.62);
+    float turn = (float(c.drift) - 3.5) * 5.0;
+    float hue2 = hue + HARMONY[c.harmony];
+    float sat2 = genes.span(c.second_sat, 3, SAT_LOW, SAT_HIGH);
+    float val2 = genes.span(c.second_val, 7, VAL_LOW, VAL_HIGH);
+    float glow = float(c.glow_hue) * 11.25;
+    float growth = float(c.growth_hue) * 22.5;
+    float growth_sat = genes.span(c.growth_sat, 3, 0.10, 0.75);
+    float growth_val = genes.span(c.growth_val, 7, 0.25, 0.85);
+    int joint = c.joints <= 4 ? paint(hue - turn, sat * 0.8, val * 0.28) : c.joints == 5 ? paint(hue, sat * 0.3, val * 0.4 + 0.5) : paint(hue2, sat2, val2 * 0.6);
+    return Palette{
+        .dark = paint(hue - turn, sat * 1.1, val * (1.0 - reach)),
+        .main = paint(hue, sat, val),
+        .light = paint(hue + turn, sat * (1.0 - float(c.fade) * 0.16), val + (1.0 - val) * reach * 0.75),
+        .second = paint(hue2, sat2, val2),
+        .second_dark = paint(hue2, sat2, val2 * 0.6),
+        .joint = joint,
+        .spot = paint(float(c.spot_hue) * 22.5, genes.span(c.spot_sat, 3, 0.05, 0.85), genes.span(c.spot_val, 7, 0.25, 0.98)),
+        .growth_dark = paint(growth, growth_sat, growth_val * 0.5),
+        .growth_light = paint(growth + 8.0, growth_sat * 0.9, growth_val),
+        .glow = paint(glow, genes.span(c.glow_sat, 3, 0.35, 0.92), 0.98)
+    };
+}
+
+// The main colour, 0xRRGGBB: for far away, for dust, for a map
+int tone(Genome g) {
+    return palette(decode(g).colour).main;
+}
+
+// ---------------------------------------------------------------------------
+// The recipe
+// ---------------------------------------------------------------------------
+
+// What the layers of all families are made with
+class Painter {
+    StructureGenes s;
+    ColourGenes c;
+    SurfaceGenes f;
+    Palette p;
+    texture.Layer[] layers;
+    int across, down;               // cells of the main pattern
+    float warp, dull, soft;
+    float gain;
+    int octaves;
+
+    void add(texture.Layer l) {
+        layers.push(l);
+    }
+
+    // The main pattern with the genes for its form
+    texture.Layer form(texture.Pattern kind) {
+        return texture.Layer{ .pattern = kind, .across = across, .down = down, .octaves = octaves, .gain = gain, .warp = warp, .soft = soft, .jitter = genes.span(s.jitter, 7, 0.35, 1.0) };
+    }
+
+    // The three shades over noise: what most families begin with. `size`: of the clouds, in cells
+    void ground(int size, float height) {
+        Family family = Family(s.family);
+        int low = family == .Snow || family == .Ice ? mix(p.dark, p.main, family == .Snow ? 0.8 : 0.5) : p.dark;
+        add(texture.Layer{ .pattern = .Noise, .across = size, .octaves = 5, .low = 0.15, .high = 0.85, .colors = [low, p.main, p.light], .height = height, .dull = dull });
+    }
+
+    // Lumps, folds or blades that lighten and darken what is there
+    void lumps(texture.Layer l, float amount, float height) {
+        add(l with { colors = [p.dark, p.light], blend = .Overlay, amount = amount, height = height });
+    }
+
+    // Each cell in a shade of its own, raised, and what is between them
+    void stones(texture.Layer cell, float height) {
+        texture.Layer inside = cell;                // where a cell is
+        texture.Layer dome = cell with { soft = max(cell.soft, 0.12) };
+        if (cell.pattern == .Cells) {               // round cells have their edges in another pattern
+            inside = cell with { pattern = .Cracks, invert = true, width = 0.06 + float(s.width) * 0.015, soft = 0.08 };
+            dome = inside with { soft = 0.4 };
+        }
+        float spread = genes.span(c.variety, 7, 0.10, 0.75);
+        add(texture.Layer{ .colors = [p.joint], .dull = 0.7 });
+        add(inside with { mask = true });
+        add(texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 4, .low = 0.2, .high = 0.8, .colors = [p.dark, p.main, p.light], .dull = dull });
+        add(inside with { mask = true });
+        add(cell with { per_cell = true, colors = [p.dark, p.main, p.second, p.light], amount = spread });
+        add(dome with { bare = true, height = height });
+    }
+}
+
+// Small for the few genes that are off most of the time: 0 up to `off`, then up to 1 at the highest
+float past(int v, int off, int most) {
+    return v <= off ? 0.0 : float(v - off) / float(most - off);
+}
+
+texture.Recipe recipe(Genome g) {
+    Decoded d = decode(g);
+    StructureGenes s = d.structure;
+    ColourGenes c = d.colour;
+    SurfaceGenes f = d.surface;
+    Palette p = palette(c);
+    int across = [2, 2, 3, 3, 4, 4, 5, 6, 7, 8, 9, 10, 12, 14, 17, 20][s.cells];
+    float stretch = [0.35, 0.5, 0.7, 1.0, 1.0, 1.4, 2.0, 2.8][s.stretch];
+    Painter b = Painter{
+        .s = s, .c = c, .f = f, .p = p, .layers = [],
+        .across = across, .down = genes.clampi(int(float(across) * stretch + 0.5), 1, 48),
+        .warp = genes.span(s.warp, 7, 0.0, 0.9), .dull = genes.span(f.gloss, 15, 0.95, -0.5), .soft = genes.span(f.soft, 7, 0.02, 0.22),
+        .gain = genes.span(s.gain, 3, 0.4, 0.65), .octaves = s.octaves + 2
+    };
+    Family family = Family(s.family);
+    bool liquid = family == .Liquid;
+    switch (family) {
+        case .Soil:    soil(b);
+        case .Sand:    sand(b);
+        case .Gravel:  gravel(b);
+        case .Rock:    rock(b);
+        case .Strata:  strata(b);
+        case .Turf:    turf(b);
+        case .Moss:    moss(b);
+        case .Litter:  litter(b);
+        case .Ice:     ice(b);
+        case .Snow:    snow(b);
+        case .Crust:   crust(b);
+        case .Flesh:   flesh(b);
+        case .Scales:  scales(b);
+        case .Crystal: crystal(b);
+        case .Built:   built(b);
+        case .Liquid:  water(b);
+    }
+    if (!liquid) details(b, family);
+    lights(b, family);
+    float relief = genes.span(f.relief, 15, 0.45, 1.5);
+    return texture.Recipe{ .layers = b.layers, .seed = s.seed, .relief = liquid ? relief * 0.5 : relief };
+}
+
+void soil(Painter b) {
+    b.ground(4, 0.08);
+    b.lumps(b.form(.Billow) with { across = b.across + 6, down = b.across + 6, octaves = 4 }, 0.55, 0.09);
+    switch (b.s.style % 4) {
+        case 1:                                     // small stones in it
+            texture.Layer pebble = texture.Layer{ .pattern = .Cells, .across = b.across + 8, .jitter = 0.95, .seed = 3 };
+            texture.Layer some = pebble with { per_cell = true, low = 0.6, high = 0.601, mask = true };
+            b.add(some);
+            b.add(pebble with { low = 0.40, high = 0.48, colors = [b.p.second], amount = 0.85 });
+            b.add(some);
+            b.add(pebble with { low = 0.3, high = 0.8, bare = true, height = 0.14 });
+        case 2:                                     // roots and fibres
+            b.lumps(texture.Layer{ .pattern = .Ridged, .across = 9, .down = 4, .octaves = 3, .warp = 0.8, .low = 0.5, .high = 1.0 }, 0.6, 0.08);
+        case 3:                                     // ploughed or washed out
+            b.lumps(texture.Layer{ .pattern = .Waves, .across = b.s.lean, .down = b.across + 3, .warp = 0.7, .warp_across = 4 }, 0.5, 0.16);
+    }
+}
+
+void sand(Painter b) {
+    b.ground(3, 0.03);
+    int rows = b.across + 6;
+    texture.Layer ripples = texture.Layer{ .pattern = .Waves, .across = b.s.lean, .down = rows, .warp = 0.6 + b.warp, .warp_across = 3 };
+    switch (b.s.style % 4) {
+        case 0, 1:
+            b.add(ripples with { colors = [b.p.dark, b.p.light], amount = 0.35, height = 0.06 });
+            if (b.s.style % 4 == 1) b.add(ripples with { down = rows * 2 + 1, seed = 5, colors = [b.p.dark, b.p.light], amount = 0.2, height = 0.025 });
+        case 2:                                     // long soft dunes
+            b.lumps(texture.Layer{ .pattern = .Noise, .across = 3, .down = 7, .octaves = 2, .low = 0.2, .high = 0.8 }, 0.45, 0.10);
+        case 3:                                     // pitted by rain
+            b.add(texture.Layer{ .pattern = .Dots, .across = rows * 2, .width = 0.3, .soft = 0.2, .jitter = 1.0, .colors = [b.p.dark], .amount = 0.35, .height = -0.05 });
+    }
+}
+
+void gravel(Painter b) {
+    texture.Layer stone = texture.Layer{ .pattern = .Cells, .across = b.across + 4, .jitter = genes.span(b.s.jitter, 7, 0.6, 1.0) };
+    b.stones(stone, 0.24);
+    if (b.s.style % 2 == 1) {                       // small ones between
+        texture.Layer small = texture.Layer{ .pattern = .Cells, .across = (b.across + 4) * 3, .jitter = 0.95, .seed = 6 };
+        b.add(stone with { pattern = .Cracks, width = 0.10, soft = 0.06, mask = true });
+        b.add(small with { per_cell = true, colors = [b.p.dark, b.p.main, b.p.second_dark] });
+        b.add(small with { bare = true, height = 0.08 });
+    }
+}
+
+void rock(Painter b) {
+    b.ground(genes.clampi(b.across, 3, 6), 0.12);
+    switch (b.s.style % 5) {
+        case 0:
+            b.add(texture.Layer{ .pattern = .Ridged, .across = b.across + 1, .down = b.down + 1, .octaves = 4, .gain = b.gain, .warp = b.warp * 0.5, .low = 0.5, .high = 1.0, .colors = [b.p.dark], .amount = 0.55, .height = -0.08 });
+        case 1:                                     // veins, as in marble
+            texture.Layer vein = texture.Layer{ .pattern = .Waves, .across = 2, .down = 1 + b.s.lean, .warp = 0.9, .warp_across = 3, .power = 14.0, .colors = [b.p.second], .amount = 0.7 };
+            b.add(vein);
+            b.add(vein with { across = 3, seed = 7, power = 36.0, amount = 0.5 });
+        case 2:                                     // grains of several minerals
+            texture.Layer mineral = texture.Layer{ .pattern = .Cells, .across = 34, .jitter = 1.0, .per_cell = true };
+            b.add(mineral with { colors = [b.p.dark, b.p.main, b.p.light, b.p.second], amount = genes.span(b.c.variety, 7, 0.35, 0.8) });
+        case 3:                                     // broken into blocks
+            texture.Layer block = b.form(.Cells) with { across = genes.clampi(b.across, 3, 7), down = genes.clampi(b.down, 2, 9) };
+            b.add(block with { per_cell = true, colors = [b.p.dark, b.p.main, b.p.light], amount = 0.45 });
+            b.add(block with { per_cell = true, bare = true, height = 0.20 });
+            b.add(block with { pattern = .Cracks, width = 0.03, soft = 0.03, colors = [b.p.joint], amount = 0.8, height = -0.14 });
+        case 4:                                     // full of holes
+            b.add(texture.Layer{ .pattern = .Dots, .across = b.across + 7, .width = 0.32, .soft = 0.10, .jitter = 1.0, .warp = 0.3, .colors = [b.p.joint], .amount = 0.7, .height = -0.18 });
+    }
+}
+
+void strata(Painter b) {
+    int rows = b.across + 5;
+    texture.Layer bed = texture.Layer{ .pattern = .Noise, .across = 1 + b.s.lean, .down = rows, .octaves = 3, .gain = 0.55, .warp = 0.3 + b.warp * 0.6, .warp_across = 3, .low = 0.2, .high = 0.8 };
+    b.add(bed with { colors = [b.p.dark, b.p.main, b.p.second, b.p.main, b.p.light], height = 0.18, dull = b.dull });
+    if (b.s.style % 2 == 1) b.add(bed with { steps = 6, colors = [b.p.dark, b.p.light], blend = .Overlay, amount = 0.45, height = 0.12 });
+    b.lumps(texture.Layer{ .pattern = .Noise, .across = 3, .down = rows * 5, .octaves = 2, .warp = 0.8, .warp_across = 3, .low = 0.25, .high = 0.75 }, 0.4, 0.04);
+}
+
+void turf(Painter b) {
+    b.ground(5, 0.0);
+    int blades = 40 + b.across * 3;
+    int rows = blades / (3 + b.s.stretch / 2);
+    b.add(texture.Layer{ .pattern = .Noise, .across = blades * 2, .down = rows * 2, .octaves = 2, .warp = 1.0, .warp_across = 9, .low = 0.25, .high = 0.75, .blend = .Overlay, .amount = 0.5, .height = 0.015 });
+    texture.Layer blade = texture.Layer{ .pattern = .Ridged, .across = blades, .down = rows, .octaves = 2, .warp = 0.9, .warp_across = 7, .low = 0.6, .high = 1.0 };
+    b.add(blade with { seed = 1, colors = [b.s.style % 3 == 1 ? b.p.second : b.p.light], amount = 0.5, height = 0.03 });
+    b.add(blade with { seed = 2, colors = [b.p.dark], amount = 0.5, height = -0.02 });
+    if (b.s.style % 3 == 2) {                       // tufts
+        b.lumps(texture.Layer{ .pattern = .Cells, .across = b.across + 3, .jitter = 1.0, .warp = 0.4 }, 0.55, 0.12);
+    }
+}
+
+void moss(Painter b) {
+    b.ground(5, 0.10);
+    switch (b.s.style % 3) {
+        case 0: b.lumps(texture.Layer{ .pattern = .Billow, .across = b.across + 8, .octaves = 4 }, 0.6, 0.10);
+        case 1: b.lumps(texture.Layer{ .pattern = .Cells, .across = b.across + 3, .jitter = 0.9, .warp = 0.3 }, 0.6, 0.22);         // cushions
+        case 2:                                     // rosettes, as of lichen and fungus
+            texture.Layer ring = texture.Layer{ .pattern = .Rings, .across = genes.clampi(b.across, 3, 9), .octaves = 2 + b.s.octaves, .width = 0.4, .soft = 0.2, .jitter = 0.7, .warp = 0.5 };
+            b.add(ring with { colors = [b.p.second], amount = 0.6, height = 0.08 });
+    }
+    b.add(texture.Layer{ .pattern = .Billow, .across = 40, .octaves = 2, .colors = [b.p.dark, b.p.light], .blend = .Overlay, .amount = 0.4, .height = 0.03 });
+}
+
+void litter(Painter b) {
+    b.ground(6, 0.02);
+    for (int i = 0; i < 3; i++) {                   // three layers of leaves, each covers half of what is below
+        float from = i == 0 ? 0.0 : 0.5;
+        texture.Layer leaf = texture.Layer{ .pattern = .Cells, .across = b.across + 5 + i, .down = genes.clampi(int(float(b.across + 5) * (0.7 + float(b.s.stretch) * 0.1)) + i, 3, 40), .jitter = 1.0, .warp = 0.25, .warp_across = b.across + 7, .seed = 10 + i };
+        texture.Layer those = leaf with { per_cell = true, low = from, high = from + 0.001, mask = true };
+        if (i > 0) b.add(those);
+        b.add(leaf with { per_cell = true, low = from, colors = [b.p.dark, b.p.second, b.p.main, b.p.light], amount = 0.92 });
+        if (i > 0) b.add(those);
+        b.add(leaf with { bare = true, height = 0.14 });
+        if (i > 0) b.add(those);
+        b.add(leaf with { pattern = .Cracks, width = 0.04, soft = 0.10, colors = [b.p.joint], amount = 0.7, height = -0.04 });
+    }
+    if (b.s.style % 2 == 1) b.add(texture.Layer{ .pattern = .Ridged, .across = 12, .down = 5, .octaves = 2, .warp = 0.7, .low = 0.82, .high = 0.95, .colors = [b.p.joint], .amount = 0.7, .height = 0.05 });
+}
+
+void ice(Painter b) {
+    b.dull = min(b.dull, -0.2);
+    b.ground(4, 0.05);
+    texture.Layer line = texture.Layer{ .pattern = .Cracks, .across = genes.clampi(b.across, 2, 8), .width = 0.025, .soft = 0.05, .warp = 0.45, .colors = [0xFFFFFF], .blend = .Screen };
+    b.add(line with { amount = 0.75, height = -0.07, dull = 0.3 });
+    b.add(line with { across = line.across * 2 + 1, width = 0.015, seed = 2, amount = 0.45 });
+    if (b.s.style % 3 == 1) b.add(texture.Layer{ .pattern = .Dots, .across = b.across + 5, .width = 0.22, .soft = 0.1, .jitter = 1.0, .colors = [b.p.light], .blend = .Screen, .amount = 0.6 });      // bubbles
+    if (b.s.style % 3 == 2) b.add(texture.Layer{ .pattern = .Ridged, .across = 7, .octaves = 4, .low = 0.5, .high = 1.0, .colors = [0xFFFFFF], .blend = .Screen, .amount = 0.45, .height = 0.05 });   // frost
+}
+
+void snow(Painter b) {
+    b.ground(4, 0.10);
+    if (b.s.style % 2 == 1) b.lumps(texture.Layer{ .pattern = .Waves, .across = b.s.lean, .down = b.across + 2, .warp = 1.1, .warp_across = 4 }, 0.35, 0.09);
+    b.add(texture.Layer{ .pattern = .Grain, .across = 128, .low = 0.98, .high = 1.0, .colors = [0xFFFFFF] });
+}
+
+void crust(Painter b) {
+    int n = genes.clampi(b.across, 3, 11);
+    texture.Layer plate = texture.Layer{ .pattern = .Cracks, .across = n, .down = genes.clampi(b.down, 3, 14), .width = 0.05 + float(b.s.width) * 0.018, .soft = 0.03 + b.soft * 0.4, .warp = 0.15 + b.warp * 0.5, .warp_across = n * 2 };
+    b.add(texture.Layer{ .pattern = .Noise, .across = 6, .colors = [b.p.joint, b.p.second_dark], .dull = 0.8 });
+    b.add(plate with { invert = true, mask = true });
+    b.add(texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 5, .low = 0.2, .high = 0.8, .colors = [b.p.dark, b.p.main, b.p.light], .dull = b.dull });
+    b.add(plate with { invert = true, soft = 0.25, bare = true, height = b.s.style % 2 == 0 ? 0.24 : -0.02 });
+    if (b.s.style % 2 == 1) b.add(plate with { width = plate.width + 0.06, soft = 0.08, colors = [b.p.light], amount = 0.35, height = 0.16 });         // edges that curl up
+}
+
+void flesh(Painter b) {
+    b.dull = min(b.dull, 0.1);
+    b.ground(4, 0.10);
+    b.lumps(texture.Layer{ .pattern = .Billow, .across = b.across + 3, .octaves = 3, .warp = 0.4 }, 0.5, 0.16);
+    b.add(texture.Layer{ .pattern = .Ridged, .across = 5, .octaves = 3, .warp = 0.8, .low = 0.72, .high = 1.0, .colors = [b.p.second], .amount = 0.65, .height = 0.07 });
+    switch (b.s.style % 3) {
+        case 1: b.add(texture.Layer{ .pattern = .Dots, .across = b.across + 8, .width = 0.2, .soft = 0.12, .jitter = 0.9, .colors = [b.p.second_dark], .amount = 0.8, .height = -0.12 });
+        case 2: b.lumps(texture.Layer{ .pattern = .Waves, .across = b.s.lean, .down = b.across + 5, .warp = 0.8, .warp_across = 4 }, 0.55, 0.18);          // folds
+    }
+}
+
+void scales(Painter b) {
+    int n = b.across + 3;
+    switch (b.s.style % 4) {
+        case 0: b.stones(texture.Layer{ .pattern = .Hexagons, .across = n, .down = n, .width = 0.05 + float(b.s.width) * 0.02 }, 0.26);
+        case 1: b.stones(texture.Layer{ .pattern = .Cells, .across = n, .down = b.down + 3, .jitter = 0.4 }, 0.26);
+        case 2:                                     // smooth ones, as on a fish
+            b.stones(texture.Layer{ .pattern = .Hexagons, .across = n + 4, .down = n + 1, .width = 0.03, .soft = 0.22 }, 0.24);
+        case 3: b.stones(texture.Layer{ .pattern = .Bricks, .across = n, .down = n * 2, .width = 0.10 }, 0.24);
+    }
+}
+
+void crystal(Painter b) {
+    b.dull = min(b.dull, -0.4);
+    texture.Layer facet = texture.Layer{ .pattern = .Cells, .across = genes.clampi(b.across, 3, 9), .down = genes.clampi(b.down, 2, 12), .jitter = 1.0 };
+    b.add(facet with { per_cell = true, colors = [b.p.dark, b.p.main, b.p.second, b.p.light], dull = b.dull });
+    b.add(facet with { low = 0.2, high = 1.0, colors = [0x606070, 0xFFFFFF], blend = .Overlay, amount = 0.7, height = 0.35 });
+    b.add(texture.Layer{ .pattern = .Noise, .across = 14, .down = 2, .octaves = 3, .low = 0.3, .high = 0.8, .blend = .Overlay, .amount = 0.35 });
+    b.add(facet with { pattern = .Cracks, width = 0.03, soft = 0.05, colors = [b.p.light], blend = .Screen, amount = 0.7 });
+}
+
+void built(Painter b) {
+    int n = genes.clampi(b.across, 2, 8);
+    float joint = 0.05 + float(b.s.width) * 0.015;
+    switch (b.s.style % 6) {
+        case 0, 1: b.stones(texture.Layer{ .pattern = .Bricks, .across = n, .down = n * 2, .width = joint, .warp = b.warp * 0.12, .warp_across = n * 6 }, 0.22);
+        case 2: b.stones(texture.Layer{ .pattern = .Tiles, .across = n, .down = n, .width = joint }, 0.16);
+        case 3: b.stones(texture.Layer{ .pattern = .Hexagons, .across = n + 1, .down = n + 1, .width = joint }, 0.16);
+        case 4:                                     // cobbles, laid but not cut
+            b.stones(texture.Layer{ .pattern = .Cells, .across = n + 3, .jitter = 0.7 }, 0.30);
+        case 5:                                     // boards
+            texture.Layer board = texture.Layer{ .pattern = .Bricks, .across = 1, .down = n + 2, .width = 0.06 };
+            b.add(texture.Layer{ .pattern = .Noise, .across = 2, .down = 40, .octaves = 4, .warp = 0.5, .warp_across = 3, .low = 0.2, .high = 0.8, .colors = [b.p.dark, b.p.main, b.p.light], .height = 0.03, .dull = b.dull });
+            b.add(board with { per_cell = true, colors = [0x909090, 0xFFFFFF], blend = .Multiply });
+            b.add(board with { soft = 0.03, invert = true, colors = [b.p.joint], height = -0.25 });
+    }
+}
+
+// Everything in a liquid moves in the same loop, so it has no seam in time
+void water(Painter b) {
+    float x = b.f.flow == 4 || b.f.flow == 6 ? 1.0 : 0.0;
+    float y = b.f.flow == 5 || b.f.flow == 6 ? 1.0 : b.f.flow == 7 ? -1.0 : 0.0;
+    float amount = genes.span(b.f.waves, 7, 0.15, 0.8);
+    b.add(texture.Layer{ .pattern = .Noise, .across = 3, .octaves = b.octaves, .low = 0.2, .high = 0.8, .colors = [b.p.dark, b.p.main, b.p.light], .churn = 1.0, .move_x = x, .move_y = y, .height = 0.05, .dull = -0.6 });
+    int n = genes.clampi(b.across, 3, 9);
+    switch (b.s.style % 4) {
+        case 0, 1:                                  // a net of light
+            texture.Layer net = texture.Layer{ .pattern = .Cracks, .across = n, .width = 0.02, .soft = 0.34, .warp = 0.9, .power = 3.0, .colors = [b.p.light], .blend = .Screen, .churn = 1.0, .move_x = x, .move_y = y };
+            b.add(net with { amount = amount });
+            if (b.s.style % 4 == 1) b.add(net with { across = n + 3, seed = 4, churn = -1.0, amount = amount * 0.6 });
+        case 2:                                     // slime: thick lumps
+            b.add(texture.Layer{ .pattern = .Billow, .across = n, .octaves = 3, .warp = 0.6, .colors = [b.p.dark, b.p.light], .blend = .Overlay, .amount = 0.4 + amount * 0.5, .churn = 1.0, .move_x = x, .move_y = y, .height = 0.16 });
+            b.add(texture.Layer{ .pattern = .Dots, .across = n + 3, .width = 0.3, .soft = 0.12, .jitter = 1.0, .colors = [b.p.second], .amount = 0.5, .churn = 1.0, .height = 0.08 });
+        case 3:                                     // a skin that has broken: foam, or the crust on lava
+            b.add(texture.Layer{ .pattern = .Cracks, .across = n, .churn = 1.0, .width = 0.10 + amount * 0.08, .soft = 0.16, .warp = 0.5, .invert = true, .mask = true, .move_x = x, .move_y = y });
+            b.add(texture.Layer{ .pattern = .Noise, .across = 12, .octaves = 4, .low = 0.2, .high = 0.8, .colors = [b.p.second_dark, b.p.second], .churn = 1.0, .move_x = x, .move_y = y, .height = 0.14, .dull = 0.5 });
+    }
+}
+
+// What can come to every solid thing, whatever its family
+void details(Painter b, Family family) {
+    StructureGenes s = b.s;
+    bool tidy = family == .Built || family == .Scales || family == .Crystal || family == .Snow;
+    float blotches = genes.span(s.blotches, 7, 0.0, 0.5) * (tidy ? 0.5 : 1.0);
+    if (blotches > 0.06) b.add(texture.Layer{ .pattern = .Noise, .across = 2 + s.blotch_cells, .octaves = 5, .low = 0.45, .high = 0.75, .seed = 31, .colors = [b.p.second], .amount = blotches });
+    if (s.second > 2 && !tidy) {
+        int n = 3 + s.second_cells;
+        float amount = genes.span(s.second_amount, 7, 0.15, 0.55);
+        switch (s.second) {
+            case 3: b.lumps(texture.Layer{ .pattern = .Ridged, .across = n, .octaves = 4, .low = 0.4, .high = 1.0, .seed = 41 }, amount, 0.07);
+            case 4: b.lumps(texture.Layer{ .pattern = .Billow, .across = n * 2, .octaves = 4, .seed = 42 }, amount, 0.08);
+            case 5: b.lumps(texture.Layer{ .pattern = .Waves, .across = s.lean, .down = n * 2, .warp = 0.9, .warp_across = 4, .seed = 43 }, amount * 0.8, 0.07);
+            case 6: b.add(texture.Layer{ .pattern = .Rings, .across = n, .octaves = 3, .width = 0.3, .soft = 0.2, .jitter = 0.8, .warp = 0.4, .seed = 44, .colors = [b.p.second], .amount = amount, .height = 0.05 });
+            case 7: b.add(texture.Layer{ .pattern = .Truchet, .across = n * 2, .width = 0.14, .soft = 0.12, .warp = 0.3, .seed = 45, .colors = [b.p.second], .amount = amount, .height = 0.06 });
+        }
+    }
+    float bands = past(s.bands, 4, 7);
+    if (bands > 0.0 && !tidy && family != .Strata) {
+        b.add(texture.Layer{ .pattern = .Noise, .across = 1 + s.lean, .down = 9, .octaves = 3, .warp = 0.5, .warp_across = 3, .low = 0.25, .high = 0.75, .seed = 51, .colors = [b.p.dark, b.p.second, b.p.light], .amount = bands * 0.45, .height = 0.06 });
+    }
+    float cracks = past(s.cracks, 4, 7);
+    if (cracks > 0.0 && cracks_in(family, s.style)) {
+        b.add(shiny.cracked(2 + s.crack_cells, b.p.joint, 0.4 + cracks * 0.6) with { seed = 61 });
+    }
+    if (s.spots > 1) {
+        bool raised = family != .Flesh && family != .Ice;
+        b.add(texture.Layer{ .pattern = .Dots, .across = 7 + (3 - s.spot_size) * 4, .width = 0.10 + float(s.spot_size) * 0.05, .soft = 0.06, .jitter = 1.0, .warp = 0.2, .seed = 71, .colors = [b.p.spot], .amount = s.spots == 3 ? 0.85 : 0.5, .height = raised ? 0.05 : -0.05 });
+    }
+    float wear = past(b.f.wear, 3, 7);
+    if (wear > 0.0) b.add(shiny.grimy(3, wear * 0.6) with { seed = 81 });
+    b.add(shiny.speckled(160, genes.span(s.grain, 7, 0.05, 0.28) * (tidy ? 0.6 : 1.0)));
+    growth(b, family);
+    float wet = past(b.f.wet, 4, 7);
+    if (wet > 0.0 && family != .Snow) {
+        b.add(shiny.patches(3, 0.25 + wet * 0.45, 91));
+        b.add(texture.Layer{ .colors = [0x98A2AC], .blend = .Multiply, .amount = 0.42, .dull = -0.85, .height = -0.02 });
+    }
+}
+
+bool cracks_in(Family family, int style) {
+    switch (family) {
+        case .Rock, .Strata, .Soil, .Sand, .Flesh: return true;
+        case .Built: return style % 6 != 5;         // not boards
+        default:     return false;
+    }
+}
+
+// The kind that the gene stands for. Snow doesn't lie on snow, nor moss on ice
+Growth growth_of(int gene, Family family) {
+    Growth k = [Growth.None, .None, .None, .Moss, .Snow, .Dust, .Lichen, .None][gene];
+    if (family == .Snow || family == .Liquid || (family == .Crystal && k != .Snow && k != .Moss)) return .None;
+    if (k == .Moss && (family == .Moss || family == .Ice || family == .Turf)) return .None;
+    return k;
+}
+
+void growth(Painter b, Family family) {
+    Growth kind = growth_of(b.f.growth, family);
+    if (kind == .None) return;
+    float cover = genes.span(b.f.growth_cover, 7, 0.15, 0.6);
+    int n = 3 + b.f.growth_cells;
+    if (kind == .Lichen) {
+        b.add(shiny.patches(n + 4, cover * 0.8, 101));                  // pale crusts, darker in their middles
+        b.add(texture.Layer{ .pattern = .Billow, .across = 24, .octaves = 3, .seed = 102, .colors = [b.p.growth_light, mix(b.p.growth_light, b.p.growth_dark, 0.35)], .height = 0.04, .dull = 0.7 });
+        b.add(shiny.patches(n + 4, cover * 0.45, 101));
+        b.add(texture.Layer{ .colors = [b.p.growth_dark], .amount = 0.55 });
+        return;
+    }
+    b.add(shiny.patches(n, cover, 103));
+    switch (kind) {
+        case .Snow: b.add(shiny.clouded(6, [0xD4E2F0, 0xEEF4FA, 0xFFFFFF]) with { seed = 104, height = 0.11, dull = 0.45 });
+        case .Dust: b.add(shiny.clouded(5, [b.p.growth_dark, b.p.growth_light]) with { seed = 105, amount = 0.65, height = 0.03, dull = 0.9 });
+        default:
+            b.add(shiny.clouded(12, [b.p.growth_dark, b.p.growth_light]) with { seed = 106, height = 0.09, dull = 0.85 });
+            b.add(shiny.patches(n, cover * 0.7, 103));
+            b.add(texture.Layer{ .pattern = .Billow, .across = 28, .octaves = 3, .seed = 107, .colors = [b.p.growth_dark, b.p.growth_light], .blend = .Overlay, .amount = 0.45, .height = 0.04 });
+    }
+}
+
+void lights(Painter b, Family family) {
+    float glow = past(b.f.glow, 5, 7);
+    if (glow <= 0.0) return;
+    float pulse = float(b.f.pulse) * 0.25;
+    if (family == .Liquid && b.s.style % 4 == 3) {  // under the skin: the first layer shines, as lava does
+        b.layers[0] = b.layers[0] with { colors = [b.p.glow, b.p.light], glow = 0.5 + glow * 0.5 };
+        return;
+    }
+    float churn = family == .Liquid ? 1.0 : 0.0;
+    texture.Layer light = texture.Layer{ .colors = [b.p.glow], .blend = .Screen, .amount = 0.9, .glow = 0.5 + glow * 0.5, .pulse = pulse, .churn = churn };
+    switch (b.f.glow_where) {
+        case 0: b.add(light with { pattern = .Cracks, across = genes.clampi(b.across, 2, 9), width = 0.03, soft = 0.08, warp = 0.4, seed = 111 });
+        case 1: b.add(light with { pattern = .Noise, across = 4, octaves = 3, low = 0.62, high = 0.85, seed = 112, amount = 0.75 });
+        case 2: b.add(light with { pattern = .Dots, across = 11, width = 0.16, soft = 0.12, jitter = 1.0, seed = 113 });
+        case 3: b.add(light with { pattern = .Ridged, across = 5, octaves = 2, warp = 0.6, low = 0.82, high = 1.0, seed = 114 });
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Chance, and what comes of parents
+// ---------------------------------------------------------------------------
+
+// The colours a family has on Earth: genes from .. to. A hue may go past 31, round to red
+struct Natural {
+    int hue, hue_to, sat, sat_to, val, val_to;
+}
+const Natural[] NATURAL = [
+    Natural{1, 4, 1, 2, 1, 3},          // Soil
+    Natural{2, 4, 1, 2, 5, 7},          // Sand
+    Natural{1, 20, 0, 1, 3, 5},         // Gravel: with a colour only if it is brown
+    Natural{0, 31, 0, 1, 2, 5},         // Rock
+    Natural{1, 4, 1, 2, 3, 6},          // Strata
+    Natural{5, 10, 1, 2, 2, 4},         // Turf
+    Natural{5, 11, 1, 2, 2, 4},         // Moss
+    Natural{1, 7, 1, 2, 2, 4},          // Litter
+    Natural{16, 20, 1, 1, 6, 7},        // Ice
+    Natural{17, 20, 0, 0, 7, 7},        // Snow
+    Natural{1, 5, 0, 2, 3, 6},          // Crust
+    Natural{29, 33, 1, 2, 3, 5},        // Flesh
+    Natural{4, 20, 1, 2, 2, 5},         // Scales
+    Natural{0, 31, 1, 3, 4, 6},         // Crystal
+    Natural{1, 5, 0, 2, 3, 5},          // Built
+    Natural{15, 20, 2, 2, 2, 4}         // Liquid
+];
+
+// The same, but with the colours that its family has on Earth
+Genome natural(Genome g, math.Rng rng) {
+    Decoded d = decode(g);
+    Natural n = NATURAL[d.structure.family];
+    ColourGenes c = d.colour with {
+        hue = rng.next_int(n.hue, n.hue_to) & 31, sat = rng.next_int(n.sat, n.sat_to), val = rng.next_int(n.val, n.val_to),
+        harmony = rng.next_int(0, 3), second_sat = rng.next_int(n.sat, n.sat_to), contrast = rng.next_int(1, 5),
+        growth_hue = rng.next_int(3, 5), growth_sat = rng.next_int(1, 2), growth_val = rng.next_int(2, 4)
+    };
+    SurfaceGenes f = d.surface with { glow = 0 };
+    if (rng.next_float() < 0.5) f.growth = 0;       // most things are bare
+    if (f.growth == 5) c = c with { growth_hue = rng.next_int(1, 2), growth_sat = 1, growth_val = rng.next_int(3, 5) };        // dust
+    if (f.growth == 6) c = c with { growth_hue = rng.next_int(1, 5), growth_sat = rng.next_int(0, 1), growth_val = rng.next_int(4, 6) };       // lichen
+    Family family = Family(d.structure.family);
+    if (family != .Turf && family != .Moss) c = c with { spot_hue = c.hue / 2, spot_sat = rng.next_int(0, 1) };       // flowers grow in the green
+    if (d.structure.family == int(Family.Rock) || d.structure.family == int(Family.Gravel)) if (c.hue > 5) c.sat = 0;
+    c.second_val = genes.clampi(c.val + rng.next_int(-2, 1), 0, 7);
+    return encode(d with { colour = c, surface = f });
+}
+
+// strange: how often one is out of this world, 0 to 1. family: a Family, or any
+Genome random(math.Rng rng, int family = -1, float strange = 0.2) {
+    Genome g = Genome{ .structure = genes.random(rng), .colour = genes.random(rng), .surface = genes.random(rng) };
+    if (family >= 0) g.structure = genes.write(g.structure, STRUCTURE[0], family);
+    return rng.next_float() < strange ? g : natural(g, rng);
+}
+
+Genome crossover(Genome a, Genome b, math.Rng rng, bool blend = true) {
+    return Genome{
+        .structure = genes.cross(STRUCTURE, a.structure, b.structure, rng, blend),
+        .colour = genes.cross(COLOUR, a.colour, b.colour, rng, blend),
+        .surface = genes.cross(SURFACE, a.surface, b.surface, rng, blend)
+    };
+}
+
+// Of the same family, unless lock_family is false
+Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_family = true, float drama = 0.0) {
+    genes.Drift d = genes.Drift{ .rate = rate, .drama = drama, .lock = lock_family };
+    return Genome{
+        .structure = genes.mutate(STRUCTURE, g.structure, rng, d),
+        .colour = genes.mutate(COLOUR, g.colour, rng, d),
+        .surface = genes.mutate(SURFACE, g.surface, rng, d)
+    };
+}
+
+Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool lock_family = true, float drama = 0.0) {
+    return mutate(crossover(a, b, rng), rng, mutation_rate, lock_family, drama);
+}
+
+// 0 to 1: a third is the family, the rest what the genes mean
+float similarity(Genome a, Genome b) {
+    float same = genes.read(a.structure, STRUCTURE[0]) == genes.read(b.structure, STRUCTURE[0]) ? 1.0 : 0.0;
+    return same * 0.34 + genes.likeness(STRUCTURE, a.structure, b.structure) * 0.22
+        + genes.likeness(COLOUR, a.colour, b.colour) * 0.22 + genes.likeness(SURFACE, a.surface, b.surface) * 0.22;
+}
+
+string to_hex(Genome g) {
+    return genes.to_hex(all(g));
+}
+
+Genome! from_hex(string s) {
+    return of(try genes.from_hex(s, 3));
+}
+
+// ---------------------------------------------------------------------------
+// To begin with
+// ---------------------------------------------------------------------------
+
+string[] preset_names() {
+    return ["grass", "sand", "stone", "marble", "mud", "gravel", "sandstone", "moss", "leaves", "ice", "snow", "clay",
+            "flesh", "scales", "crystal", "bricks", "cobbles", "planks", "water", "slime", "lava"];
+}
+
+// Close to a recipe of std:art/shiny, not the same: made by hand, that has layers which no gene knows
+Genome preset(string name) {
+    switch (lower(name)) {
+        case "sand":      return like(shiny.sand(), .Sand, 0, 6);
+        case "stone":     return like(shiny.stone(), .Rock, 0, 6);
+        case "marble":    return like(shiny.marble(), .Rock, 1, 6);
+        case "mud":       return like(shiny.mud(), .Soil, 0, 8);
+        case "gravel":    return like(shiny.gravel(), .Gravel, 0, 12);
+        case "sandstone": return like(shiny.sandstone(), .Strata, 0, 8, 0xC89E70);
+        case "moss":      return like(shiny.moss(), .Moss, 0, 8, 0x4F7D30);
+        case "leaves":    return like(shiny.forest_floor(), .Litter, 1, 6);
+        case "ice":       return like(shiny.ice(), .Ice, 0, 4);
+        case "snow":      return like(shiny.snow(), .Snow, 0, 6);
+        case "clay":      return like(shiny.cracked_clay(), .Crust, 0, 6);
+        case "flesh":     return like(shiny.mud(), .Flesh, 0, 6, 0xB05A50);
+        case "scales":    return like(shiny.scales(), .Scales, 0, 7);
+        case "crystal":   return like(shiny.crystal(), .Crystal, 0, 6);
+        case "bricks":    return like(shiny.bricks(), .Built, 0, 4);
+        case "cobbles":   return like(shiny.cobbles(), .Built, 4, 6);
+        case "planks":    return like(shiny.planks(), .Built, 5, 5);
+        case "water":     return like(shiny.water(), .Liquid, 1, 6);
+        case "slime":     return like(shiny.spore_slime(), .Liquid, 2, 6);
+        case "lava":
+            Decoded d = decode(like(shiny.lava(), .Liquid, 3, 6));
+            return encode(d with {
+                colour = d.colour with { harmony = 0, second_sat = 1, second_val = 0, val = 7, hue = 3, sat = 3, contrast = 2, glow_hue = 1, glow_sat = 3 },
+                surface = d.surface with { glow = 7, waves = 4 }
+            });
+        default:          return like(shiny.grass(), .Turf, 0, 8);
+    }
+}
+
+// A plain one of a family, in the colours of a recipe (or in one colour of your own)
+Genome like(texture.Recipe r, Family family, int style = 0, int cells = 6, int colour = -1) {
+    Decoded d;
+    d.structure = StructureGenes{ .family = int(family), .style = style, .cells = cells, .stretch = 3, .warp = 3, .octaves = 2, .gain = 1, .jitter = 5, .width = 3, .grain = 4, .blotches = 1, .blotch_cells = 1 };
+    d.colour = ColourGenes{ .contrast = 3, .drift = 4, .fade = 1, .harmony = 0, .variety = 3 };
+    d.surface = SurfaceGenes{ .relief = 8, .gloss = 5, .soft = 2, .waves = 4 };
+    return coloured(encode(d), r, colour);
+}
+
+// The same with the main and second colour of a recipe: its middle, and its darker half
+Genome coloured(Genome g, texture.Recipe r, int colour = -1) {
+    Decoded d = decode(g);
+    genes.Rgb main = rgb(colour);
+    genes.Rgb low = rgb(colour);
+    if (colour < 0) {
+        texture.Image img = texture.tile(r, 32);
+        main = average(img, 0.0, 9.0);
+        float middle = main.r + main.g + main.b;
+        low = average(img, 0.0, middle);
+    }
+    return encode(d with { colour = d.colour with {
+        hue = genes.colour_genes(main, 31).hue, sat = genes.nearest(vivid(main), SAT_LOW, SAT_HIGH, 3), val = genes.nearest(bright(main), VAL_LOW, VAL_HIGH, 7),
+        second_sat = genes.nearest(vivid(low), SAT_LOW, SAT_HIGH, 3), second_val = genes.nearest(bright(low), VAL_LOW, VAL_HIGH, 7)
+    } });
+}
+
+float bright(genes.Rgb c) {
+    return max(c.r, max(c.g, c.b));
+}
+
+float vivid(genes.Rgb c) {
+    float most = bright(c);
+    return most <= 0.0 ? 0.0 : (most - min(c.r, min(c.g, c.b))) / most;
+}
+
+genes.Rgb rgb(int c) {
+    return genes.Rgb{ float((c >> 16) & 255) / 255.0, float((c >> 8) & 255) / 255.0, float(c & 255) / 255.0 };
+}
+
+// Of the pixels whose three parts add up to lo .. hi
+genes.Rgb average(texture.Image img, float lo, float hi) {
+    genes.Rgb sum;
+    int n = 0;
+    for (int y = 0; y < img.h; y++) for (int x = 0; x < img.w; x++) {
+        genes.Rgb c = rgb(img.color(x, y));
+        float light = c.r + c.g + c.b;
+        if (light < lo || light > hi) continue;
+        sum = genes.Rgb{ sum.r + c.r, sum.g + c.g, sum.b + c.b };
+        n += 1;
+    }
+    return n == 0 ? sum : genes.Rgb{ sum.r / float(n), sum.g / float(n), sum.b / float(n) };
+}
+
+// ---------------------------------------------------------------------------
+// In words
+// ---------------------------------------------------------------------------
+
+const string[] NAMES = ["soil", "sand", "gravel", "rock", "layered rock", "turf", "moss", "leaf litter", "ice", "snow", "cracked crust", "flesh", "scales", "crystal", "masonry", "liquid"];
+const string[] HUES = ["red", "orange", "yellow", "lime", "green", "jade", "cyan", "azure", "blue", "violet", "magenta", "rose"];
+
+string colour_name(ColourGenes c) {
+    if (c.val == 0) return "black";
+    if (c.sat == 0) return c.val >= 6 ? "white" : c.val >= 3 ? "grey" : "dark grey";
+    int at = int(float(c.hue) * 11.25 / 30.0 + 0.5) % 12;
+    if (c.val <= 3 && (at == 1 || at == 2)) return at == 1 ? "brown" : "olive";
+    return (c.val <= 2 ? "dark " : c.val >= 6 && c.sat == 1 ? "pale " : "") + HUES[at];
+}
+
+// "wet dark green turf under snow", "glowing violet crystal"
+string describe(Genome g) {
+    Decoded d = decode(g);
+    Family family = Family(d.structure.family);
+    string s = "";
+    if (d.surface.glow > 5) s += "glowing ";
+    if (d.surface.wet > 4 && family != .Liquid && family != .Snow) s += "wet ";
+    s += colour_name(d.colour) + " " + NAMES[d.structure.family];
+    switch (growth_of(d.surface.growth, family)) {
+        case .Moss:   s += " with moss";
+        case .Snow:   s += " under snow";
+        case .Dust:   s += " under dust";
+        case .Lichen: s += " with lichen";
+        default:      return s;
+    }
+    return s;
+}

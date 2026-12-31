@@ -1,0 +1,116 @@
+// examples/2d/texture_genes/texture_genes.loki
+//
+// Random textures from std:life/texture_genes, and what comes of them.
+//
+//     loki examples/2d/texture_genes/texture_genes.loki          (from the repository root)
+//
+//   click      choose a parent, or take the choice back. With one parent the others become
+//              variations of it, with two or more their children
+//   Enter      the next generation      Space  new random ones
+//   0 .. 9     how strange new ones are: 0 is Earth
+//   F / G      one family only / any    T      the last chosen one over the whole window
+//   C          copy its genome to the clipboard          Esc  leave
+
+import "loki:math";
+import "sdl:desktop";
+import "sdl:textures";
+import "std:life/texture_genes";
+
+const int COLS = 8;
+const int ROWS = 5;
+const int SIZE = 160;
+const int BAR = 30;
+
+Font letters = builtin_font();
+math.Rng rng = math.rng(int(time() * 1000.0));
+texture_genes.Genome[] all;
+Texture[] pictures;
+bool[] parent;
+int last = 0;
+int family = -1;
+float strange = 0.2;
+bool whole = false;
+Event ev = {};
+
+bool! init() {
+    try window_open("Texture genes", COLS * SIZE, ROWS * SIZE + BAR);
+    try fresh();
+    return true;
+}
+
+void! show(texture_genes.Genome[] next) {
+    for (Texture t : pictures) free_texture(t);
+    pictures.clear();
+    all = next;
+    parent = [false for g in next];
+    last = 0;
+    for (texture_genes.Genome g : next) pictures.push(try textures.image(texture_genes.recipe(g), SIZE, SIZE));
+}
+
+void! fresh() {
+    texture_genes.Genome[] next = [];
+    for (int i = 0; i < COLS * ROWS; i++) next.push(texture_genes.random(rng, family, strange));
+    try show(next);
+}
+
+// The parents stay, the rest are their children
+void! breed() {
+    texture_genes.Genome[] next = [];
+    for (int i, texture_genes.Genome g : all) if (parent[i]) next.push(g);
+    int n = next.len;
+    if (n == 0) return;
+    while (next.len < COLS * ROWS) {
+        texture_genes.Genome a = next[rng.next_int(0, n - 1)];
+        texture_genes.Genome b = next[rng.next_int(0, n - 1)];
+        next.push(texture_genes.breed(a, b, rng, 0.12));
+    }
+    try show(next);
+    for (int i = 0; i < n; i++) parent[i] = true;
+}
+
+bool! frame(float dt) {
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .KeyDown:
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space:  try fresh();
+                    case .Return: try breed();
+                    case .F:      family = (family + 1) % 16; try fresh();
+                    case .G:      family = -1; try fresh();
+                    case .T:      whole = !whole;
+                    case .C:      desktop.set_clipboard(texture_genes.to_hex(all[last]));
+                    default:
+                        int n = int(ev.key) - int(Key.Num1) + 1;        // Num0 comes after Num9
+                        if (n >= 1 && n <= 10) { strange = float(n % 10) / 9.0; try fresh(); }
+                }
+            case .MouseDown:
+                int i = (int(ev.y) - BAR) / SIZE * COLS + int(ev.x) / SIZE;
+                if (whole) whole = false;
+                else if (int(ev.y) >= BAR && i >= 0 && i < all.len) {
+                    parent[i] = !parent[i];
+                    last = i;
+                }
+        }
+    }
+    set_color(14, 14, 22, 255);
+    clear();
+    if (whole) {
+        for (int y = 0; y < window_height() / SIZE + 1; y++) for (int x = 0; x < window_width() / SIZE + 1; x++) draw_texture(pictures[last], x * SIZE, y * SIZE + BAR, SIZE, SIZE);
+    } else {
+        for (int i, Texture t : pictures) {
+            int x = i % COLS * SIZE;
+            int y = i / COLS * SIZE + BAR;
+            if (parent[i]) {
+                set_color(255, 220, 90, 255);
+                fill_rect(x, y, SIZE, SIZE);
+            }
+            int edge = parent[i] ? 5 : 1;
+            draw_texture(t, x + edge, y + edge, SIZE - edge * 2, SIZE - edge * 2);
+        }
+    }
+    letters.draw(format("{}   |   click: parents   Enter: children   Space: new   0-9: strange {:.0f}%   F/G: family   T: tile   C: copy", texture_genes.describe(all[last]), strange * 100), 8, 8, 0xDCDCEB);
+    present();
+    return true;
+}

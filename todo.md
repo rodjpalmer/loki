@@ -254,7 +254,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 Three `u64`s are a whole living world: ground, rock, water, plants, animals and sky that belong together. The full design, with all genes, rules and tests, is in [doc/plan-biomes.md](doc/plan-biomes.md). In this order, each step with its tests:
 
 - [x] **`std:life/genes`**, and `std:life/fauna_genes` on top of it: a chromosome is a struct with tags. See [the page](doc/API/std/life.md#stdlifegenes).
-- [ ] **`std:life/texture_genes`** (M): `structure`, `colour`, `surface`, to a `texture.Recipe`. A family of ground limits which patterns meet, or most of them are mud. Look at a contact sheet of random ones and tune.
+- [x] **`std:life/texture_genes`**: sixteen families, `random`, `preset`, `breed`. See [the page](doc/API/std/life.md#stdlifetexture_genes).
 - [ ] **`std:life/flora_genes`** (M): `form`, `leaf`, `habit`, to a `foliage.Spec` or a `groundcover.Plant`. The rules of growth stay fixed for each kind, the genes turn their knobs. New kinds: succulent, reed, crystal. Every plant within a budget of triangles.
 - [ ] **`std:life/biome`** (M): `climate`, `palette`, `life`. `biome.kit(g)` makes the species, `plants_at` and `animals_at` say what lives where, `Atlas` lays biomes side by side, pins fix any part by hand, the 14 of `shiny.biomes()` as presets, and a code of 48 hex digits with a version.
 - [ ] **`examples/3d/biome`** (S): a small valley with everything alive; keys for a new one, mutate, breed two, copy the code.

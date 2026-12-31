@@ -9,6 +9,7 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
 | [`std:life/genes`](#stdlifegenes) | how genes work for any kind of life: a struct with tags is a chromosome of 64 bits |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
+| [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
 ## `std:life/fauna`
@@ -103,6 +104,38 @@ import "std:life/fauna_genes";
 | `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
 | `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
 | `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ..., drama)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
+
+## `std:life/texture_genes`
+
+```c
+import "loki:math";
+import "loki:texture";
+import "std:life/texture_genes";
+
+math.Rng rng = math.rng(7);
+texture_genes.Genome g = texture_genes.random(rng);
+texture.Image img = texture.tile(texture_genes.recipe(g), 256);
+print(texture_genes.describe(g), texture_genes.to_hex(g));
+texture_genes.Genome child = texture_genes.breed(g, texture_genes.preset("lava"), rng);
+```
+
+Textures from three `u64`s, made of the layers of [`loki:texture`](../media/texture.md). Every value gives one, they repeat without a seam, and no window is needed; with one, `sdl:textures` makes `maps(texture_genes.recipe(g), 256)` for 3D. How the genes work is in [`std:life/genes`](#stdlifegenes). [examples/2d/texture_genes](../../../examples/2d/texture_genes/texture_genes.loki) shows random ones to choose and breed.
+
+| API | Notes |
+|---|---|
+| `struct Genome { u64 structure; u64 colour; u64 surface; }` | what it is made of and its patterns; its colours; relief, gloss, what grows on it, water, glow, movement. Swap them freely |
+| `enum Family` | `Soil`, `Sand`, `Gravel`, `Rock`, `Strata`, `Turf`, `Moss`, `Litter`, `Ice`, `Snow`, `Crust`, `Flesh`, `Scales`, `Crystal`, `Built`, `Liquid`. It limits which patterns may meet. Only liquids, and lights with a pulse, move |
+| `texture.Recipe recipe(g)` | the texture |
+| `Genome random(rng, family = -1, strange = 0.2)` | `strange` is how often one has colours and lights that its family doesn't have on Earth, 0 to 1. `family`: `int(Family.Rock)`, or any |
+| `Genome natural(g, rng)` | the same patterns in colours of Earth, without glow |
+| `Genome preset(name)`, `preset_names()` | 21 plain ones: `grass`, `sand`, `stone`, `lava`, `bricks`... Close to the recipes of `std:art/shiny`, not the same |
+| `Genome like(recipe, family, style, cells, colour = -1)`, `coloured(g, recipe, colour = -1)` | a plain one in the colours of a recipe, or of one `0xRRGGBB`; the same for one you have |
+| `crossover(a, b, rng, blend)`, `mutate(g, rng, rate, lock_family, drama)`, `breed(a, b, rng, rate, lock_family, drama)` | as for animals. The family stays unless `lock_family` is false |
+| `similarity(a, b)` | 0 to 1 by what the genes mean |
+| `decode(g)`, `encode(d)`, `all(g)`, `of(c)`, `to_hex(g)`, `from_hex(s)` | without loss. `STRUCTURE`, `COLOUR` and `SURFACE` are the tables of genes |
+| `int tone(g)`, `Palette palette(colour_genes)`, `string describe(g)` | its main colour for maps and distance; all its colours; "glowing violet crystal under snow" |
+
+A tile of 128 pixels takes 2 to 7 ms.
 
 ## `std:life/foliage`
 
