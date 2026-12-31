@@ -7,6 +7,7 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | Module | Description |
 |---|---|
 | [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
+| [`std:life/genes`](#stdlifegenes) | how genes work for any kind of life: a struct with tags is a chromosome of 64 bits |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
@@ -33,25 +34,75 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 | `string preset_for(string taxon)` | the preset that looks like a latin species, genus or family, `""` if none does. `spec_for_taxon` always gives one |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
 
+## `std:life/genes`
+
+A chromosome is a `u64`, and a struct says what its bits mean. From that come reading, writing, crossing, mutating and comparing, for every kind of life. The same dice give the same child in the VM, without the JIT and from `loki-tp`.
+
+```c
+import "loki:math";
+import "std:life/genes";
+
+struct Leaf {
+    @bits(3) @choice(5) int shape;      // one of 0 to 5
+    @bits(4) int size;                  // more or less: blends, and drifts by steps
+    @bits(5) @wheel int hue;            // goes round: 31 is next to 0
+    @bits(32) int more;
+    @bits(20) int rest;                 // 64 bits in all, the first field lowest
+}
+const genes.Locus[] LEAF = genes.table(type_of(Leaf));
+
+math.Rng rng = math.rng(7);
+u64 child = genes.cross(LEAF, genes.random(rng), genes.random(rng), rng);
+child = genes.mutate(LEAF, child, rng, genes.Drift{ .rate = 0.08 });
+float size = genes.span(genes.decode<Leaf>(LEAF, child).size, 15, 0.2, 1.5);
+```
+
+| Tag | Meaning |
+|---|---|
+| `@bits(n)` | how many bits, 1 to 32. Every field needs it, and is an `int` |
+| none | an amount: a child can land between its parents, mutation goes by steps |
+| `@choice`, `@choice(n)` | one of several things without an order; chance picks 0 to `n` only |
+| `@wheel` | a hue: inherited whole, drifts by steps, all the way round |
+| `@flags` | bits that are on or off for themselves |
+| `@plain(n)` | chance picks 0 to `n`, and more only with `Drift.exotic`. For flags: the number of the highest bit |
+| `@kind` | what it is at heart, such as a body plan: stays as it is with `Drift.lock` |
+| `@showy` | changes more often the more `Drift.drama` there is |
+
+| Signature | Notes |
+|---|---|
+| `Locus[] table(Type t)` | the genes of a struct. `Locus`: `name`, `kind`, `at` (lowest bit), `bits`, `most`, `top`, `plain`, `whole`, `showy` |
+| `T decode<T>(Locus[] t, u64 c)`, `u64 encode<T>(Locus[] t, T genes)` | all genes at once, without loss for all 2^64 values |
+| `Locus find(t, string name)`, `int read(u64 c, Locus l)`, `u64 write(u64 c, Locus l, int v)` | one gene. `find` gives `null` if there is none |
+| `u64 random(rng)`, `int extreme(rng, int most)` | any chromosome; a value that is mostly near one of the ends |
+| `u64 cross(t, a, b, rng, blend = true)` | each gene from one of the two |
+| `u64 mutate(t, c, rng, Drift d)` | `Drift{ rate, drama, lock, exotic }`. `rate`: how often each gene changes; `drama`: how often by a leap to an end |
+| `u64[] splice(a, b, int at)`, `flip(c, rng, flips = 1)`, `int distance(a, b)` | for several chromosomes: cut at one bit, turn bits over, count those that differ |
+| `float likeness(t, a, b)`, `string[] differences(t, a, b)` | 0 to 1 by what the genes mean; the names of those that differ |
+| `T[] evolve<T>(T[] pop, float(T) score, T(T, T) breed, rng, elite = 2)` | the next generation of anything |
+| `string to_hex(c)`, `u64[]! from_hex(s, int count)`, `to_acgt`, `from_acgt` | as text, for any number of chromosomes |
+| `float share(v, most)`, `span(v, most, lo, hi)`, `int nearest(x, lo, hi, most)` | a gene as 0 to 1, as a size, and back |
+| `Rgb colour(hue, hue_most, sat, val)`, `ColourGenes colour_genes(c, hue_most)`, `hsv(h, s, v)`, `int packed(c)` | the colours that all kinds of life share, and `0xRRGGBB` |
+
 ## `std:life/fauna_genes`
 
 ```c
 import "std:life/fauna_genes";
 ```
 
-192-bit 3-chromosome procedural genetics over `std:life/fauna` and `std:art/shiny` with zero SDL dependency. Every bit pattern decodes losslessly (`encode(decode(g)) == g`) to a valid animated 3D creature, material recipe, and AI temperament.
+192-bit 3-chromosome procedural genetics over `std:life/fauna` and `std:art/shiny` with zero SDL dependency. How the genes work is in [`std:life/genes`](#stdlifegenes). Every bit pattern decodes losslessly (`encode(decode(g)) == g`) to a valid animated 3D creature, material recipe, and AI temperament.
 
 | API | Notes |
 |---|---|
 | `struct Genome { u64 body; u64 coat; u64 behavior; }` | 3 independent 64-bit chromosomes; swap freely (`g with { coat = other.coat }`) |
-| `decode_body` / `encode_body`, `decode_coat` / `encode_coat`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless bit-exact gene access (`BodyGenes`, `CoatGenes`, `BehaviorGenes`, `Decoded`) |
-| `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48-hex-digit and 96-base ACGT serialization (with `u64_*` single-chromosome helpers) |
-| `to_spec(g, lod, name)`, `from_spec(spec)`, `preset(name)`, `preset_names()`, `build(g, lod)` | bridges all 17 `std:life/fauna` species and arbitrary genomes into `fauna.Animal` |
+| `decode_body` / `encode_body`, `decode_coat` / `encode_coat`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless bit-exact gene access (`BodyGenes`, `CoatGenes`, `BehaviorGenes`, `Decoded`). `BODY`, `COAT` and `BEHAVIOR` are their tables for `genes.differences` and the like; `all(g)` and `of(c)` go to three `u64`s and back |
+| `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48-hex-digit and 96-base ACGT serialization |
+| `to_spec(g, lod, name)`, `from_spec(spec)`, `preset(name)`, `preset_names()`, `build(g, lod)` | bridges all 25 `std:life/fauna` species and arbitrary genomes into `fauna.Animal`. `from_spec` finds the nearest genome: sizes come back within some percent |
 | `surface_recipe(g, seed)`, `bump_strength(g)`, `texture_key(g)` | builds `std:art/shiny` normal-map recipes with scaling, gloss, and combinable effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`); `texture_key` caches identical maps |
+| `default_behavior(g)` | what it does all day, as far as its body can: only birds flock and perch, only fish swim |
 | `spawn_agent(g, animal, home, seed)` | applies `behavior` genes (`speed_scale`, `turn_rate`, `boldness`, `aggression`, `cohesion`, `separation`, `roam_radius`, `fear_radius`, `rest_bias`, `glide_bias`, `preferred_gait`) onto `fauna.Agent` |
 | `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
 | `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
-| `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ...)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
+| `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ..., drama)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
 
 ## `std:life/foliage`
 
