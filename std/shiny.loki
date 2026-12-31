@@ -294,6 +294,16 @@ texture.Recipe fur(int seed = 0, int color = 0xD8D0C4) {
     ] };
 }
 
+// Curls, thick and without any shine
+texture.Recipe wool(int seed = 0, int color = 0xE8E2D4) {
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        texture.Layer{ .colors = [color], .dull = 0.95 },
+        texture.Layer{ .pattern = .Cells, .across = 22, .jitter = 0.9, .warp = 0.5, .warp_across = 14, .bare = true, .height = 0.16, .dull = 0.95 },
+        texture.Layer{ .pattern = .Cells, .across = 22, .jitter = 0.9, .warp = 0.5, .warp_across = 14, .colors = [0x8C8478, 0xFFFFFF], .blend = .Multiply, .amount = 0.45 },
+        texture.Layer{ .pattern = .Ridged, .across = 60, .octaves = 2, .warp = 0.8, .warp_across = 20, .seed = 5, .blend = .Overlay, .amount = 0.35, .height = 0.05 },
+    ] };
+}
+
 texture.Recipe feathers(int seed = 0, int color = 0xD2CCC2) {
     texture.Layer hex = texture.Layer{ .pattern = .Hexagons, .across = 10, .down = 16, .width = 0.05 };
     return texture.Recipe{ .seed = seed, .relief = 1.05, .layers = [

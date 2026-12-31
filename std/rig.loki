@@ -1015,36 +1015,46 @@ class Quadruped {
     }
 }
 
-Quadruped quadruped(float length = 1.4, float height = 0.9) {
+Quadruped quadruped(float length = 1.4, float height = 0.9, float neck_scale = 1.0, float front_leg_scale = 1.0, float hind_leg_scale = 1.0, float width_scale = 1.0) {
     float L = length <= 0.0 ? 1.4 : length;
     float H = height <= 0.0 ? 0.9 : height;
-    float w = L * 0.16;
+    float ns = clamp(neck_scale <= 0.0 ? 1.0 : neck_scale, 0.35, 3.0);
+    float fls = clamp(front_leg_scale <= 0.0 ? 1.0 : front_leg_scale, 0.35, 2.4);
+    float hls = clamp(hind_leg_scale <= 0.0 ? 1.0 : hind_leg_scale, 0.35, 2.4);
+    float ws = clamp(width_scale <= 0.0 ? 1.0 : width_scale, 0.4, 2.4);
+    float w = L * 0.16 * ws;
     float leg_u = H * 0.34;
     float leg_l = H * 0.34;
+    float fl_u_len = leg_u * fls;
+    float fl_l_len = leg_l * fls;
+    float bl_u_len = leg_u * hls;
+    float bl_l_len = leg_l * hls;
+    float slope_dy = (fls - hls) * H * 0.68;
+    float neck_len = H * 0.26 * ns;
     Rig sk = rig();
     vec3.Vec3 fwd = vec3.of(0, 0, -1);
     vec3.Vec3 back = vec3.of(0, 0, 1);
     vec3.Vec3 down = vec3.of(0, -1, 0);
 
-    int hips = sk.add("hips", -1, pose_at(vec3.of(0, H * 0.68, L * 0.32)), L * 0.32, fwd);
-    int spine = sk.add("spine", hips, pose_at(vec3.of(0, 0, -L * 0.32)), L * 0.32, fwd);
-    int chest = sk.add("chest", spine, pose_at(vec3.of(0, 0, -L * 0.32)), L * 0.22, fwd);
-    int neck = sk.add("neck", chest, pose_at(vec3.of(0, H * 0.08, -L * 0.18)), H * 0.26, vec3.of(0, 0.7, -0.7));
-    int head = sk.add("head", neck, pose_at(vec3.of(0, H * 0.18, -H * 0.18)), L * 0.22, fwd);
+    int hips = sk.add("hips", -1, pose_at(vec3.of(0, H * 0.68 * hls, L * 0.32)), L * 0.32, fwd);
+    int spine = sk.add("spine", hips, pose_at(vec3.of(0, slope_dy * 0.5, -L * 0.32)), L * 0.32, fwd);
+    int chest = sk.add("chest", spine, pose_at(vec3.of(0, slope_dy * 0.5, -L * 0.32)), L * 0.22, fwd);
+    int neck = sk.add("neck", chest, pose_at(vec3.of(0, H * 0.08, -L * 0.18)), neck_len, vec3.of(0, 0.7, -0.7));
+    int head = sk.add("head", neck, pose_at(vec3.of(0, H * (0.18 + 0.09 * max(0.0, ns - 1.0)) * ns, -H * 0.16 * min(ns, 1.45))), L * 0.22, fwd);
 
     int tail0 = sk.add("tail0", hips, pose_at(vec3.of(0, H * 0.04, L * 0.06)), L * 0.18, back);
     int tail1 = sk.add("tail1", tail0, pose_at(vec3.of(0, 0, L * 0.18)), L * 0.16, back);
     int tail2 = sk.add("tail2", tail1, pose_at(vec3.of(0, 0, L * 0.16)), L * 0.14, back);
 
-    int fl_u = sk.add("fl_upper", chest, pose_at(vec3.of(-w, -H * 0.02, -L * 0.08)), leg_u, down);
-    int fl_l = sk.add("fl_lower", fl_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
-    int fr_u = sk.add("fr_upper", chest, pose_at(vec3.of(w, -H * 0.02, -L * 0.08)), leg_u, down);
-    int fr_l = sk.add("fr_lower", fr_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
+    int fl_u = sk.add("fl_upper", chest, pose_at(vec3.of(-w, -H * 0.02, -L * 0.08)), fl_u_len, down);
+    int fl_l = sk.add("fl_lower", fl_u, pose_at(vec3.of(0, -fl_u_len, 0)), fl_l_len, down);
+    int fr_u = sk.add("fr_upper", chest, pose_at(vec3.of(w, -H * 0.02, -L * 0.08)), fl_u_len, down);
+    int fr_l = sk.add("fr_lower", fr_u, pose_at(vec3.of(0, -fl_u_len, 0)), fl_l_len, down);
 
-    int bl_u = sk.add("bl_upper", hips, pose_at(vec3.of(-w, -H * 0.02, 0)), leg_u, down);
-    int bl_l = sk.add("bl_lower", bl_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
-    int br_u = sk.add("br_upper", hips, pose_at(vec3.of(w, -H * 0.02, 0)), leg_u, down);
-    int br_l = sk.add("br_lower", br_u, pose_at(vec3.of(0, -leg_u, 0)), leg_l, down);
+    int bl_u = sk.add("bl_upper", hips, pose_at(vec3.of(-w, -H * 0.02, 0)), bl_u_len, down);
+    int bl_l = sk.add("bl_lower", bl_u, pose_at(vec3.of(0, -bl_u_len, 0)), bl_l_len, down);
+    int br_u = sk.add("br_upper", hips, pose_at(vec3.of(w, -H * 0.02, 0)), bl_u_len, down);
+    int br_l = sk.add("br_lower", br_u, pose_at(vec3.of(0, -bl_u_len, 0)), bl_l_len, down);
 
     sk.solve();
     return Quadruped{

@@ -1,0 +1,738 @@
+// apps/noise_fly/settle.loki
+// Builds real land from the maps of country.loki. Near the glider the same chunks as in the other worlds,
+// with every tree, house, road and lake. Beyond them, as far as the haze lets one see, tiles of 5 km with a
+// painted picture. Two threads: one for the chunks, one for the tiles.
+
+import "loki:math";
+import "terrain";
+import "country";
+import "wildlife";
+import "std:region";
+import "std:geo";
+import "loki:texture";
+
+const int   SPAN  = 16;                 // chunks in a tile, across
+const int   CELLS = 64;                 // squares of its mesh, across: 4 for each chunk
+const int   PIXELS = 512;               // of its picture
+const float WIDE  = 1024.0;             // SPAN * terrain.TILE
+const float STEP  = 16.0;               // of its mesh
+const float RAISED = 1.0;               // woods stand so much higher in it
+
+class Far {
+    int     tx, tz, gen_id;
+    float[] verts;                      // (CELLS + 1) squared, from its north-west corner
+    binary  pixels, relief;             // its picture and its normal map
+    float[] lakes;                      // verts of the water: 4 for each square that has some
+    int[]   wet;                        // and which squares these are
+    float[] towers;                     // verts of tall houses, 20 for each
+    int[]   lots;                       // and the squares they are in
+}
+class FarReq { int tx, tz, gen_id; terrain.TerrainConfig cfg; }
+
+int tile_of(int g) { return int(floor(float(g) / SPAN)); }
+// Its north-west corner. Chunks have their middle at a multiple of TILE
+float corner(int t) { return t * WIDE - terrain.TILE * 0.5; }
+
+// Nothing that is thin or small: what lies around it
+int soil(float x, float z) {
+    int k = country.kind_at(x, z);
+    if (k <= country.PARK) return k;
+    for (int i = 0; i < 8; i++) {
+        float a = i * 0.7854;
+        float d = 2.5 + i * 0.7;
+        int o = country.kind_at(x + cos(a) * d, z + sin(a) * d);
+        if (o <= country.PARK && o != country.WATER) return o;
+    }
+    return country.URBAN;
+}
+
+country.Lake[] lakes_in(float west, float north, float east, float south) {
+    return [l for l in country.here.lakes if l.x0 < east && l.x1 > west && l.z0 < south && l.z1 > north];
+}
+// The level of the water at a place that is water, whose land is `y` high. NaN: it isn't known
+float level_at(country.Lake[] near, float x, float z, float y) {
+    float best = 0.0 / 0.0;
+    float off = 8.0;
+    for (country.Lake l : near) {
+        if (x < l.x0 - 4 || x > l.x1 + 4 || z < l.z0 - 4 || z > l.z1 + 4 || abs(l.level - y) >= off) continue;
+        off = abs(l.level - y);
+        best = l.level;
+    }
+    return best;
+}
+
+// The land as corners of a grid, with the lakes let into it
+class Lay {
+    int     n;
+    float   x0, z0, step;
+    float[] y;                          // (n + 3) squared: with one more around it
+    float[] level;                      // (n + 1) squared, NaN: dry
+    u8[]    kinds;
+    float height(int i, int j) { return y[(j + 1) * (n + 3) + i + 1]; }
+    // On the two triangles of a square
+    float on(float x, float z) {
+        float gx = clamp((x - x0) / step, 0.0, n - 0.001); float gz = clamp((z - z0) / step, 0.0, n - 0.001);
+        int i = int(gx); int j = int(gz);
+        float fx = gx - i; float fz = gz - j;
+        float a = height(i, j); float d = height(i + 1, j + 1);
+        if (fx >= fz) { float b = height(i + 1, j); return a + (b - a) * fx + (d - b) * fz; }
+        float c = height(i, j + 1);
+        return a + (c - a) * fz + (d - c) * fx;
+    }
+}
+Lay lay(float x0, float z0, float step, int n, float scale, float rough, float bed) {
+    Lay l = Lay{ .n = n, .x0 = x0, .z0 = z0, .step = step };
+    int w = n + 3;
+    l.y = make(float[], w * w);
+    l.level = make(float[], (n + 1) * (n + 1));
+    l.kinds = make(u8[], (n + 1) * (n + 1));
+    for (int j = 0; j < w; j++) for (int i = 0; i < w; i++) l.y[j * w + i] = country.height(x0 + (i - 1) * step, z0 + (j - 1) * step, rough);
+    country.Lake[] near = lakes_in(x0 - step, z0 - step, x0 + (n + 1) * step, z0 + (n + 1) * step);
+    float dry = 0.0 / 0.0;
+    for (int j = 0; j <= n; j++) for (int i = 0; i <= n; i++) {
+        int k = j * (n + 1) + i;
+        float x = x0 + i * step; float z = z0 + j * step;
+        int kind = country.kind_at(x, z);
+        l.kinds[k] = u8(kind);
+        l.level[k] = kind == country.WATER && near.len > 0 ? level_at(near, x, z, l.height(i, j)) * scale : dry;
+    }
+    for (int k = 0; k < l.y.len; k++) l.y[k] *= scale;
+    if (near.len == 0) return l;
+    for (int j = 0; j <= n; j++) for (int i = 0; i <= n; i++) {
+        float level = l.level[j * (n + 1) + i];
+        int at = (j + 1) * w + i + 1;
+        if (level == level) { l.y[at] = level - bed; continue; }
+        // land beside a lake is above it, however the two maps disagree
+        for (int b = imax(j - 1, 0); b <= imin(j + 1, n); b++) for (int a = imax(i - 1, 0); a <= imin(i + 1, n); a++) {
+            float beside = l.level[b * (n + 1) + a];
+            if (beside == beside) l.y[at] = max(l.y[at], beside + 0.12);
+        }
+    }
+    return l;
+}
+
+class Sheet {
+    float[] verts;
+    int[]   tris;
+    int[]   squares;                    // of the grid, one for four corners
+    // Down from the edges, so that one never looks between two chunks
+    void skirt(int n, float deep) {
+        int w = n + 1;
+        for (int side = 0; side < 4; side++) {
+            int base = verts.len / 12;
+            for (int k = 0; k <= n; k++) {
+                int at = side == 0 ? k : side == 1 ? n * w + k : side == 2 ? k * w : k * w + n;
+                for (int e = 0; e < 12; e++) verts.push(verts[at * 12 + e] - (e == 1 ? deep : 0.0));
+                if (k == n) continue;
+                int next = side < 2 ? at + 1 : at + w;
+                // seen from outside
+                if (side == 0 || side == 3) for (int c : [at, next, base + k + 1, at, base + k + 1, base + k]) tris.push(c);
+                else for (int c : [at, base + k + 1, next, at, base + k, base + k + 1]) tris.push(c);
+            }
+        }
+    }
+}
+
+// Four corners for each square with water, from 0, 0 at the north-west corner of the lay (plus `off`)
+Sheet water(Lay l, float off) {
+    Sheet s = Sheet{};
+    for (int j = 0; j < l.n; j++) for (int i = 0; i < l.n; i++) {
+        int k = j * (l.n + 1) + i;
+        float level = 0.0 / 0.0;
+        for (float one : [l.level[k], l.level[k + 1], l.level[k + l.n + 1], l.level[k + l.n + 2]]) if (one == one) level = one;
+        if (level != level) continue;
+        s.squares.push(j * l.n + i);
+        for (int c = 0; c < 4; c++) {
+            float x = (i + c % 2) * l.step; float z = (j + c / 2) * l.step;
+            for (float f : [x + off, level, z + off, 0.0, 1.0, 0.0, (l.x0 + x) / 12.8, (l.z0 + z) / 12.8, 1.0, 1.0, 1.0, 1.0]) s.verts.push(f);
+        }
+    }
+    s.tris = water_tris(s.squares.len);
+    return s;
+}
+int[] water_tris(int squares) {
+    int[] t = [];
+    for (int q = 0; q < squares; q++) for (int c : [0, 3, 1, 0, 2, 3]) t.push(q * 4 + c);
+    return t;
+}
+
+int[] wall_tris(int houses) {
+    int[] t = [];
+    for (int q = 0; q < houses * 5; q++) for (int c : [0, 1, 2, 0, 2, 3]) t.push(q * 4 + c);
+    return t;
+}
+
+// ---------------------------------------------------------------------------
+// Far away
+// ---------------------------------------------------------------------------
+
+Far build_far(int tx, int tz, int gen_id, terrain.TerrainConfig cfg) {
+    country.enter(cfg.place);
+    float x0 = corner(tx); float z0 = corner(tz);
+    country.survey(x0 - STEP, z0 - STEP, x0 + WIDE + STEP, z0 + WIDE + STEP, false);
+    Lay l = lay(x0, z0, STEP, CELLS, cfg.height_scale, 0.0, 1.5);
+    int w = CELLS + 1;
+    float[] verts = make(float[], w * w * 12);
+    float[] up = make(float[], w * w);
+    int o = 0;
+    for (int j = 0; j <= CELLS; j++) for (int i = 0; i <= CELLS; i++) {
+        float nx = l.height(i - 1, j) - l.height(i + 1, j);
+        float nz = l.height(i, j - 1) - l.height(i, j + 1);
+        float ny = 2.0 * STEP;
+        float len = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
+        up[j * w + i] = ny * len;
+        verts[o] = i * STEP; verts[o + 2] = j * STEP;
+        verts[o + 1] = l.height(i, j) + (country.wooded(int(l.kinds[j * w + i])) ? RAISED : 0.0);    // the crowns of the trees
+        verts[o + 3] = nx * len; verts[o + 4] = ny * len; verts[o + 5] = nz * len;
+        verts[o + 6] = float(i) / CELLS; verts[o + 7] = float(j) / CELLS;
+        verts[o + 8] = 1.0; verts[o + 9] = 1.0; verts[o + 10] = 1.0; verts[o + 11] = 1.0;
+        o += 12;
+    }
+    Far f = Far{ .tx = tx, .tz = tz, .gen_id = gen_id, .verts = verts };
+    paint(f, l, up, cfg.height_scale);
+    Sheet lakes = water(l, 0.0);
+    f.lakes = lakes.verts;
+    f.wet = lakes.squares;
+    terrain.MeshAcc a = terrain.MeshAcc{};
+    for (country.House h : country.here.tall) {
+        if (h.x < x0 || h.x >= x0 + WIDE || h.z < z0 || h.z >= z0 + WIDE) continue;
+        int wall = WALLS[house_hash(h) % WALLS.len];
+        float y = l.on(h.x, h.z);
+        walls(a, h, h.x - x0, h.z - z0, y - 1.0, y + h.high * cfg.height_scale, wall);
+        f.lots.push(int((h.z - z0) / STEP) * CELLS + int((h.x - x0) / STEP));
+    }
+    f.towers = a.verts;
+    return f;
+}
+
+// Fields next to each other aren't alike: what a colour is multiplied by, 0xRRGGBB with 0x80 as 1. The same
+// in the picture of a tile and on the ground nearby
+int field_tint(int kind, float x, float z) {
+    if (kind != country.CROPS && kind != country.GRASS) return 0x808080;
+    // every 300 units they lie in another direction
+    int far = terrain.cell_hash(int(floor(x / 300.0)), int(floor(z / 300.0)), 61);
+    float way = float(far) / 65535.0 * 3.0; float s = sin(way); float c = cos(way);
+    int plot = terrain.cell_hash(int(floor((x * c + z * s) / 22.0)), int(floor((z * c - x * s) / 64.0)) + far, 62);
+    if (kind == country.GRASS) return [0x808080, 0x767d74, 0x868878, 0x7b8276][plot & 3];
+    return [0x808080, 0x86887c, 0x5a7a58, 0x6c8a5e, 0x70624c, 0x8c8a78, 0x7a7468, 0x64805c][plot & 7];
+}
+
+// What a tile looks like from above, and a normal map with all that its mesh is too coarse for: the land between
+// the corners, the crowns of woods, furrows, crevasses. `up`: how level the land is at the corners, 1 being flat
+void paint(Far f, Lay l, float[] up, float scale) {
+    const int FINE = PIXELS / 2;        // heights, across: as fine as the maps of the land are
+    const float APART = WIDE / FINE;
+    float x0 = l.x0; float z0 = l.z0;
+    float[] more = make(float[], (FINE + 1) * (FINE + 1));      // how much higher the land is than the mesh
+    float[] high = make(float[], (FINE + 1) * (FINE + 1));
+    for (int j = 0; j <= FINE; j++) for (int i = 0; i <= FINE; i++) {
+        float x = x0 + i * APART; float z = z0 + j * APART;
+        float y = country.height(x, z, 1.0) * scale;
+        high[j * (FINE + 1) + i] = y;
+        more[j * (FINE + 1) + i] = clamp(y - l.on(x, z), -12.0, 12.0);
+    }
+    int[] colors = country.COLORS;
+    u8[] out = make(u8[], PIXELS * PIXELS * 4);
+    float[] shape = make(float[], PIXELS * PIXELS);
+    float each = WIDE / PIXELS;
+    float per = float(CELLS) / PIXELS;
+    int rock = colors[country.ROCK];
+    int o = 0;
+    for (int y = 0; y < PIXELS; y++) {
+        float z = z0 + (y + 0.5) * each;
+        float gz = (y + 0.5) * per;
+        int j = int(gz); float fz = gz - j;
+        for (int x = 0; x < PIXELS; x++) {
+            float wx = x0 + (x + 0.5) * each;
+            int kind = country.kind_at(wx, z);
+            int c = colors[kind];
+            float gx = (x + 0.5) * per;
+            int i = int(gx); float fx = gx - i;
+            int at = j * (CELLS + 1) + i;
+            float level = lerp(lerp(up[at], up[at + 1], fx), lerp(up[at + CELLS + 1], up[at + CELLS + 2], fx), fz);
+            int h = (x * 374761393 + y * 668265263) ^ (kind * 97);
+            h = (h ^ (h >> 13)) * 1274126177;
+            float some = float((h >> 8) & 255) / 255.0;
+            float bare = kind == country.ICE || kind == country.WATER || kind >= country.ROAD ? 0.0 : clamp((0.80 - level) * 5.0, 0.0, 0.85);
+            // the middle of four heights
+            int n = (y / 2) * (FINE + 1) + x / 2;
+            float fa = 0.25 + (x & 1) * 0.5; float fb = 0.25 + (y & 1) * 0.5;
+            float d = lerp(lerp(more[n], more[n + 1], fa), lerp(more[n + FINE + 1], more[n + FINE + 2], fa), fb);
+            float light = 0.9 + some * 0.2 + clamp(d * 0.035, -0.16, 0.10);     // hollows are darker
+            int tint = 0x808080;
+            if (kind == country.WATER) d = 0.0;
+            else if (country.wooded(kind)) { d += some * 1.5; light += some * 0.28 - 0.14; }
+            else if (kind == country.CROPS) { tint = field_tint(kind, wx, z); d += float(y & 1) * 0.12; }
+            else if (kind == country.GRASS) tint = field_tint(kind, wx, z);
+            else if (kind == country.HOUSE) d += 1.2;
+            else if (kind == country.SCREE || kind == country.ROCK || kind == country.SCRUB) d += some * 0.7;
+            else if (kind == country.ICE && level < 0.985) {
+                // crevasses lie across the slope, so they follow the heights
+                float y1 = lerp(lerp(high[n], high[n + 1], fa), lerp(high[n + FINE + 1], high[n + FINE + 2], fa), fb);
+                if (sin(y1 * 1.7 + some) > 0.8) { light *= 0.82; d -= 0.6; }
+            }
+            shape[y * PIXELS + x] = d;
+            out[o]     = u8(int(min(lerp(float(c >> 16) * float(tint >> 16) / 128.0, float(rock >> 16), bare) * light, 255.0)));
+            out[o + 1] = u8(int(min(lerp(float(c >> 8 & 255) * float(tint >> 8 & 255) / 128.0, float(rock >> 8 & 255), bare) * light, 255.0)));
+            out[o + 2] = u8(int(min(lerp(float(c & 255) * float(tint & 255) / 128.0, float(rock & 255), bare) * light, 255.0)));
+            out[o + 3] = u8(255);
+            o += 4;
+        }
+    }
+    f.pixels = binary(out);
+    f.relief = texture.relief(shape, PIXELS, PIXELS, each).rgba;
+}
+
+signature bool Taken(int gx, int gz);   // is there a chunk of the land nearby?
+
+const int BLOCK = 4;                    // chunks in a block of a tile, across
+const int SIDE  = 16;                   // and squares
+
+// A block of the mesh of a tile, without what is under the chunks nearby. The outermost squares there stay,
+// but sink, so that no gap shows between the two
+Sheet block(float[] verts, int tx, int tz, int bx, int bz, Taken taken) {
+    const int FRAME = SIDE + 2;         // the squares, and one more on each side
+    bool[] hidden = make(bool[], FRAME * FRAME);
+    int gx = tx * SPAN + bx * BLOCK; int gz = tz * SPAN + bz * BLOCK;
+    bool[] has = [];
+    for (int j = -1; j <= BLOCK; j++) for (int i = -1; i <= BLOCK; i++) has.push(taken(gx + i, gz + j));
+    for (int j = 0; j < FRAME; j++) for (int i = 0; i < FRAME; i++) hidden[j * FRAME + i] = has[(j + 3) / 4 * (BLOCK + 2) + (i + 3) / 4];
+    Sheet out = Sheet{};
+    for (int j = 0; j <= SIDE; j++) for (int i = 0; i <= SIDE; i++) {
+        int from = ((bz * SIDE + j) * (CELLS + 1) + bx * SIDE + i) * 12;
+        bool deep = hidden[j * FRAME + i] && hidden[j * FRAME + i + 1] && hidden[(j + 1) * FRAME + i] && hidden[(j + 1) * FRAME + i + 1];
+        for (int e = 0; e < 12; e++) out.verts.push(verts[from + e] - (deep && e == 1 ? 14.0 : 0.0));
+    }
+    for (int j = 1; j <= SIDE; j++) for (int i = 1; i <= SIDE; i++) {
+        if (hidden[j * FRAME + i]) {
+            bool rim = false;
+            for (int b = j - 1; b <= j + 1; b++) for (int a = i - 1; a <= i + 1; a++) if (!hidden[b * FRAME + a]) rim = true;
+            if (!rim) continue;
+        }
+        int a = (j - 1) * (SIDE + 1) + i - 1;
+        int d = a + SIDE + 2;
+        out.tris.push(a); out.tris.push(d); out.tris.push(a + 1);
+        out.tris.push(a); out.tris.push(d - 1); out.tris.push(d);
+    }
+    return out;
+}
+// And of its lakes, or its towers: `each` corners for each entry of `where`, the squares they are in
+Sheet block_part(float[] verts, int[] where, int each, int tx, int tz, int bx, int bz, Taken taken) {
+    Sheet out = Sheet{};
+    for (int q, int at : where) {
+        int i = at % CELLS; int j = at / CELLS;
+        if (i / SIDE != bx || j / SIDE != bz || taken(tx * SPAN + i / 4, tz * SPAN + j / 4)) continue;
+        for (int e = q * each * 12; e < (q + 1) * each * 12; e++) out.verts.push(verts[e]);
+        out.squares.push(at);
+    }
+    out.tris = each == 4 ? water_tris(out.squares.len) : wall_tris(out.squares.len);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Nearby
+// ---------------------------------------------------------------------------
+
+terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConfig cfg) {
+    if (cfg.theme != .Real) return terrain.build_chunk(gx, gz, lod, gen_id, cfg);
+    country.enter(cfg.place);
+    if (lod == 2) return stand(gx, gz, gen_id, cfg);
+    int   n    = (lod == 0) ? terrain.RES_HI : 16;
+    float step = terrain.TILE / float(n);
+    float half = terrain.TILE * 0.5;
+    float ox   = gx * terrain.TILE; float oz = gz * terrain.TILE;
+    float hs   = cfg.height_scale;
+    country.survey(ox - half - 8.0, oz - half - 8.0, ox + half + 8.0, oz + half + 8.0, true);
+    Lay l = lay(ox - half, oz - half, step, n, hs, 1.0, 1.2);
+
+    int     w      = n + 1;
+    float[] verts  = make(float[], w * w * 12);
+    float[] close  = make(float[], w * w * 12);       // the same ground with its fine detail
+    float[] grass  = make(float[], w * w);
+    float[] sand   = make(float[], w * w);
+    float[] ice    = make(float[], w * w);
+    float[] tint   = make(float[], w * w * 3);
+    float[] plain  = make(float[], w * w * 3);
+    float   u0     = float(gx - tile_of(gx) * SPAN) / SPAN;
+    float   v0     = float(gz - tile_of(gz) * SPAN) / SPAN;
+    int     o      = 0;
+    for (int j = 0; j <= n; j++) for (int i = 0; i <= n; i++) {
+        int k = j * w + i;
+        float nx = l.height(i - 1, j) - l.height(i + 1, j);
+        float nz = l.height(i, j - 1) - l.height(i, j + 1);
+        float ny = 2.0 * step;
+        float len = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
+        verts[o] = -half + i * step; verts[o + 1] = l.height(i, j); verts[o + 2] = -half + j * step;
+        verts[o + 3] = nx * len; verts[o + 4] = ny * len; verts[o + 5] = nz * len;
+        verts[o + 11] = 1.0;
+        verts[o + 6] = u0 + float(i) / n / SPAN; verts[o + 7] = v0 + float(j) / n / SPAN;      // wears the picture of its tile
+        verts[o + 8] = 1.0; verts[o + 9] = 1.0; verts[o + 10] = 1.0;
+        for (int e = 0; e < 6; e++) close[o + e] = verts[o + e];
+        close[o + 11] = 1.0;
+        float x = l.x0 + i * step; float z = l.z0 + j * step;
+        int kind = int(l.kinds[k]);
+        if (kind > country.PARK && kind != country.RIVER) kind = soil(x, z);
+        int c = country.COLORS[kind];
+        int field = field_tint(kind, x, z);
+        float steep = clamp((0.77 - ny * len) * 5.0, 0.0, 1.0);
+        if (kind == country.WATER) steep = 0.0;
+        float r = float((c >> 16) * (field >> 16)) / 32640.0; float g = float((c >> 8 & 255) * (field >> 8 & 255)) / 32640.0; float b = float((c & 255) * (field & 255)) / 32640.0;
+        float vary = 0.92 + float(terrain.cell_hash(gx * 64 + i, gz * 64 + j, 5) & 255) / 1600.0;
+        float avg = (l.height(i - 1, j) + l.height(i + 1, j) + l.height(i, j - 1) + l.height(i, j + 1)) * 0.25;
+        float cavity = clamp(0.98 + (l.height(i, j) - avg) * 0.10, 0.74, 1.10) * vary;
+        if (kind != country.ICE) { r = lerp(r, 0.55, steep * 0.85); g = lerp(g, 0.53, steep * 0.85); b = lerp(b, 0.50, steep * 0.85); }
+        if (kind == country.WATER) { r = 0.16; g = 0.24; b = 0.22; }
+        close[o + 6] = float(i) / n * 2.0; close[o + 7] = float(j) / n * 2.0;
+        close[o + 8]  = min(r * cavity * 1.15, 1.0); close[o + 9] = min(g * cavity * 1.15, 1.0); close[o + 10] = min(b * cavity * 1.15, 1.0);
+        o += 12;
+        bool green = kind >= 1 && kind <= country.ORCHARD + 1 || kind == country.PARK;
+        if (green) grass[k] = (kind == country.CROPS || kind == country.SCRUB ? 0.3 : 0.55) * (1.0 - steep);
+        if (kind == country.SAND) sand[k] = 0.9 * (1.0 - steep);
+        if (kind == country.ICE) ice[k] = 1.0;
+        // the picture of grass is about 0x5e7d32
+        tint[k * 3] = r / 0.32 * cavity; tint[k * 3 + 1] = g / 0.54 * cavity; tint[k * 3 + 2] = b / 0.17 * cavity;
+        plain[k * 3] = cavity; plain[k * 3 + 1] = cavity; plain[k * 3 + 2] = cavity;
+    }
+
+    terrain.Part[] covers;
+    covers.push(terrain.Part{ .slot = terrain.GROUND, .verts = close, .tris = terrain.make_grid_tris(n) });
+    covers = terrain.add_cover(covers, terrain.NAT_GRASS, close, grass, tint, n, 3.0);
+    covers = terrain.add_cover(covers, terrain.NAT_SAND, close, sand, plain, n, 2.0);
+    covers = terrain.add_cover(covers, terrain.NAT_SNOW, close, ice, plain, n, 1.0);
+    Sheet land = Sheet{ .verts = verts, .tris = terrain.make_grid_tris(n) };
+    land.skirt(n, lod == 0 ? 3.0 : 8.0);
+
+    terrain.Grove grove = terrain.Grove{ .pile = terrain.Pile{}, .ox = ox, .oz = oz };
+    if (country.inside(ox, oz, -half)) {
+        int key = country.square_key(gx, gz);
+        if (country.here.near.has(key)) build_up(grove, country.here.near[key], l, lod, hs);
+    }
+    if (cfg.tree_density > 0.02) plant(grove, l, lod, cfg);
+
+    wildlife.graze(grove, gx, gz, hs, l.on);
+
+    Sheet lakes = water(l, -half);
+    terrain.Part[] parts = grove.pile.parts();
+    for (terrain.Part c : covers) parts.push(c);
+    if (lakes.squares.len > 0) parts.push(terrain.Part{ .slot = terrain.LIQUID, .verts = lakes.verts, .tris = lakes.tris });
+    return terrain.ChunkData{
+        .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = .Real,
+        .verts = land.verts, .tris = land.tris, .parts = parts, .props = (lod == 0) ? grove.props : [], .kinds = l.kinds,
+    };
+}
+
+// A chunk that is further away: its land in coarser squares, every third tree, a little bigger for it, and the
+// houses. These two are part 0, all in the colours of their corners, for one material
+terrain.ChunkData stand(int gx, int gz, int gen_id, terrain.TerrainConfig cfg) {
+    float ox = gx * terrain.TILE; float oz = gz * terrain.TILE; float half = terrain.TILE * 0.5;
+    country.survey(ox - half, oz - half, ox + half, oz + half, true);
+    const int N = 8;
+    Lay l = lay(ox - half, oz - half, terrain.TILE / N, N, cfg.height_scale, 1.0, 1.3);
+    Sheet land = Sheet{ .tris = terrain.make_grid_tris(N) };
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+        float nx = l.height(i - 1, j) - l.height(i + 1, j); float nz = l.height(i, j - 1) - l.height(i, j + 1);
+        float ny = 2.0 * terrain.TILE / N;
+        float len = 1.0 / sqrt(nx * nx + ny * ny + nz * nz);
+        for (float f : [l.x0 + i * l.step - ox, l.height(i, j), l.z0 + j * l.step - oz, nx * len, ny * len, nz * len,
+                        (gx - tile_of(gx) * SPAN + float(i) / N) / SPAN, (gz - tile_of(gz) * SPAN + float(j) / N) / SPAN, 1.0, 1.0, 1.0, 1.0]) land.verts.push(f);
+    }
+    land.skirt(N, 8.0);
+    Sheet lakes = water(l, -half);
+    terrain.Grove grove = terrain.Grove{ .pile = terrain.Pile{}, .ox = ox, .oz = oz };
+    if (cfg.tree_density > 0.02) plant(grove, l, 2, cfg);
+    int key = country.square_key(gx, gz);
+    if (country.inside(ox, oz, -half) && country.here.near.has(key)) {
+        terrain.MeshAcc a = grove.pile.of(0);
+        for (country.House h : country.here.near[key].houses) if (h.high * country.metres <= 26) small_house(a, h, h.x - ox, h.z - oz, l.on(h.x, h.z));
+    }
+    terrain.Part[] parts = grove.pile.parts();
+    if (lakes.squares.len > 0) parts.push(terrain.Part{ .slot = terrain.LIQUID, .verts = lakes.verts, .tris = lakes.tris });
+    return terrain.ChunkData{ .gx = gx, .gz = gz, .lod = 2, .gen_id = gen_id, .theme = .Real, .verts = land.verts, .tris = land.tris, .parts = parts };
+}
+
+// Four corners and a tip
+void small_tree(terrain.MeshAcc a, float x, float y, float z, float wide, float high, float r, float g, float b) {
+    int base = a.vcount;
+    a.push_vert(x - wide, y, z, -0.9, 0.44, 0.0, 0.0, 0.0, r * 0.8, g * 0.8, b * 0.8);
+    a.push_vert(x, y, z + wide, 0.0, 0.44, 0.9, 0.0, 0.0, r * 0.8, g * 0.8, b * 0.8);
+    a.push_vert(x + wide, y, z, 0.9, 0.44, 0.0, 0.0, 0.0, r * 0.8, g * 0.8, b * 0.8);
+    a.push_vert(x, y, z - wide, 0.0, 0.44, -0.9, 0.0, 0.0, r * 0.8, g * 0.8, b * 0.8);
+    a.push_vert(x, y + high, z, 0.0, 1.0, 0.0, 0.0, 0.0, r * 1.2, g * 1.2, b * 1.2);
+    for (int c = 0; c < 4; c++) { a.tris.push(base + c); a.tris.push(base + (c + 1) % 4); a.tris.push(base + 4); }
+}
+// Eight corners: the walls below, the roof above
+void small_house(terrain.MeshAcc a, country.House h, float x, float z, float y) {
+    int hash = house_hash(h);
+    int wall = WALLS[hash % WALLS.len]; int roof = ROOFS[hash / 8 % ROOFS.len];
+    int base = a.vcount;
+    for (int c = 0; c < 8; c++) {
+        float s = c % 4 == 0 || c % 4 == 3 ? -1.0 : 1.0; float t = c % 4 < 2 ? 1.0 : -1.0;
+        float in = c < 4 || h.wide > 2.2 ? 1.0 : 0.35;      // a ridge, nearly
+        float px = h.ux * h.long * s - h.uz * h.wide * t * in; float pz = h.uz * h.long * s + h.ux * h.wide * t * in;
+        float nx = (h.ux * s - h.uz * t) * 0.6; float nz = (h.uz * s + h.ux * t) * 0.6;
+        int color = c < 4 ? wall : h.wide > 2.2 ? 0xa8a49c : roof;
+        a.push_vert(x + px, c < 4 ? y - 0.5 : y + h.high, z + pz, nx, c < 4 ? 0.2 : 0.8, nz, 0.0, 0.0,
+                    float(color >> 16) / 255.0, float(color >> 8 & 255) / 255.0, float(color & 255) / 255.0);
+    }
+    for (int c = 0; c < 4; c++) { int d = (c + 1) % 4; for (int k : [c, d, d + 4, c, d + 4, c + 4]) a.tris.push(base + k); }
+    for (int k : [4, 5, 6, 4, 6, 7]) a.tris.push(base + k);
+}
+
+// The same trees whatever the `lod`, so that none jumps when a better one takes its place
+void plant(terrain.Grove grove, Lay l, int lod, terrain.TerrainConfig cfg) {
+    int   rows  = 20;
+    float each  = terrain.TILE / rows;
+    float hs    = cfg.height_scale;
+    int   gx    = int(round(grove.ox / terrain.TILE)) * rows; int gz = int(round(grove.oz / terrain.TILE)) * rows;
+    int   often = int(clamp(cfg.tree_density, 0.0, 1.0) * 65535.0);
+    for (int j = 0; j < rows; j++) for (int i = 0; i < rows; i++) {
+        int hash = terrain.cell_hash(gx + i, gz + j, 404);
+        if (hash > often || lod == 2 && (i + j * 2) % 3 != 0) continue;
+        float x = l.x0 + (i + terrain.chance(hash, 11, 0.05, 0.95)) * each;
+        float z = l.z0 + (j + terrain.chance(hash, 12, 0.05, 0.95)) * each;
+        int kind = country.kind_at(x, z);
+        float some = terrain.chance(hash, 13, 0.0, 1.0);
+        if (!country.wooded(kind)) {
+            // single ones, that no map knows
+            float few = kind == country.SCRUB ? 0.2 : kind == country.PARK ? 0.25 : kind == country.ORCHARD ? 0.5 : kind == country.URBAN ? 0.12 : kind == country.GRASS ? 0.012 : 0.0;
+            if (some > few) continue;
+        }
+        float y = l.on(x, z);
+        float slope = max(abs(l.on(x + 1.0, z) - y), abs(l.on(x, z + 1.0) - y));
+        if (slope > 1.5) continue;
+        float up = country.altitude(y / hs);
+        // no map says which trees: up here and in the north they have needles
+        float cold = clamp((up + max(abs(country.here.latitude) - 45.0, 0.0) * 90.0 - 700.0) / 700.0, 0.15, 0.97);
+        bool needles = kind == country.NEEDLES || kind != country.LEAVES && kind != country.MANGROVE && some < (kind > country.MANGROVE ? cold * 0.2 : cold);
+        float size = terrain.chance(hash, 14, 0.75, 1.15) * (kind == country.SCRUB ? 0.4 : kind == country.ORCHARD || kind == country.URBAN ? 0.55 : 1.0);
+        float shade = terrain.chance(hash, 15, 0.78, 1.12);
+        float px = x - grove.ox; float pz = z - grove.oz;
+        if (lod == 2) {
+            size *= 1.25;
+            if (needles) small_tree(grove.pile.of(0), px, y, pz, 1.6 * size, 4.6 * size, 0.13 * shade, 0.23 * shade, 0.12 * shade);
+            else small_tree(grove.pile.of(0), px, y, pz, 2.1 * size, 3.9 * size, 0.20 * shade, 0.32 * shade, 0.13 * shade);
+            continue;
+        }
+        if (lod != 0) {
+            terrain.MeshAcc a = grove.pile.of(terrain.NAT_LEAVES);
+            if (needles) a.add_cone4(px, y - 0.3, pz, 1.7 * size, 5.0 * size, 0.62 * shade, 0.80 * shade, 0.80 * shade);
+            else a.add_octahedron(px, y + 2.5 * size, pz, 2.1 * size, 2.3 * size, 0.8 * shade, 0.85 * shade, 0.75 * shade);
+            continue;
+        }
+        if (needles) { terrain.add_pine(grove.pile, px, y - 0.15, pz, size, shade * 1.35, 0.0, false); grove.hit(.Pine, px, y, pz, 1.35 * size, 4.65 * size); }
+        else { grove.hash = hash; grove.shade = shade * 0.9; grove.woods(px, y - 0.15, pz, size * 0.85); }
+    }
+}
+
+const int[] WALLS = [0xd8d4ca, 0xd2cab8, 0xccc0a8, 0xdad8d2, 0xbeb6aa, 0xcab89c, 0xb8a68c, 0xaaa69f];
+const int[] ROOFS = [0xa0604a, 0x90523e, 0x7c4c3e, 0x6e5648, 0x625e5a, 0x8a5c4a, 0x74645a, 0x585452];
+
+void build_up(terrain.Grove grove, country.Near what, Lay l, int lod, float hs) {
+    if (lod == 0) for (country.Way w : what.ways) road(grove, w, l);
+    for (country.Rope r : what.ropes) {
+        terrain.MeshAcc a = grove.pile.of(terrain.REAL_ROAD);
+        a.add_stick(r.x0 - grove.ox, r.y0 * hs, r.z0 - grove.oz, 0.05, r.x1 - grove.ox, r.y1 * hs, r.z1 - grove.oz, 0.05, 3, 2.0, 0.35);
+        if (!r.pole) continue;
+        float foot = l.on(r.x0, r.z0) - 0.5;
+        a.add_stick(r.x0 - grove.ox, foot, r.z0 - grove.oz, 0.16, r.x0 - grove.ox, r.y0 * hs + 0.2, r.z0 - grove.oz, 0.1, 4, 2.0, 0.6);
+    }
+    for (country.House h : what.houses) house(grove, h, l, lod);
+}
+
+void road(terrain.Grove grove, country.Way w, Lay l) {
+    float dx = w.x1 - w.x0; float dz = w.z1 - w.z0;
+    float len = sqrt(dx * dx + dz * dz);
+    if (len < 0.001) return;
+    float sx = -dz / len * w.wide * 0.5; float sz = dx / len * w.wide * 0.5;
+    float shade = 0.8;
+    float r = 1.0; float g = 1.0; float b = 1.0;
+    float lift = 0.10;
+    switch (w.kind) {
+        case "track": r = 0.95; g = 0.82; b = 0.62; lift = 0.06;
+        case "rail":  r = 0.62; g = 0.56; b = 0.52; lift = 0.12;
+        case "main", "motorway": lift = 0.13;
+    }
+    // a little longer, so that no wedge opens in a bend
+    float ex = dx / len * 0.12; float ez = dz / len * 0.12;
+    float x0 = w.x0 - ex; float z0 = w.z0 - ez; float x1 = w.x1 + ex; float z1 = w.z1 + ez;
+    // as high on both sides, but never under the land
+    float ya = max(l.on(x0, z0), max(l.on(x0 + sx, z0 + sz), l.on(x0 - sx, z0 - sz)) - 0.25) + lift;
+    float yb = max(l.on(x1, z1), max(l.on(x1 + sx, z1 + sz), l.on(x1 - sx, z1 - sz)) - 0.25) + lift;
+    float ox = grove.ox; float oz = grove.oz;
+    grove.pile.of(terrain.REAL_ROAD).add_quad(
+        x0 + sx - ox, max(ya, l.on(x0 + sx, z0 + sz) + lift * 0.5), z0 + sz - oz, 0.0, 0.0,
+        x1 + sx - ox, max(yb, l.on(x1 + sx, z1 + sz) + lift * 0.5), z1 + sz - oz, len * 0.4, 0.0,
+        x1 - sx - ox, max(yb, l.on(x1 - sx, z1 - sz) + lift * 0.5), z1 - sz - oz, len * 0.4, w.wide * 0.4,
+        x0 - sx - ox, max(ya, l.on(x0 - sx, z0 - sz) + lift * 0.5), z0 - sz - oz, 0.0, w.wide * 0.4,
+        0.0, 1.0, 0.0, r * shade, g * shade, b * shade);
+}
+
+int house_hash(country.House h) { return terrain.cell_hash(int(h.x * 5.0), int(h.z * 5.0), 31); }
+
+// The four walls of a house and a flat top, 20 corners
+void walls(terrain.MeshAcc a, country.House h, float cx, float cz, float foot, float top, int color) {
+    float r = float(color >> 16) / 255.0; float g = float(color >> 8 & 255) / 255.0; float b = float(color & 255) / 255.0;
+    float lx = h.ux * h.long; float lz = h.uz * h.long; float bx = -h.uz * h.wide; float bz = h.ux * h.wide;
+    float[] x = [cx - lx + bx, cx + lx + bx, cx + lx - bx, cx - lx - bx];
+    float[] z = [cz - lz + bz, cz + lz + bz, cz + lz - bz, cz - lz - bz];
+    for (int c = 0; c < 4; c++) {
+        int d = (c + 1) % 4;
+        float nx = c == 0 ? -h.uz : c == 1 ? h.ux : c == 2 ? h.uz : -h.ux;
+        float nz = c == 0 ? h.ux : c == 1 ? h.uz : c == 2 ? -h.ux : -h.uz;
+        float side = max(round((c % 2 == 0 ? h.long : h.wide) * 0.8), 1.0) * 0.5;       // whole windows
+        float tall = max(round((top - foot) * 0.8), 1.0) * 0.5;
+        a.add_quad(x[c], foot, z[c], 0.0, tall,  x[d], foot, z[d], side, tall,  x[d], top, z[d], side, 0.0,  x[c], top, z[c], 0.0, 0.0,  nx, 0.0, nz,  r, g, b);
+    }
+    a.add_quad(x[0], top, z[0], 0.0, 0.0,  x[1], top, z[1], 0.0, 0.0,  x[2], top, z[2], 0.0, 0.0,  x[3], top, z[3], 0.0, 0.0,  0.0, 1.0, 0.0,  r * 0.8, g * 0.8, b * 0.8);
+}
+
+// A box with a roof: flat on what is large, else with a ridge
+void house(terrain.Grove grove, country.House h, Lay l, int lod) {
+    int hash = house_hash(h);
+    float cx = h.x - grove.ox; float cz = h.z - grove.oz;
+    float low = 1.0e9; float high = -1.0e9;
+    for (int c = 0; c < 4; c++) {
+        float a = c % 2 == 0 ? h.long : -h.long; float b = c < 2 ? h.wide : -h.wide;
+        float y = l.on(h.x + a * h.ux - b * h.uz, h.z + a * h.uz + b * h.ux);
+        low = min(low, y); high = max(high, y);
+    }
+    float foot = low - 0.2;
+    float top = (low + high) * 0.5 + h.high;
+    bool ridge = h.wide < 2.2 && h.kind != "hall" && h.kind != "tower";
+    float eaves = ridge ? top - min(h.high * 0.42, h.wide * 0.85) : top;
+    int wall = WALLS[hash % WALLS.len]; int roof = ROOFS[hash / 8 % ROOFS.len];
+    if (h.kind == "church") { wall = 0xf4efe4; roof = 0x8a4634; }
+    float wr = float(wall >> 16) / 255.0; float wg = float(wall >> 8 & 255) / 255.0; float wb = float(wall & 255) / 255.0;
+    float rr = float(roof >> 16) / 235.0; float rg = float(roof >> 8 & 255) / 235.0; float rb = float(roof & 255) / 235.0;
+    terrain.MeshAcc a = grove.pile.of(terrain.REAL_WALL);
+    terrain.MeshAcc t = grove.pile.of(terrain.REAL_ROOF);
+    // corners, counter-clockwise from above
+    float lx = h.ux * h.long; float lz = h.uz * h.long; float bx = -h.uz * h.wide; float bz = h.ux * h.wide;
+    float[] x = [cx - lx + bx, cx + lx + bx, cx + lx - bx, cx - lx - bx];
+    float[] z = [cz - lz + bz, cz + lz + bz, cz + lz - bz, cz - lz - bz];
+    walls(a, h, cx, cz, foot, eaves, wall);
+    if (ridge) {
+        float ax = cx - lx; float az = cz - lz; float ex = cx + lx; float ez = cz + lz;
+        float slope = top - eaves;
+        float n = 1.0 / sqrt(slope * slope + h.wide * h.wide);
+        for (int s = 0; s < 2; s++) {
+            int p = s == 0 ? 0 : 2; int q = p + 1;
+            float k = s == 0 ? 1.0 : -1.0;
+            float gx = s == 0 ? ex : ax; float gz = s == 0 ? ez : az; float fx = s == 0 ? ax : ex; float fz = s == 0 ? az : ez;
+            t.add_quad(x[p], eaves, z[p], 0.0, 1.0,  x[q], eaves, z[q], h.long * 0.5, 1.0,  gx, top, gz, h.long * 0.5, 0.0,  fx, top, fz, 0.0, 0.0,
+                       -h.uz * k * slope * n, h.wide * n, h.ux * k * slope * n,  rr, rg, rb);
+        }
+        a.add_tri_uv(x[1], eaves, z[1], 0.0, 0.5,  x[2], eaves, z[2], 0.5, 0.5,  ex, top, ez, 0.25, 0.0,  wr, wg, wb);
+        a.add_tri_uv(x[3], eaves, z[3], 0.0, 0.5,  x[0], eaves, z[0], 0.5, 0.5,  ax, top, az, 0.25, 0.0,  wr, wg, wb);
+    }
+    if (h.kind == "church") {
+        // the steeple at one end
+        float r = max(h.wide * 0.5, 0.45);
+        float sx = cx - lx * 0.9; float sz = cz - lz * 0.9;
+        float up = top + h.high * 0.7;
+        a.add_box(sx, foot, sz, r * 2.0, up - foot, r * 2.0, 2.0, 2.0, wr, wg, wb);
+        t.add_cone4(sx, up, sz, r * 1.5, h.high * 0.9, 0.75, 0.42, 0.34);
+        if (lod == 0) hit(grove, .Church, sx, foot, sz, r, r, up + h.high * 0.6 - foot);
+    }
+    if (lod != 0) return;
+    hit(grove, h.kind == "church" ? .Church : h.kind == "tower" ? .Tower : .House, cx, foot, cz,
+        (abs(lx) + abs(bx)) * 0.9, (abs(lz) + abs(bz)) * 0.9, top - foot);
+}
+void hit(terrain.Grove grove, terrain.Prop kind, float x, float y, float z, float hx, float hz, float h) {
+    grove.props.push(terrain.PropCol{ .x = grove.ox + x, .y = y, .z = grove.oz + z, .hx = hx, .hz = hz, .h = h, .kind = kind });
+}
+
+// ---------------------------------------------------------------------------
+// The two threads
+// ---------------------------------------------------------------------------
+
+void chunk_worker(MessageQueue io, Any state) {
+    while (true) {
+        Any msg = io.recv();
+        if (msg == null) break;
+        terrain.ChunkReq r = terrain.ChunkReq(msg);
+        if (!io.send(build(r.gx, r.gz, r.lod, r.gen_id, r.cfg))) break;
+    }
+}
+void far_worker(MessageQueue io, Any state) {
+    while (true) {
+        Any msg = io.recv();
+        if (msg == null) break;
+        FarReq r = FarReq(msg);
+        if (!io.send(build_far(r.tx, r.tz, r.gen_id, r.cfg))) break;
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+const string ALPS = "assets/places/zugspitze";
+terrain.TerrainConfig alps() { return terrain.default_config(.Real) with { place = ALPS, height_scale = 1.0 }; }
+
+test "the Zugspitze is as high as it is, and the Eibsee is a lake" {
+    assert(country.enter(ALPS), country.here.problem);
+    region.Point top = country.here.source.point(geo.Place{47.4211, 10.9853});
+    float high = 0.0;
+    for (int j = -6; j <= 6; j++) for (int i = -6; i <= 6; i++) high = max(high, country.height(top.x / country.metres + i * 4, top.z / country.metres + j * 4, 0.0));
+    float metres = country.altitude(high);
+    assert(metres > 2880.0 && metres < 3000.0, format("{:.0f} m", metres));
+    region.Point lake = country.here.source.point(geo.Place{47.4570, 10.9730});
+    float x = lake.x / country.metres; float z = lake.z / country.metres;
+    country.survey(x - 10, z - 10, x + 10, z + 10, true);
+    assert(country.kind_at(x, z) == country.WATER);
+    float level = country.altitude(level_at(lakes_in(x - 5, z - 5, x + 5, z + 5), x, z, country.height(x, z, 0.0)));
+    assert(level > 960.0 && level < 985.0, format("{:.0f} m", level));
+}
+
+test "beyond the border the land goes on as in a mirror" {
+    assert(country.enter(ALPS), country.here.problem);
+    country.Country c = country.here;
+    float z = (c.north + c.south) * 0.5;
+    for (float d : [3.0, 40.0, 700.0]) {
+        assert(abs(country.height(c.west - d, z, 0.0) - country.height(c.west + d, z, 0.0)) < 0.2, format("{}", d));
+        assert(!country.inside(c.west - d, z) && country.inside(c.west + d, z));
+    }
+}
+
+test "a place that isn't there says so" {
+    assert(!country.enter("assets/places/atlantis"));
+    assert(country.here.problem != "");
+    assert(country.enter(ALPS));
+}
+
+test "a tile leaves out what is under the chunks nearby" {
+    float[] verts = make(float[], (CELLS + 1) * (CELLS + 1) * 12);
+    assert(block(verts, 0, 0, 1, 1, (gx, gz) => false).tris.len == SIDE * SIDE * 6);
+    assert(block(verts, 0, 0, 1, 1, (gx, gz) => true).tris.len == 0);
+    int one = block(verts, 0, 0, 1, 1, (gx, gz) => gx == 5 && gz == 5).tris.len;
+    assert(one == (SIDE * SIDE - 4) * 6);      // 4 x 4 squares, of which the rim stays
+}
+
+test "a chunk has the same trees however far away it is" {
+    terrain.TerrainConfig cfg = alps();
+    assert(country.enter(ALPS), country.here.problem);
+    region.Point at = country.here.source.point(geo.Place{47.4590, 10.9550});
+    int gx = country.square_of(at.x / country.metres); int gz = country.square_of(at.z / country.metres);
+    terrain.ChunkData near = build(gx, gz, 0, 1, cfg);
+    terrain.ChunkData far = build(gx, gz, 2, 1, cfg);
+    assert(near.props.len > 20, format("{} trees", near.props.len));
+    // 5 corners for each tree, the first of them to the west of it; no houses here
+    float[] v = [];
+    for (terrain.Part p : far.parts) if (p.slot == 0) v = p.verts;
+    assert(v.len > 0);
+    int found = 0; int trees = v.len / 60;
+    for (int t = 0; t < trees; t++) {
+        float x = v[t * 60 + 48] + gx * terrain.TILE; float z = v[t * 60 + 50] + gz * terrain.TILE;
+        for (terrain.PropCol p : near.props) if (abs(p.x - x) < 0.01 && abs(p.z - z) < 0.01) { found++; break; }
+    }
+    assert(found >= trees * 9 / 10, format("{} of {}", found, trees));
+}
+
+test "a tile has a picture and a normal map" {
+    terrain.TerrainConfig cfg = alps();
+    assert(country.enter(ALPS), country.here.problem);
+    Far f = build_far(0, 0, 1, cfg);
+    assert(f.pixels.len == PIXELS * PIXELS * 4 && f.relief.len == f.pixels.len);
+    int bumpy = 0;
+    for (int i = 2; i < f.relief.len; i += 404) if (int(f.relief[i]) < 250) bumpy++;
+    assert(bumpy > 200, format("{}", bumpy));
+}

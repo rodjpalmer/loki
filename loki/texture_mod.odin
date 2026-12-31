@@ -168,6 +168,12 @@ Maps[] frames_maps(Recipe r, int size, int count) {
     return out;
 }
 
+// A normal map of a piece of land, or of anything else that has heights: w * h of them, row by row from the
+// top left, step apart. One pixel for each. strength above 1 makes it steeper.
+Image relief(float[] heights, int w, int h, float step, float strength = 1) {
+    return Image{ .w = w, .h = h, .rgba = tilts(heights, w, h, step, strength) };
+}
+
 Image make_image(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
     return Image{ .w = w, .h = h, .rgba = paint(r, w, h, unit, cx, cy, wraps, false) };
 }
@@ -215,6 +221,7 @@ binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool 
 
 // The size, two bytes each, and then the pixels
 extern binary! read_file(binary file);
+extern binary tilts(float[] heights, int w, int h, float step, float strength);
 extern binary render(float[] layers, float[] colors, float[] fields, int w, int h, int unit, int cx, int cy, bool wraps, float relief, int seed, bool maps, float time);
 `
 
@@ -792,6 +799,35 @@ register_texture :: proc(vm: ^VM) {
 		out[2], out[3] = u8(img.height), u8(img.height >> 8)
 		if wide == 1 do copy(out[4:], pixels)
 		else do for i in 0 ..< len(out) - 4 do out[4 + i] = u8((^u16)(raw_data(pixels[i * 2:]))^ >> 8)
+		return vm_binary(vm, out)
+	})
+
+	vm_bind(vm, "texture.tilts", proc(vm: ^VM, a: []Value) -> Value {
+		heights, w, h := floats(a[0]), int(a[1].i), int(a[2].i)
+		step, strength := a[3].f, a[4].f
+		if w < 2 || h < 2 || w > 16384 || h > 16384 || len(heights) != w * h {
+			vm_raise(vm, "texture.relief: %d heights aren't %d x %d", len(heights), w, h)
+			return {}
+		}
+		if !(step > 0) {
+			vm_raise(vm, "texture.relief: the step has to be above 0")
+			return {}
+		}
+		out := make([]u8, w * h * 4)
+		defer delete(out)
+		for y in 0 ..< h {
+			up, down := max(y - 1, 0), min(y + 1, h - 1)
+			for x in 0 ..< w {
+				left, right := max(x - 1, 0), min(x + 1, w - 1)
+				n := [3]f64{0, 0, 1}
+				n.x = -(heights[y * w + right] - heights[y * w + left]) / (f64(right - left) * step) * strength
+				n.y = (heights[down * w + x] - heights[up * w + x]) / (f64(down - up) * step) * strength // y goes up in the map
+				n /= math.sqrt(n.x * n.x + n.y * n.y + 1)
+				p := out[(y * w + x) * 4:][:4]
+				for k in 0 ..< 3 do p[k] = u8(clamp(n[k] * 0.5 + 0.5, 0, 1) * 255 + 0.5)
+				p[3] = 255
+			}
+		}
 		return vm_binary(vm, out)
 	})
 

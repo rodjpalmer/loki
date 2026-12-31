@@ -20,12 +20,14 @@ import "std:rig";
 // ---------------------------------------------------------------------------
 
 enum BodyPlan { Quadruped, Avian, Aquatic, Sprawling, Arthropod }
-enum Pattern { Solid, Dorsal, Striped, Spotted, Banded, Calico }
-enum HornStyle { None, Curved, Antler, Tusks, RhinoHorn }
-enum EarStyle { None, Pointed, Rounded, Long, Floppy }
+enum Pattern { Solid, Dorsal, Striped, Spotted, Banded, Calico, Patched, Points }     // Points: dark face and legs
+enum HornStyle { None, Curved, Antler, Tusks, RhinoHorn, Triple, Crown, Cattle, Hooked }
+enum EarStyle { None, Pointed, Rounded, Long, Floppy, Giant, Tufted, Fin }
+enum DorsalCrest { None, Spikes, Sail, Plates, Frill, Mane, Dragon, Wings }
+enum TailTip { None, Club, Spikes, Fan, Stinger, Forked }
 enum Behavior { Graze, Wander, Flock, Swim, Perch, Flee }
 enum Habitat { Forest, Grassland, Water, Wetland, Mountain, Desert, Urban, Sky }
-enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin }
+enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin, Wool }
 
 struct Color {
     float r, g, b;
@@ -68,8 +70,109 @@ texture.Recipe surface_recipe(SurfaceKind kind, int seed = 0) {
         case SurfaceKind.FishScales:  return shiny.fish_scales(seed);
         case SurfaceKind.ReptileSkin: return shiny.reptile_skin(seed);
         case SurfaceKind.Chitin:      return shiny.chitin(seed);
+        case SurfaceKind.Wool:        return shiny.wool(seed);
     }
     return shiny.fur(seed);
+}
+
+// The markings of an animal that is `coated`, with its fur, scales or feathers, once around its body: the picture
+// is as sharp as you paint it, and the mesh isn't. For textures.maps(fauna.coat(a.spec), 512) and g3d.mapped, on
+// the parts that are `coated`; the colours of the mesh have the belly and the shade.
+texture.Recipe coat(Spec spec) {
+    texture.Recipe skin = surface_recipe(spec.surface, spec.seed);
+    float k = coat_scale(spec);
+    int plain = paint_over(spec.primary, spec.primary, k);
+    int mark = paint_over(spec.secondary, spec.primary, k);
+    int seed = spec.seed + 100;
+    texture.Layer[] all = [texture.Layer{ .colors = [plain], .dull = skin.layers[0].dull }];
+    switch (spec.pattern) {
+        case Pattern.Striped: all.push(texture.Layer{ .pattern = .Ridged, .across = 13, .down = 3, .octaves = 2, .warp = 0.5, .warp_across = 5, .seed = seed, .low = 0.60, .high = 0.70, .colors = [mark], .amount = 0.9 });
+        case Pattern.Spotted:
+            all.push(texture.Layer{ .pattern = .Dots, .across = 26, .width = 0.42, .soft = 0.12, .jitter = 0.9, .warp = 0.25, .seed = seed, .colors = [mark], .amount = 0.85 });
+        case Pattern.Banded:  all.push(texture.Layer{ .pattern = .Waves, .across = 11, .warp = 0.35, .warp_across = 6, .seed = seed, .low = 0.45, .high = 0.62, .colors = [mark], .amount = 0.85 });
+        case Pattern.Calico:
+            all.push(texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 3, .seed = seed, .low = 0.56, .high = 0.585, .colors = [mark], .amount = 0.95 });
+            all.push(texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 3, .seed = seed + 1, .low = 0.60, .high = 0.625, .colors = [paint_over(spec.belly, spec.primary, k)], .amount = 0.95 });
+        case Pattern.Patched: all.push(texture.Layer{ .pattern = .Noise, .across = 5, .octaves = 3, .gain = 0.4, .seed = seed, .low = 0.50, .high = 0.52, .colors = [mark], .amount = 0.97 });
+        case Pattern.Solid, Pattern.Dorsal, Pattern.Points: break;
+    }
+    float ps = spec.pattern_scale > 0.0 ? spec.pattern_scale : 1.0;
+    float pc = spec.pattern_contrast > 0.0 ? spec.pattern_contrast : 1.0;
+    for (int i = 1; i < all.len; i++) {
+        texture.Layer l = all[i];
+        all[i] = l with { across = int(max(1.0, l.across * ps + 0.5)), down = l.down == 0 ? 0 : int(max(1.0, l.down * ps + 0.5)), amount = clamp(l.amount * pc, 0.0, 1.0) };
+    }
+    // the picture goes around the whole body, so its hairs have to be twice as many, and they lie towards the tail
+    bool hairy = spec.surface == SurfaceKind.Fur;
+    for (texture.Layer l : skin.layers[1:]) {
+        int down = l.down == 0 ? l.across : l.down;
+        all.push(l with { across = (hairy ? down : l.across) * 2, down = (hairy ? l.across * 2 : down) * 2, warp_across = l.warp_across * 2,
+                          warp = hairy ? l.warp * 0.5 : l.warp, amount = l.amount * (hairy ? 0.4 : 1.0) });
+    }
+    return texture.Recipe{ .seed = spec.seed, .relief = skin.relief * (hairy ? 0.18 : 0.6), .layers = all };
+}
+// A picture can only darken the mesh: it gets so much brighter where markings are lighter than the rest
+float coat_scale(Spec s) {
+    float k = 1.0;
+    for (Color c : s.pattern == Pattern.Calico ? [s.secondary, s.belly] : [s.secondary]) {
+        k = max(k, max(c.r / max(s.primary.r, 0.05), max(c.g / max(s.primary.g, 0.05), c.b / max(s.primary.b, 0.05))));
+    }
+    return s.pattern == Pattern.Solid || s.pattern == Pattern.Dorsal || s.pattern == Pattern.Points ? 1.0 : k;
+}
+int paint_over(Color c, Color under, float k) {
+    return cbyte(c.r / max(under.r, 0.05) / k) << 16 | cbyte(c.g / max(under.g, 0.05) / k) << 8 | cbyte(c.b / max(under.b, 0.05) / k);
+}
+
+// Lays the picture of coat() around a body: u from head to tail, v from the back down both sides, so that its two
+// sides are marked differently and the seam lies under the belly
+void wrap_coat(MeshData m, Spec spec) {
+    const int SLICES = 40;
+    float[] v = m.vertices;
+    float z0 = 1.0e9; float z1 = -1.0e9; float y0 = 1.0e9; float y1 = -1.0e9; float wide = 0.0;
+    for (int o = 0; o < v.len; o += 12) {
+        z0 = min(z0, v[o + 2]); z1 = max(z1, v[o + 2]); y0 = min(y0, v[o + 1]); y1 = max(y1, v[o + 1]); wide = max(wide, abs(v[o]));
+    }
+    float long = max(z1 - z0, 0.001);
+    float[] back = [];                  // how high the back is, slice by slice
+    for (int s = 0; s <= SLICES; s++) back.push(y0);
+    for (int o = 0; o < v.len; o += 12) if (abs(v[o]) < wide * 0.35) {
+        int s = int((v[o + 2] - z0) / long * SLICES + 0.5);
+        back[s] = max(back[s], v[o + 1]);
+    }
+    float size = max(long, 2.0 * (y1 - y0 + wide));
+    float k = coat_scale(spec);
+    for (int o = 0; o < v.len; o += 12) {
+        float at = clamp((v[o + 2] - z0) / long * SLICES, 0.0, SLICES - 0.001);
+        int s = int(at);
+        float top = lerp(back[s], back[s + 1], at - s);
+        float round = abs(v[o]) + max(top - v[o + 1], 0.0);
+        v[o + 6] = (v[o + 2] - z0) / size;
+        v[o + 7] = 0.5 + (v[o] < 0.0 ? -round : round) / size;
+        if (k <= 1.0) continue;
+        // light markings need all of the body in one colour to be right: only its shade stays
+        float shade = clamp((v[o + 8] * 0.3 + v[o + 9] * 0.59 + v[o + 10] * 0.11) / max(spec.primary.r * 0.3 + spec.primary.g * 0.59 + spec.primary.b * 0.11, 0.08), 0.35, 1.15) * k;
+        v[o + 8] = max(spec.primary.r, 0.05) * shade; v[o + 9] = max(spec.primary.g, 0.05) * shade; v[o + 10] = max(spec.primary.b, 0.05) * shade;
+    }
+}
+
+// Markings: of the picture that a coated animal wears, or else in the colours of the corners
+void dress(MeshData m, Spec spec) {
+    if (spec.pattern == Pattern.Points) darken_points(m, spec);
+    if (spec.coated) wrap_coat(m, spec); else apply_pattern_overlay(m, spec);
+}
+// A dark face and dark legs, as sheep and chamois have them
+void darken_points(MeshData m, Spec spec) {
+    float[] v = m.vertices;
+    float front = 1.0e9;
+    for (int o = 0; o < v.len; o += 12) front = min(front, v[o + 2]);
+    for (int o = 0; o < v.len; o += 12) {
+        float face = clamp((front + spec.head_size * 0.95 - v[o + 2]) / (spec.head_size * 0.25), 0.0, 1.0);
+        float leg = clamp((spec.height * 0.42 - v[o + 1]) / (spec.height * 0.10), 0.0, 1.0);
+        float dark = max(face, leg) * 0.92;
+        v[o + 8] = lerp(v[o + 8], spec.secondary.r, dark);
+        v[o + 9] = lerp(v[o + 9], spec.secondary.g, dark);
+        v[o + 10] = lerp(v[o + 10], spec.secondary.b, dark);
+    }
 }
 
 class MeshData {
@@ -85,6 +188,7 @@ class Part {
     bool skinned;    // true: deform via Animal.deform_part(i) + draw at identity
     sdf.Skin skin;   // non-null when skinned == true
     bool use_surface; // true: apply SurfaceKind normal map; false: smooth glossy accent (eyes, antlers)
+    bool coated;     // wears the picture of coat(), which goes once around it
     MeshData mesh;
     float specular;
     float shininess;
@@ -96,6 +200,7 @@ class Spec {
     SurfaceKind surface;
     int seed;
     int lod; // 0 = high, 1 = medium, 2 = low
+    bool coated; // its markings are in the picture of coat(), not in the mesh
 
     // Proportions (metres)
     float length;
@@ -112,12 +217,19 @@ class Spec {
     // Anatomical traits
     EarStyle ears;
     HornStyle horns;
+    float horn_size;       // <= 0 defaults to 1.0
+    float front_leg_scale; // <= 0 defaults to 1.0
+    float hind_leg_scale;  // <= 0 defaults to 1.0
+    float fin_scale;       // <= 0 defaults to 1.0
+    DorsalCrest dorsal_crest;
+    TailTip tail_tip;
     bool hooked_beak;
     bool hooves;
     bool dorsal_fin;
     bool scutes;
     bool mandibles;
     bool elytra;
+    bool mane;
     int leg_pairs;
     int spine_segments;
 
@@ -128,6 +240,8 @@ class Spec {
     Color accent;
     Color eye_color;
     Pattern pattern;
+    float pattern_scale;    // <= 0 defaults to 1.0
+    float pattern_contrast; // <= 0 defaults to 1.0
     float specular;
     float shininess;
 }
@@ -160,7 +274,9 @@ MeshData from_sdf_mesh(sdf.MeshData sm) {
 // Applies optional procedural striped / spotted / banded / calico markings on top
 // of SDF-baked counter-shading and ambient occlusion (preserving AO luminance).
 void apply_pattern_overlay(MeshData m, Spec spec) {
-    if (spec.pattern == Pattern.Solid || spec.pattern == Pattern.Dorsal) return;
+    if (spec.pattern == Pattern.Solid || spec.pattern == Pattern.Dorsal || spec.pattern == Pattern.Points) return;
+    float ps = spec.pattern_scale > 0.0 ? spec.pattern_scale : 1.0;
+    float pc = spec.pattern_contrast > 0.0 ? spec.pattern_contrast : 1.0;
     int n = m.vertex_count;
     for (int i = 0; i < n; i += 1) {
         int o = i * 12;
@@ -178,17 +294,17 @@ void apply_pattern_overlay(MeshData m, Spec spec) {
 
         switch (spec.pattern) {
             case Pattern.Striped:
-                float st = sin(z * 11.0 + sin(y * 7.0) * 0.9);
+                float st = sin(z * 11.0 * ps + sin(y * 7.0 * ps) * 0.9);
                 mix_w = clamp((st - 0.35) * 2.5, 0.0, 1.0) * top_w * 0.72;
             case Pattern.Spotted:
-                float cell = math.noise3(x * 10.0, y * 10.0, z * 10.0, spec.seed + 17);
+                float cell = math.noise3(x * 10.0 * ps, y * 10.0 * ps, z * 10.0 * ps, spec.seed + 17);
                 mix_w = clamp((cell - 0.28) * 3.5, 0.0, 1.0) * top_w * 0.78;
             case Pattern.Banded:
-                float bd = sin(z * 10.0);
+                float bd = sin(z * 10.0 * ps);
                 mix_w = clamp((bd + 0.05) * 2.2, 0.0, 1.0) * 0.65;
             case Pattern.Calico:
-                float p1 = math.noise3(x * 4.2, y * 4.2, z * 4.2, spec.seed + 3);
-                float p2 = math.noise3(x * 5.0, y * 5.0, z * 5.0, spec.seed + 31);
+                float p1 = math.noise3(x * 4.2 * ps, y * 4.2 * ps, z * 4.2 * ps, spec.seed + 3);
+                float p2 = math.noise3(x * 5.0 * ps, y * 5.0 * ps, z * 5.0 * ps, spec.seed + 31);
                 if (p1 > 0.25) {
                     mix_w = 0.80;
                     target = spec.secondary;
@@ -196,12 +312,14 @@ void apply_pattern_overlay(MeshData m, Spec spec) {
                     mix_w = 0.75;
                     target = spec.belly;
                 }
-            case Pattern.Solid:
-                mix_w = 0.0;
-            case Pattern.Dorsal:
+            case Pattern.Patched:
+                float p = math.noise3(x * 2.6 * ps, y * 2.6 * ps, z * 2.6 * ps, spec.seed + 3);
+                mix_w = clamp((p - 0.02) * 12.0, 0.0, 1.0) * 0.95;
+            case Pattern.Solid, Pattern.Dorsal, Pattern.Points:
                 mix_w = 0.0;
         }
 
+        mix_w = clamp(mix_w * pc, 0.0, 0.95);
         if (mix_w > 0.01) {
             // Preserve baked AO brightness relative to primary luminance.
             float p_lum = max(0.08, spec.primary.r * 0.3 + spec.primary.g * 0.59 + spec.primary.b * 0.11);
@@ -441,8 +559,241 @@ Part make_antlers_part(int bone, float hs, Spec spec) {
     return make_rigid_part("antlers", bone, mb, 0.22, 24.0, false);
 }
 
+// Slim horns, too thin for the mesh of the body: each a bent cone of its own. The others are sculpted with the head
+Part make_horns_part(int bone, float hs, Spec spec) {
+    MeshBuilder mb = mesh_builder();
+    int seg = radial_for_lod(spec.lod, 8, 6, 4);
+    int steps = radial_for_lod(spec.lod, 8, 5, 3);
+    float size = hs * (spec.horn_size > 0.0 ? spec.horn_size : 1.0);
+    for (int side = -1; side <= 1; side += 2) {
+        vec3.Vec3[] at = []; float[] thick = [];
+        for (int i = 0; i <= steps; i++) {
+            float t = float(i) / steps;
+            float x; float y; float z;
+            switch (spec.horns) {
+                case HornStyle.Hooked:      // straight up, with a hook at the end: chamois
+                    x = 0.12 * hs + size * 0.12 * t; y = hs * 0.30 + size * min(t * 1.25, 1.0) - size * max(t - 0.8, 0.0) * 0.8; z = -hs * 0.06 + size * max(t - 0.6, 0.0) * 1.1;
+                default:                    // out to the side and up: cattle
+                    x = 0.24 * hs + size * sin(t * 1.4) * 0.75; y = hs * 0.26 + size * t * t * 0.75; z = -size * 0.15 * t;
+            }
+            at.push(vec3.of(x * side, y, z));
+            thick.push(max(size * 0.11 * (1.0 - t * 0.9), 0.001));
+        }
+        mb.add_loft(at, thick, thick, seg, spec.accent);
+    }
+    return make_rigid_part("horns", bone, mb, 0.25, 24.0, false);
+}
+
 sdf.Field cap_between(vec3.Vec3 a, vec3.Vec3 b, float r1, float r2) {
     return sdf.capsule(a.x, a.y, a.z, b.x, b.y, b.z, r1, r2);
+}
+
+// Dynamic bounding box accumulator so exaggerated limbs, necks, spikes & tails never clip.
+class BBox {
+    float min_x, min_y, min_z;
+    float max_x, max_y, max_z;
+
+    void include(vec3.Vec3 p, float pad = 0.0) {
+        if (p.x - pad < min_x) min_x = p.x - pad;
+        if (p.y - pad < min_y) min_y = p.y - pad;
+        if (p.z - pad < min_z) min_z = p.z - pad;
+        if (p.x + pad > max_x) max_x = p.x + pad;
+        if (p.y + pad > max_y) max_y = p.y + pad;
+        if (p.z + pad > max_z) max_z = p.z + pad;
+    }
+
+    void expand(float dx, float dy, float dz) {
+        min_x -= dx; max_x += dx;
+        min_y -= dy; max_y += dy;
+        min_z -= dz; max_z += dz;
+    }
+
+    float max_span() {
+        return max(max_x - min_x, max(max_y - min_y, max_z - min_z));
+    }
+}
+
+BBox bbox_at(vec3.Vec3 p, float pad = 0.0) {
+    return BBox{
+        .min_x = p.x - pad, .min_y = p.y - pad, .min_z = p.z - pad,
+        .max_x = p.x + pad, .max_y = p.y + pad, .max_z = p.z + pad
+    };
+}
+
+// Dorsal spikes, sails, plates, frills, and dragon ridges sculpted along spine_pts[0..n-1] (head -> tail).
+// Every feature roots deeply inside the spine/skull centerline with radius >= min_r so nothing floats.
+sdf.Field add_dorsal_crest(sdf.Field body, vec3.Vec3[] spine_pts, vec3.Vec3 head_pos, float base_h, float base_w, float min_r, Spec spec) {
+    DorsalCrest dc = spec.dorsal_crest;
+    if (dc == DorsalCrest.None || dc == DorsalCrest.Mane || dc == DorsalCrest.Wings || spine_pts.len < 2) {
+        return body;
+    }
+    int ar = cbyte(spec.accent.r); int ag = cbyte(spec.accent.g); int ab = cbyte(spec.accent.b);
+    float sm = max(min_r * 0.75, min(base_w, base_h) * 0.07);
+    int n = spine_pts.len;
+
+    if (dc == DorsalCrest.Frill || dc == DorsalCrest.Dragon) {
+        // Dramatic flared Triceratops / frilled-lizard collar anchored directly on skull center
+        vec3.Vec3 fp = head_pos;
+        float fw = max(base_w * 1.15, base_h * 0.56);
+        float fh = max(base_h * 0.58, base_w * 0.72);
+        float fthick = max(base_w * 0.20, min_r * 1.18);
+        sdf.Field collar = sdf.ellipsoid(fw, fh, fthick)
+            |> sdf.rotate(0.0, -18.0, 0.0)
+            |> sdf.translate(fp.x, fp.y + fh * 0.24, fp.z + base_w * 0.16)
+            |> sdf.paint(ar, ag, ab);
+        // Scalloped rim horns rooted deeply inside the collar
+        for (int ri = 0; ri < 5; ri += 1) {
+            float ang = lerp(-1.12, 1.12, float(ri) / 4.0);
+            vec3.Vec3 rb = vec3.of(sin(ang) * fw * 0.55, fp.y + fh * 0.24 + cos(ang) * fh * 0.55, fp.z + base_w * 0.18);
+            vec3.Vec3 rt = vec3.of(sin(ang) * fw * 1.18, fp.y + fh * 0.24 + cos(ang) * fh * 1.12, fp.z + base_w * 0.36);
+            sdf.Field rs = cap_between(rb, rt, max(base_w * 0.12, min_r * 0.90), max(base_w * 0.035, min_r * 0.65)) |> sdf.paint(ar, ag, ab);
+            collar = sdf.smooth_union(collar, rs, max(sm * 0.6, min_r * 0.5));
+        }
+        body = sdf.smooth_union(body, collar, sm);
+    }
+
+    if (dc == DorsalCrest.Spikes || dc == DorsalCrest.Dragon) {
+        int count = dc == DorsalCrest.Dragon ? 9 : 8;
+        for (int i = 0; i < count; i += 1) {
+            float t = float(i) / float(count - 1);
+            float ft = t * float(n - 1);
+            int idx = int(ft);
+            if (idx >= n - 1) idx = n - 2;
+            vec3.Vec3 p = vec3.lerp(spine_pts[idx], spine_pts[idx + 1], ft - float(idx));
+            float env = sin(clamp(t * 0.88 + 0.08, 0.0, 1.0) * PI);
+            float sh = max(min_r * 2.4, base_h * (0.28 + 0.42 * env));
+            float sr = max(min_r * 1.15, base_w * (0.11 + 0.08 * env));
+            // Start directly on spine centerline so spike never floats above the back
+            vec3.Vec3 base_p = p;
+            vec3.Vec3 tip_p = p.add(vec3.of(0, base_w * 0.34 + sh, sh * 0.30));
+            sdf.Field spk = cap_between(base_p, tip_p, sr, max(sr * 0.30, min_r * 0.68)) |> sdf.paint(ar, ag, ab);
+            body = sdf.smooth_union(body, spk, max(sm * 0.75, min_r * 0.55));
+        }
+    } else if (dc == DorsalCrest.Sail) {
+        int ribs = 10;
+        float thick = max(base_w * 0.14, min_r * 1.08);
+        for (int i = 0; i < ribs; i += 1) {
+            float t = float(i) / float(ribs - 1);
+            float ft = t * float(n - 1);
+            int idx = int(ft);
+            if (idx >= n - 1) idx = n - 2;
+            vec3.Vec3 p = vec3.lerp(spine_pts[idx], spine_pts[idx + 1], ft - float(idx));
+            float env = sin(clamp(t * 0.92 + 0.04, 0.0, 1.0) * PI);
+            float sh = max(min_r * 2.5, base_h * (0.24 + 0.58 * env));
+            vec3.Vec3 a = p;
+            vec3.Vec3 b = p.add(vec3.of(0, base_w * 0.28 + sh, sh * 0.06));
+            sdf.Field rib = cap_between(a, b, thick * 1.15, max(thick * 0.78, min_r * 0.85)) |> sdf.paint(ar, ag, ab);
+            body = sdf.smooth_union(body, rib, max(thick * 1.8, min_r * 1.2));
+        }
+    } else if (dc == DorsalCrest.Plates) {
+        int count = 7;
+        for (int i = 0; i < count; i += 1) {
+            float t = float(i) / float(count - 1);
+            float ft = t * float(n - 1);
+            int idx = int(ft);
+            if (idx >= n - 1) idx = n - 2;
+            vec3.Vec3 p = vec3.lerp(spine_pts[idx], spine_pts[idx + 1], ft - float(idx));
+            float env = sin(clamp(t * 0.88 + 0.08, 0.0, 1.0) * PI);
+            float ph = max(min_r * 2.2, base_h * (0.22 + 0.36 * env));
+            float side = (i % 2 == 0) ? -1.0 : 1.0;
+            // Center low with tall vertical semi-axis so plate base plunges deeply into spine
+            vec3.Vec3 pc = p.add(vec3.of(side * base_w * 0.06, base_w * 0.16 + ph * 0.26, 0));
+            sdf.Field plate = sdf.ellipsoid(max(base_w * 0.13, min_r * 1.08), max(ph * 0.68, base_w * 0.35 + min_r), max(ph * 0.42, min_r * 1.15))
+                |> sdf.rotate(0.0, 0.0, side * -12.0)
+                |> sdf.translate(pc.x, pc.y, pc.z)
+                |> sdf.paint(ar, ag, ab);
+            body = sdf.smooth_union(body, plate, max(sm * 0.7, min_r * 0.6));
+        }
+    }
+
+    return body;
+}
+
+// Tail weapons & ornate tips: Club, Thagomizer Spikes, Dragon Fan, Scorpion Stinger, Forked whip.
+sdf.Field add_tail_tip(sdf.Field body, vec3.Vec3 prev_p, vec3.Vec3 end_p, float tr, float min_r, Spec spec) {
+    TailTip tt = spec.tail_tip;
+    if (tt == TailTip.None) return body;
+    int ar = cbyte(spec.accent.r); int ag = cbyte(spec.accent.g); int ab = cbyte(spec.accent.b);
+    int sr = cbyte(spec.secondary.r); int sg = cbyte(spec.secondary.g); int sb = cbyte(spec.secondary.b);
+    vec3.Vec3 dir = end_p.sub(prev_p);
+    if (dir.length2() < 1e-6) dir = vec3.of(0, 0, 1);
+    dir = dir.normalized();
+    float base_r = max(tr, min_r * 1.08);
+    float sm = max(min_r * 0.6, base_r * 0.55);
+
+    if (tt == TailTip.Club) {
+        float cr = max(base_r * 2.55, min_r * 1.85);
+        sdf.Field club = sdf.ellipsoid(cr * 1.12, cr * 0.88, cr * 1.20)
+            |> sdf.translate(end_p.x, end_p.y, end_p.z)
+            |> sdf.paint(ar, ag, ab);
+        body = sdf.smooth_union(body, club, sm);
+        // Side bone knobs embedded cleanly inside the club
+        sdf.Field knob = sdf.sphere(max(cr * 0.46, min_r * 0.85))
+            |> sdf.translate(cr * 0.62, end_p.y, end_p.z)
+            |> sdf.mirror_x()
+            |> sdf.paint(236, 228, 206);
+        body = sdf.smooth_union(body, knob, max(sm * 0.5, min_r * 0.45));
+    } else if (tt == TailTip.Spikes) {
+        float slen = max(base_r * 4.2, min_r * 3.0);
+        vec3.Vec3 p1 = prev_p.add(dir.scale(end_p.sub(prev_p).length() * 0.50));
+        sdf.Field s1 = cap_between(p1, p1.add(vec3.of(slen * 0.85, slen * 0.42, slen * 0.25)), max(base_r * 0.72, min_r * 0.95), max(base_r * 0.24, min_r * 0.68)) |> sdf.mirror_x() |> sdf.paint(236, 228, 206);
+        sdf.Field s2 = cap_between(end_p, end_p.add(vec3.of(slen * 0.70, slen * 0.52, slen * 0.42)), max(base_r * 0.68, min_r * 0.92), max(base_r * 0.22, min_r * 0.68)) |> sdf.mirror_x() |> sdf.paint(236, 228, 206);
+        body = sdf.smooth_union(body, s1, max(sm * 0.55, min_r * 0.45));
+        body = sdf.smooth_union(body, s2, max(sm * 0.55, min_r * 0.45));
+    } else if (tt == TailTip.Fan) {
+        float fw = max(base_r * 3.8, min_r * 2.4);
+        float fl = max(base_r * 4.6, min_r * 2.8);
+        sdf.Field fan = sdf.ellipsoid(fw, max(base_r * 0.65, min_r * 0.95), fl * 0.55)
+            |> sdf.translate(end_p.x, end_p.y, end_p.z + fl * 0.25)
+            |> sdf.paint(ar, ag, ab);
+        body = sdf.smooth_union(body, fan, sm);
+    } else if (tt == TailTip.Stinger) {
+        float st_l = max(base_r * 4.2, min_r * 2.8);
+        vec3.Vec3 bulb_p = end_p.add(vec3.of(0, st_l * 0.36, st_l * 0.12));
+        vec3.Vec3 barb_p = bulb_p.add(vec3.of(0, st_l * 0.54, -st_l * 0.60));
+        sdf.Field bulb = cap_between(end_p, bulb_p, max(base_r * 1.4, min_r * 1.15), max(base_r * 1.55, min_r * 1.25)) |> sdf.paint(ar, ag, ab);
+        sdf.Field barb = cap_between(bulb_p, barb_p, max(base_r * 1.12, min_r * 0.95), max(base_r * 0.28, min_r * 0.68)) |> sdf.paint(236, 228, 206);
+        body = sdf.smooth_union(body, bulb, sm);
+        body = sdf.smooth_union(body, barb, max(sm * 0.6, min_r * 0.45));
+    } else if (tt == TailTip.Forked) {
+        float fl = max(base_r * 4.6, min_r * 3.0);
+        vec3.Vec3 prong_tip = end_p.add(vec3.of(fl * 0.54, fl * 0.12, fl * 0.80));
+        sdf.Field fork = cap_between(end_p, prong_tip, max(base_r * 0.88, min_r * 0.98), max(base_r * 0.28, min_r * 0.68)) |> sdf.mirror_x() |> sdf.paint(sr, sg, sb);
+        body = sdf.smooth_union(body, fork, max(sm * 0.55, min_r * 0.45));
+    }
+
+    return body;
+}
+
+// Builds a pair of articulated flapping wings onto any creature's torso/thorax bone.
+// Returns the two rigid wing Parts and writes their bone indices into out_bones[0..1].
+Part[] make_back_wings(rig.Rig sk, int parent_bone, vec3.Vec3 local_off, float span, float chord, Spec spec, int[] out_bones) {
+    float s = max(0.35, span);
+    float c = max(0.18, chord);
+    int lw = sk.add("l_back_wing", parent_bone, rig.pose_at(vec3.of(-local_off.x, local_off.y, local_off.z)), s, vec3.of(-1, 0, 0));
+    int rw = sk.add("r_back_wing", parent_bone, rig.pose_at(vec3.of(local_off.x, local_off.y, local_off.z)), s, vec3.of(1, 0, 0));
+    sk.solve();
+
+    int wseg = radial_for_lod(spec.lod, 7, 5, 3);
+    MeshBuilder lwm = mesh_builder();
+    lwm.add_wing_airfoil(s, c, c * 0.28, c * 0.11, c * 0.32, c * 0.08, -1.0, wseg, spec);
+    for (int f = 0; f < 4; f += 1) {
+        float ang = float(f) * 0.20 - 0.18;
+        lwm.add_fin_blade(vec3.of(-s * 0.80, 0, c * 0.10 + float(f) * c * 0.08), vec3.of(-cos(ang), 0.08, sin(ang) + 0.35), vec3.of(0, 1, 0), s * 0.34, c * 0.14, c * 0.025, spec.accent, spec.secondary);
+    }
+    Part lp = make_rigid_part("l_back_wing", lw, lwm, spec.specular, spec.shininess, true);
+
+    MeshBuilder rwm = mesh_builder();
+    rwm.add_wing_airfoil(s, c, c * 0.28, c * 0.11, c * 0.32, c * 0.08, 1.0, wseg, spec);
+    for (int f = 0; f < 4; f += 1) {
+        float ang = float(f) * 0.20 - 0.18;
+        rwm.add_fin_blade(vec3.of(s * 0.80, 0, c * 0.10 + float(f) * c * 0.08), vec3.of(cos(ang), 0.08, sin(ang) + 0.35), vec3.of(0, 1, 0), s * 0.34, c * 0.14, c * 0.025, spec.accent, spec.secondary);
+    }
+    Part rp = make_rigid_part("r_back_wing", rw, rwm, spec.specular, spec.shininess, true);
+
+    out_bones[0] = lw;
+    out_bones[1] = rw;
+    return [lp, rp];
 }
 
 // ---------------------------------------------------------------------------
@@ -487,17 +838,21 @@ class Sprawling {
     }
 }
 
-Sprawling sprawling_rig(float L, float H, float W) {
+Sprawling sprawling_rig(float L, float H, float W, float neck_scale = 1.0, float front_leg_scale = 1.0, float hind_leg_scale = 1.0) {
+    float ns = clamp(neck_scale <= 0.0 ? 1.0 : neck_scale, 0.4, 2.8);
+    float fls = clamp(front_leg_scale <= 0.0 ? 1.0 : front_leg_scale, 0.4, 2.2);
+    float hls = clamp(hind_leg_scale <= 0.0 ? 1.0 : hind_leg_scale, 0.4, 2.2);
+    float slope_dy = (fls - hls) * H * 0.35;
     rig.Rig sk = rig.rig();
     vec3.Vec3 fwd = vec3.of(0, 0, -1);
     vec3.Vec3 back = vec3.of(0, 0, 1);
     vec3.Vec3 down = vec3.of(0, -1, 0);
 
-    int hips = sk.add("hips", -1, rig.pose_at(vec3.of(0, H * 0.58, L * 0.25)), L * 0.26, fwd);
-    int spine = sk.add("spine", hips, rig.pose_at(vec3.of(0, 0, -L * 0.26)), L * 0.26, fwd);
-    int chest = sk.add("chest", spine, rig.pose_at(vec3.of(0, 0, -L * 0.26)), L * 0.20, fwd);
-    int neck = sk.add("neck", chest, rig.pose_at(vec3.of(0, H * 0.04, -L * 0.18)), L * 0.14, fwd);
-    int head = sk.add("head", neck, rig.pose_at(vec3.of(0, 0, -L * 0.14)), L * 0.22, fwd);
+    int hips = sk.add("hips", -1, rig.pose_at(vec3.of(0, H * 0.58 * hls, L * 0.25)), L * 0.26, fwd);
+    int spine = sk.add("spine", hips, rig.pose_at(vec3.of(0, slope_dy * 0.5, -L * 0.26)), L * 0.26, fwd);
+    int chest = sk.add("chest", spine, rig.pose_at(vec3.of(0, slope_dy * 0.5, -L * 0.26)), L * 0.20, fwd);
+    int neck = sk.add("neck", chest, rig.pose_at(vec3.of(0, H * 0.04, -L * 0.18)), L * 0.14 * ns, fwd);
+    int head = sk.add("head", neck, rig.pose_at(vec3.of(0, H * max(0.0, ns - 1.0) * 0.28, -L * 0.14 * min(ns, 1.8))), L * 0.22, fwd);
 
     float tseg = L * 0.24;
     int tail0 = sk.add("tail0", hips, rig.pose_at(vec3.of(0, -H * 0.02, L * 0.05)), tseg, back);
@@ -505,16 +860,18 @@ Sprawling sprawling_rig(float L, float H, float W) {
     int tail2 = sk.add("tail2", tail1, rig.pose_at(vec3.of(0, 0, tseg)), tseg * 0.9, back);
     int tail3 = sk.add("tail3", tail2, rig.pose_at(vec3.of(0, 0, tseg * 0.9)), tseg * 0.85, back);
 
-    float ulen = W * 0.65;
-    float llen = H * 0.58;
-    int fl_u = sk.add("fl_upper", chest, rig.pose_at(vec3.of(-W * 0.45, -H * 0.05, -L * 0.08)), ulen, vec3.of(-1, -0.1, 0));
-    int fl_l = sk.add("fl_lower", fl_u, rig.pose_at(vec3.of(-ulen, -H * 0.05, 0)), llen, down);
-    int fr_u = sk.add("fr_upper", chest, rig.pose_at(vec3.of(W * 0.45, -H * 0.05, -L * 0.08)), ulen, vec3.of(1, -0.1, 0));
-    int fr_l = sk.add("fr_lower", fr_u, rig.pose_at(vec3.of(ulen, -H * 0.05, 0)), llen, down);
-    int bl_u = sk.add("bl_upper", hips, rig.pose_at(vec3.of(-W * 0.42, -H * 0.05, 0)), ulen, vec3.of(-1, -0.1, 0));
-    int bl_l = sk.add("bl_lower", bl_u, rig.pose_at(vec3.of(-ulen, -H * 0.05, 0)), llen, down);
-    int br_u = sk.add("br_upper", hips, rig.pose_at(vec3.of(W * 0.42, -H * 0.05, 0)), ulen, vec3.of(1, -0.1, 0));
-    int br_l = sk.add("br_lower", br_u, rig.pose_at(vec3.of(ulen, -H * 0.05, 0)), llen, down);
+    float f_ulen = W * 0.65 * fls;
+    float f_llen = H * 0.58 * fls;
+    float b_ulen = W * 0.65 * hls;
+    float b_llen = H * 0.58 * hls;
+    int fl_u = sk.add("fl_upper", chest, rig.pose_at(vec3.of(-W * 0.45, -H * 0.05, -L * 0.08)), f_ulen, vec3.of(-1, -0.1, 0));
+    int fl_l = sk.add("fl_lower", fl_u, rig.pose_at(vec3.of(-f_ulen, -H * 0.05, 0)), f_llen, down);
+    int fr_u = sk.add("fr_upper", chest, rig.pose_at(vec3.of(W * 0.45, -H * 0.05, -L * 0.08)), f_ulen, vec3.of(1, -0.1, 0));
+    int fr_l = sk.add("fr_lower", fr_u, rig.pose_at(vec3.of(f_ulen, -H * 0.05, 0)), f_llen, down);
+    int bl_u = sk.add("bl_upper", hips, rig.pose_at(vec3.of(-W * 0.42, -H * 0.05, 0)), b_ulen, vec3.of(-1, -0.1, 0));
+    int bl_l = sk.add("bl_lower", bl_u, rig.pose_at(vec3.of(-b_ulen, -H * 0.05, 0)), b_llen, down);
+    int br_u = sk.add("br_upper", hips, rig.pose_at(vec3.of(W * 0.42, -H * 0.05, 0)), b_ulen, vec3.of(1, -0.1, 0));
+    int br_l = sk.add("br_lower", br_u, rig.pose_at(vec3.of(b_ulen, -H * 0.05, 0)), b_llen, down);
 
     sk.solve();
     return Sprawling{
@@ -539,6 +896,8 @@ class Animal {
     rig.Insect bug;
     Sprawling crawl;
     Part[] parts;
+    int wing_l;
+    int wing_r;
 
     void set_root(vec3.Vec3 pos, float yaw = 0.0, float pitch = 0.0, float roll = 0.0, float scale = 1.0) {
         sk.set_root(pos, yaw, pitch, roll, scale);
@@ -557,6 +916,12 @@ class Animal {
                 else serp.animate(phase, speed, turn);
             case BodyPlan.Arthropod:
                 bug.animate(phase, speed, time);
+        }
+        if (wing_l >= 0 && wing_r >= 0) {
+            float flap = sin(phase * 0.85 + time * 1.4) * 0.55 + 0.25;
+            sk.rotate_euler(wing_l, 0.0, -0.15, flap);
+            sk.rotate_euler(wing_r, 0.0, 0.15, -flap);
+            sk.solve();
         }
     }
 
@@ -597,7 +962,11 @@ CapsuleList capsule_list() { return CapsuleList{.data = []}; }
 // ---------------------------------------------------------------------------
 
 Animal build_quadruped(Spec spec) {
-    rig.Quadruped q = rig.quadruped(spec.length, spec.height);
+    float fls = spec.front_leg_scale > 0.0 ? spec.front_leg_scale : 1.0;
+    float hls = spec.hind_leg_scale > 0.0 ? spec.hind_leg_scale : 1.0;
+    float ns = spec.neck_len > 0.0 ? spec.neck_len : 1.0;
+    float ws = clamp(spec.width / max(0.2, spec.length * 0.32), 0.55, 2.2);
+    rig.Quadruped q = rig.quadruped(spec.length, spec.height, ns, fls, hls, ws);
     rig.Rig sk = q.r;
     sk.capture_bind_pose();
 
@@ -618,71 +987,217 @@ Animal build_quadruped(Spec spec) {
     vec3.Vec3 p_t1 = sk.world_pos(q.tail1);
     vec3.Vec3 p_t2 = sk.world_pos(q.tail2);
     vec3.Vec3 p_ttip = sk.world_tip(q.tail2);
-
-    // Torso: muscular chest -> tucked waist -> rounded haunches
-    sdf.Field body = cap_between(p_hips, p_spine, W * 0.44, W * 0.36);
-    body = sdf.smooth_union(body, cap_between(p_spine, p_chest, W * 0.36, W * 0.48), blend);
-    body = sdf.smooth_union(body, sdf.ellipsoid(W * 0.48, H * 0.24, L * 0.20) |> sdf.translate(p_chest.x, p_chest.y - H * 0.02, p_chest.z - L * 0.02), blend * 0.9);
-    body = sdf.smooth_union(body, sdf.ellipsoid(W * 0.46, H * 0.22, L * 0.18) |> sdf.translate(p_hips.x, p_hips.y, p_hips.z - L * 0.02), blend * 0.9);
-
-    // Neck flowing smoothly into chest and head
-    float neck_r = W * (spec.name == "bear" ? 0.34 : 0.24);
-    body = sdf.smooth_union(body, cap_between(p_chest.add(vec3.of(0, H * 0.04, -L * 0.08)), p_head.add(vec3.of(0, -hs * 0.06, hs * 0.16)), neck_r * 1.25, neck_r * 0.85), blend * 0.85);
-    if (spec.name == "horse") {
-        // Sculpted neck mane crest
-        sdf.Field mane = cap_between(p_chest.add(vec3.of(0, H * 0.22, -L * 0.04)), p_head.add(vec3.of(0, hs * 0.24, hs * 0.18)), W * 0.11, W * 0.08);
-        body = sdf.smooth_union(body, mane, blend * 0.35);
-    }
-
-    // Sculpted head with brow, tapered snout, carved eye sockets, mouth line, ears
     vec3.Vec3 skull_c = p_head.add(vec3.of(0, hs * 0.04, -hs * 0.08));
-    sdf.Field head_f = sdf.ellipsoid(hs * 0.42, hs * 0.36, hs * 0.46) |> sdf.translate(skull_c.x, skull_c.y, skull_c.z);
     vec3.Vec3 snout_end = p_head.add(vec3.of(0, -hs * 0.08, -hs * (0.34 + sl)));
-    head_f = sdf.smooth_union(head_f, cap_between(p_head.add(vec3.of(0, -hs * 0.04, -hs * 0.22)), snout_end, hs * 0.28, hs * 0.13), hs * 0.16);
-    // Brow ridge
-    head_f = sdf.smooth_union(head_f, sdf.ellipsoid(hs * 0.30, hs * 0.12, hs * 0.18) |> sdf.translate(p_head.x, p_head.y + hs * 0.22, p_head.z - hs * 0.26), hs * 0.12);
-    // Carve eye sockets (symmetric via mirror_x)
-    sdf.Field eye_cut = sdf.sphere(hs * 0.105) |> sdf.translate(hs * 0.28, p_head.y + hs * 0.12, p_head.z - hs * 0.34) |> sdf.mirror_x();
-    head_f = sdf.smooth_subtract(head_f, eye_cut, hs * 0.05);
-    // Carve subtle mouth line
-    sdf.Field mouth_cut = sdf.capsule(-hs * 0.18, -hs * 0.14, -hs * 0.42, hs * 0.18, -hs * 0.14, -hs * 0.42, hs * 0.032) |> sdf.translate(0, p_head.y, p_head.z);
-    head_f = sdf.smooth_subtract(head_f, mouth_cut, hs * 0.025);
-    // Ears
-    if (spec.ears == EarStyle.Pointed) {
-        sdf.Field ear = cap_between(vec3.of(hs * 0.24, p_head.y + hs * 0.26, p_head.z + hs * 0.02), vec3.of(hs * 0.36, p_head.y + hs * 0.68, p_head.z - hs * 0.04), hs * 0.13, hs * 0.032) |> sdf.mirror_x();
-        head_f = sdf.smooth_union(head_f, ear, hs * 0.06);
-    } else if (spec.ears == EarStyle.Rounded) {
-        sdf.Field ear = sdf.ellipsoid(hs * 0.14, hs * 0.14, hs * 0.08) |> sdf.translate(hs * 0.32, p_head.y + hs * 0.34, p_head.z + hs * 0.02) |> sdf.mirror_x();
-        head_f = sdf.smooth_union(head_f, ear, hs * 0.06);
-    } else if (spec.ears == EarStyle.Long) {
-        sdf.Field ear = cap_between(vec3.of(hs * 0.22, p_head.y + hs * 0.26, p_head.z + hs * 0.05), vec3.of(hs * 0.56, p_head.y + hs * 0.66, p_head.z + hs * 0.18), hs * 0.13, hs * 0.04) |> sdf.mirror_x();
-        head_f = sdf.smooth_union(head_f, ear, hs * 0.06);
-    }
-    body = sdf.smooth_union(body, head_f, blend * 0.6);
-
-    // Tail smoothly attached to hips
     float tr = spec.tail_radius;
     float tl = spec.tail_len;
+    float hsz = spec.horn_size > 0.0 ? spec.horn_size : 1.0;
     vec3.Vec3 t_mid1 = p_t0.add(p_t1.sub(p_t0).scale(tl));
     vec3.Vec3 t_mid2 = p_t0.add(p_t2.sub(p_t0).scale(tl));
     vec3.Vec3 t_end = p_t0.add(p_ttip.sub(p_t0).scale(tl));
-    sdf.Field tail = cap_between(p_hips.add(vec3.of(0, H * 0.02, L * 0.02)), t_mid1, tr * 1.1, tr * 1.25);
-    tail = sdf.smooth_union(tail, cap_between(t_mid1, t_mid2, tr * 1.25, tr * 0.95), tr * 0.6);
-    tail = sdf.smooth_union(tail, cap_between(t_mid2, t_end, tr * 0.95, tr * 0.35), tr * 0.5);
-    body = sdf.smooth_union(body, tail, blend * 0.55);
-
-    // Four legs with shoulder/hip musculature and paws/hooves (mirrored left+right via exact bone coords)
     int[] uppers = [q.fl_upper, q.fr_upper, q.bl_upper, q.br_upper];
     int[] lowers = [q.fl_lower, q.fr_lower, q.bl_lower, q.br_lower];
+    vec3.Vec3[] spine_pts = [p_neck, p_chest, p_spine, p_hips, t_mid1];
+
+    // Feature-tight bounding box computed BEFORE sculpting so min_r strictly exceeds one voxel.
+    int res = sdf_res_for_lod(spec.lod, 46, 34, 26);
+    float crest_h = max(H, W * 1.35);
+    BBox bb = bbox_at(p_hips, W * 0.56);
+    bb.include(p_spine, W * 0.46);
+    bb.include(p_chest, W * 0.56);
+    bb.include(p_neck, W * 0.35);
+    bb.include(skull_c, hs * 0.58);
+    bb.include(snout_end, hs * 0.32);
+    bb.include(t_mid1, tr * 1.3);
+    bb.include(t_mid2, tr * 1.2);
+    bb.include(t_end, tr * 1.1);
+    for (int i = 0; i < 4; i += 1) {
+        bb.include(sk.world_pos(uppers[i]), lt * 1.6);
+        bb.include(sk.world_tip(uppers[i]), lt * 1.1);
+        bb.include(sk.world_pos(lowers[i]), lt * 1.1);
+        bb.include(sk.world_tip(lowers[i]), lt * 1.4);
+    }
+    if (spec.ears == EarStyle.Pointed) {
+        bb.include(vec3.of(hs * 0.36, p_head.y + hs * 0.68, p_head.z - hs * 0.04), hs * 0.14);
+    } else if (spec.ears == EarStyle.Long) {
+        bb.include(vec3.of(hs * 0.56, p_head.y + hs * 0.66, p_head.z + hs * 0.18), hs * 0.14);
+    } else if (spec.ears == EarStyle.Giant) {
+        bb.include(vec3.of(hs * 0.88, p_head.y + hs * 1.18, p_head.z + hs * 0.14), hs * 0.16);
+        bb.include(vec3.of(-hs * 0.88, p_head.y + hs * 1.18, p_head.z + hs * 0.14), hs * 0.16);
+    } else if (spec.ears == EarStyle.Tufted) {
+        bb.include(vec3.of(hs * 0.46, p_head.y + hs * 1.14, p_head.z + hs * 0.06), hs * 0.14);
+        bb.include(vec3.of(-hs * 0.46, p_head.y + hs * 1.14, p_head.z + hs * 0.06), hs * 0.14);
+    } else if (spec.ears == EarStyle.Fin) {
+        bb.include(vec3.of(hs * 0.96, p_head.y + hs * 0.36, p_head.z + hs * 0.24), hs * 0.14);
+        bb.include(vec3.of(-hs * 0.96, p_head.y + hs * 0.36, p_head.z + hs * 0.24), hs * 0.14);
+    }
+    if (spec.horns == HornStyle.Curved) {
+        bb.include(vec3.of(hs * (0.50 + 0.18 * hsz), p_head.y + hs * (0.64 + 0.28 * hsz), p_head.z - hs * (0.28 * hsz)), hs * 0.16);
+        bb.include(vec3.of(-hs * (0.50 + 0.18 * hsz), p_head.y + hs * (0.64 + 0.28 * hsz), p_head.z + hs * (0.14 * hsz)), hs * 0.16);
+    } else if (spec.horns == HornStyle.Tusks) {
+        bb.include(vec3.of(hs * 0.26, p_head.y + hs * (0.10 + 0.20 * hsz), p_head.z - hs * (0.44 + sl * 0.90 + 0.34 * hsz)), hs * 0.14);
+        bb.include(vec3.of(-hs * 0.26, p_head.y - hs * 0.14, p_head.z - hs * (0.44 + sl * 0.90 + 0.34 * hsz)), hs * 0.14);
+    } else if (spec.horns == HornStyle.RhinoHorn) {
+        bb.include(snout_end.add(vec3.of(0, hs * (0.10 + 0.54 * hsz), -hs * 0.20 * hsz)), hs * 0.18);
+    } else if (spec.horns == HornStyle.Triple) {
+        bb.include(vec3.of(hs * 0.36, p_head.y + hs * (0.48 + 0.18 * hsz), p_head.z - hs * (0.65 + 0.58 * hsz)), hs * 0.16);
+        bb.include(vec3.of(-hs * 0.36, p_head.y + hs * (0.48 + 0.18 * hsz), p_head.z - hs * (0.65 + 0.58 * hsz)), hs * 0.16);
+        bb.include(snout_end.add(vec3.of(0, hs * (0.08 + 0.42 * hsz), -hs * 0.18 * hsz)), hs * 0.14);
+    } else if (spec.horns == HornStyle.Crown) {
+        bb.include(vec3.of(hs * (0.72 + 0.20 * hsz), p_head.y + hs * (0.82 + 0.36 * hsz), p_head.z + hs * (0.58 + 0.28 * hsz)), hs * 0.16);
+        bb.include(vec3.of(-hs * (0.72 + 0.20 * hsz), p_head.y + hs * (0.82 + 0.36 * hsz), p_head.z + hs * (0.58 + 0.28 * hsz)), hs * 0.16);
+    }
+    if (spec.dorsal_crest == DorsalCrest.Frill || spec.dorsal_crest == DorsalCrest.Dragon) {
+        float fw = max(W * 1.15, crest_h * 0.56);
+        float fh = max(crest_h * 0.58, W * 0.72);
+        bb.include(skull_c.add(vec3.of(fw * 1.2, fh * 1.38, W * 0.38)), 0.08);
+        bb.include(skull_c.add(vec3.of(-fw * 1.2, -fh * 0.65, W * 0.1)), 0.08);
+    }
+    if (spec.dorsal_crest == DorsalCrest.Spikes || spec.dorsal_crest == DorsalCrest.Sail || spec.dorsal_crest == DorsalCrest.Plates || spec.dorsal_crest == DorsalCrest.Dragon) {
+        float c_top = max(crest_h * 0.85, 0.28);
+        for (int i = 0; i < spine_pts.len; i += 1) {
+            bb.include(spine_pts[i].add(vec3.of(0, W * 0.35 + c_top, c_top * 0.25)), W * 0.25);
+        }
+    }
+    if (spec.tail_tip != TailTip.None) {
+        float tpad = max(tr * 4.8, 0.28);
+        bb.include(t_end, tpad);
+    }
+    float voxel_est = bb.max_span() / float(res);
+    float min_r = voxel_est * 1.18;
+    float u_blend = max(blend, min_r * 0.85);
+
+    // Torso: muscular chest -> tucked waist -> rounded haunches (guaranteed >= min_r * 1.3)
+    float w_hip = max(W * 0.44, min_r * 1.35);
+    float w_waist = max(W * 0.36, min_r * 1.30);
+    float w_chest = max(W * 0.48, min_r * 1.35);
+    sdf.Field body = cap_between(p_hips, p_spine, w_hip, w_waist);
+    body = sdf.smooth_union(body, cap_between(p_spine, p_chest, w_waist, w_chest), u_blend);
+    body = sdf.smooth_union(body, sdf.ellipsoid(w_chest, max(H * 0.24, min_r * 1.3), max(L * 0.20, min_r * 1.3)) |> sdf.translate(p_chest.x, p_chest.y - H * 0.02, p_chest.z - L * 0.02), u_blend * 0.9);
+    body = sdf.smooth_union(body, sdf.ellipsoid(w_hip, max(H * 0.22, min_r * 1.3), max(L * 0.18, min_r * 1.3)) |> sdf.translate(p_hips.x, p_hips.y, p_hips.z - L * 0.02), u_blend * 0.9);
+
+    // Neck connecting deep inside chest straight to skull center
+    float neck_r = max(W * (spec.name == "bear" ? 0.34 : 0.24), min_r * 1.22);
+    body = sdf.smooth_union(body, cap_between(p_chest, skull_c, neck_r * 1.22, max(neck_r * 0.88, min_r * 1.12)), u_blend * 0.85);
+    if (spec.mane || spec.dorsal_crest == DorsalCrest.Mane || spec.name == "horse") {
+        sdf.Field mane_f = cap_between(p_chest.add(vec3.of(0, H * 0.18, -L * 0.02)), skull_c.add(vec3.of(0, hs * 0.18, hs * 0.14)), max(W * 0.14, min_r * 1.1), max(W * 0.10, min_r * 0.9));
+        body = sdf.smooth_union(body, mane_f, max(blend * 0.35, min_r * 0.65));
+    }
+
+    // Sculpted head with brow, tapered snout, eye sockets, mouth line, ears & horns
+    sdf.Field head_f = sdf.ellipsoid(max(hs * 0.42, min_r * 1.35), max(hs * 0.36, min_r * 1.30), max(hs * 0.46, min_r * 1.35)) |> sdf.translate(skull_c.x, skull_c.y, skull_c.z);
+    head_f = sdf.smooth_union(head_f, cap_between(skull_c, snout_end, max(hs * 0.28, min_r * 1.15), max(hs * 0.13, min_r * 1.05)), max(hs * 0.16, min_r * 0.75));
+    head_f = sdf.smooth_union(head_f, sdf.ellipsoid(max(hs * 0.30, min_r), max(hs * 0.12, min_r * 0.85), max(hs * 0.18, min_r)) |> sdf.translate(p_head.x, p_head.y + hs * 0.22, p_head.z - hs * 0.26), max(hs * 0.12, min_r * 0.6));
+    // Only carve eye sockets & mouth line when head is comfortably wider than 2.4 voxels
+    if (hs >= min_r * 2.4) {
+        float eye_r = min(hs * 0.095, hs * 0.24);
+        sdf.Field eye_cut = sdf.sphere(eye_r) |> sdf.translate(hs * 0.29, p_head.y + hs * 0.12, p_head.z - hs * 0.34) |> sdf.mirror_x();
+        head_f = sdf.smooth_subtract(head_f, eye_cut, hs * 0.05);
+        sdf.Field mouth_cut = sdf.capsule(-hs * 0.18, -hs * 0.14, -hs * 0.42, hs * 0.18, -hs * 0.14, -hs * 0.42, hs * 0.032) |> sdf.translate(0, p_head.y, p_head.z);
+        head_f = sdf.smooth_subtract(head_f, mouth_cut, hs * 0.025);
+    }
+    // Ears rooted INSIDE skull_c
+    float ear_b = max(hs * 0.13, min_r * 1.05);
+    float ear_t = max(hs * 0.045, min_r * 0.68);
+    float ear_sm = max(hs * 0.06, min_r * 0.55);
+    if (spec.ears == EarStyle.Pointed) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.16, p_head.y + hs * 0.12, p_head.z + hs * 0.02), vec3.of(hs * 0.36, p_head.y + hs * 0.68, p_head.z - hs * 0.04), ear_b, ear_t) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, ear_sm);
+    } else if (spec.ears == EarStyle.Rounded) {
+        sdf.Field ear = sdf.ellipsoid(max(hs * 0.15, min_r), max(hs * 0.15, min_r), max(hs * 0.09, min_r * 0.85)) |> sdf.translate(hs * 0.28, p_head.y + hs * 0.32, p_head.z + hs * 0.02) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, ear_sm);
+    } else if (spec.ears == EarStyle.Long) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.16, p_head.y + hs * 0.14, p_head.z + hs * 0.04), vec3.of(hs * 0.56, p_head.y + hs * 0.66, p_head.z + hs * 0.18), ear_b, ear_t) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, ear_sm);
+    } else if (spec.ears == EarStyle.Floppy) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.18, p_head.y + hs * 0.12, p_head.z + hs * 0.02), vec3.of(hs * 0.42, p_head.y - hs * 0.26, p_head.z - hs * 0.06), max(hs * 0.12, min_r * 1.05), max(hs * 0.08, min_r * 0.78)) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, ear_sm);
+    } else if (spec.ears == EarStyle.Giant) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.16, p_head.y + hs * 0.12, p_head.z + hs * 0.04), vec3.of(hs * 0.88, p_head.y + hs * 1.18, p_head.z + hs * 0.14), max(hs * 0.24, min_r * 1.15), max(hs * 0.065, min_r * 0.72)) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, max(hs * 0.07, ear_sm));
+    } else if (spec.ears == EarStyle.Tufted) {
+        sdf.Field ear = cap_between(vec3.of(hs * 0.16, p_head.y + hs * 0.12, p_head.z + hs * 0.02), vec3.of(hs * 0.42, p_head.y + hs * 0.86, p_head.z - hs * 0.04), max(hs * 0.14, min_r * 1.08), max(hs * 0.065, min_r * 0.82));
+        ear = sdf.smooth_union(ear, cap_between(vec3.of(hs * 0.42, p_head.y + hs * 0.80, p_head.z - hs * 0.04), vec3.of(hs * 0.46, p_head.y + hs * 1.14, p_head.z + hs * 0.06), max(hs * 0.06, min_r * 0.80), max(hs * 0.025, min_r * 0.65)), max(hs * 0.03, min_r * 0.45)) |> sdf.mirror_x();
+        head_f = sdf.smooth_union(head_f, ear, ear_sm);
+    } else if (spec.ears == EarStyle.Fin) {
+        sdf.Field f1 = cap_between(vec3.of(hs * 0.22, p_head.y + hs * 0.08, p_head.z + hs * 0.02), vec3.of(hs * 0.96, p_head.y + hs * 0.36, p_head.z + hs * 0.24), max(hs * 0.10, min_r * 1.0), max(hs * 0.035, min_r * 0.68));
+        sdf.Field f2 = cap_between(vec3.of(hs * 0.22, p_head.y - hs * 0.02, p_head.z + hs * 0.04), vec3.of(hs * 0.92, p_head.y - hs * 0.06, p_head.z + hs * 0.28), max(hs * 0.09, min_r * 0.95), max(hs * 0.032, min_r * 0.68));
+        head_f = sdf.smooth_union(head_f, sdf.smooth_union(f1, f2, max(hs * 0.03, min_r * 0.45)) |> sdf.mirror_x(), ear_sm);
+    }
+    // Horns / Tusks / Rhino / Triple / Crown rooted INSIDE skull_c / snout_end
+    float h_sm = max(hs * 0.04, min_r * 0.5);
+    if (spec.horns == HornStyle.Curved) {
+        int ar = cbyte(spec.accent.r); int ag = cbyte(spec.accent.g); int ab = cbyte(spec.accent.b);
+        vec3.Vec3 hb = vec3.of(hs * 0.14, p_head.y + hs * 0.14, p_head.z + hs * 0.0);
+        vec3.Vec3 hm = vec3.of(hs * (0.50 + 0.18 * hsz), p_head.y + hs * (0.48 + 0.22 * hsz), p_head.z + hs * (0.14 * hsz));
+        vec3.Vec3 ht = vec3.of(hs * (0.42 + 0.16 * hsz), p_head.y + hs * (0.64 + 0.28 * hsz), p_head.z - hs * (0.28 * hsz));
+        sdf.Field horn = cap_between(hb, hm, max(hs * 0.10 * hsz, min_r * 1.05), max(hs * 0.065 * hsz, min_r * 0.85));
+        horn = sdf.smooth_union(horn, cap_between(hm, ht, max(hs * 0.065 * hsz, min_r * 0.85), max(hs * 0.032, min_r * 0.65)), h_sm);
+        horn = horn |> sdf.mirror_x() |> sdf.paint(ar, ag, ab);
+        head_f = sdf.smooth_union(head_f, horn, h_sm);
+    } else if (spec.horns == HornStyle.Tusks) {
+        vec3.Vec3 tb = vec3.of(hs * 0.10, p_head.y - hs * 0.08, p_head.z - hs * (0.22 + sl * 0.35));
+        vec3.Vec3 tm = vec3.of(hs * 0.26, p_head.y - hs * 0.14, p_head.z - hs * (0.36 + sl * 0.85 + 0.22 * hsz));
+        vec3.Vec3 tt = vec3.of(hs * 0.24, p_head.y + hs * (0.10 + 0.20 * hsz), p_head.z - hs * (0.44 + sl * 0.90 + 0.34 * hsz));
+        sdf.Field tusk = cap_between(tb, tm, max(hs * 0.075 * hsz, min_r * 1.05), max(hs * 0.055 * hsz, min_r * 0.85));
+        tusk = sdf.smooth_union(tusk, cap_between(tm, tt, max(hs * 0.055 * hsz, min_r * 0.85), max(hs * 0.028, min_r * 0.65)), h_sm);
+        tusk = tusk |> sdf.mirror_x() |> sdf.paint(236, 228, 206);
+        head_f = sdf.smooth_union(head_f, tusk, h_sm);
+    } else if (spec.horns == HornStyle.RhinoHorn) {
+        int ar = cbyte(spec.accent.r); int ag = cbyte(spec.accent.g); int ab = cbyte(spec.accent.b);
+        vec3.Vec3 rb1 = snout_end.add(vec3.of(0, 0.0, hs * 0.14));
+        vec3.Vec3 rt1 = rb1.add(vec3.of(0, hs * 0.54 * hsz, -hs * 0.20 * hsz));
+        sdf.Field rh = cap_between(rb1, rt1, max(hs * 0.14 * hsz, min_r * 1.1), max(hs * 0.038, min_r * 0.68));
+        vec3.Vec3 rb2 = snout_end.add(vec3.of(0, hs * 0.04, hs * 0.30));
+        vec3.Vec3 rt2 = rb2.add(vec3.of(0, hs * 0.28 * hsz, -hs * 0.06 * hsz));
+        rh = sdf.smooth_union(rh, cap_between(rb2, rt2, max(hs * 0.10 * hsz, min_r * 1.0), max(hs * 0.032, min_r * 0.65)), h_sm);
+        rh = rh |> sdf.paint(ar, ag, ab);
+        head_f = sdf.smooth_union(head_f, rh, h_sm);
+    } else if (spec.horns == HornStyle.Triple) {
+        int ar = cbyte(spec.accent.r); int ag = cbyte(spec.accent.g); int ab = cbyte(spec.accent.b);
+        vec3.Vec3 bb_p = vec3.of(hs * 0.14, p_head.y + hs * 0.12, p_head.z - hs * 0.06);
+        vec3.Vec3 bt = vec3.of(hs * 0.36, p_head.y + hs * (0.48 + 0.18 * hsz), p_head.z - hs * (0.65 + 0.58 * hsz));
+        sdf.Field brow = cap_between(bb_p, bt, max(hs * 0.09 * hsz, min_r * 1.05), max(hs * 0.032, min_r * 0.65)) |> sdf.mirror_x() |> sdf.paint(236, 228, 206);
+        vec3.Vec3 nb = snout_end.add(vec3.of(0, 0.0, hs * 0.16));
+        vec3.Vec3 nt = nb.add(vec3.of(0, hs * 0.42 * hsz, -hs * 0.18 * hsz));
+        sdf.Field nh = cap_between(nb, nt, max(hs * 0.10 * hsz, min_r * 1.05), max(hs * 0.032, min_r * 0.65)) |> sdf.paint(ar, ag, ab);
+        head_f = sdf.smooth_union(head_f, brow, h_sm);
+        head_f = sdf.smooth_union(head_f, nh, h_sm);
+    } else if (spec.horns == HornStyle.Crown) {
+        int ar = cbyte(spec.accent.r); int ag = cbyte(spec.accent.g); int ab = cbyte(spec.accent.b);
+        vec3.Vec3 c1a = vec3.of(hs * 0.14, p_head.y + hs * 0.14, p_head.z + hs * 0.02);
+        vec3.Vec3 c1b = vec3.of(hs * (0.48 + 0.18 * hsz), p_head.y + hs * (0.82 + 0.36 * hsz), p_head.z + hs * (0.58 + 0.28 * hsz));
+        vec3.Vec3 c2a = vec3.of(hs * 0.18, p_head.y + hs * 0.02, p_head.z + hs * 0.02);
+        vec3.Vec3 c2b = vec3.of(hs * (0.72 + 0.20 * hsz), p_head.y + hs * (0.20 + 0.12 * hsz), p_head.z + hs * (0.52 + 0.16 * hsz));
+        sdf.Field crn = cap_between(c1a, c1b, max(hs * 0.095 * hsz, min_r * 1.05), max(hs * 0.030, min_r * 0.65));
+        crn = sdf.smooth_union(crn, cap_between(c2a, c2b, max(hs * 0.070 * hsz, min_r * 1.0), max(hs * 0.028, min_r * 0.65)), h_sm);
+        crn = crn |> sdf.mirror_x() |> sdf.paint(ar, ag, ab);
+        head_f = sdf.smooth_union(head_f, crn, h_sm);
+    }
+    body = sdf.smooth_union(body, head_f, max(blend * 0.6, min_r * 0.8));
+
+    // Tail smoothly rooted inside p_hips, guaranteed >= min_r
+    float t_r0 = max(tr * 1.15, min_r * 1.08);
+    float t_r1 = max(tr * 1.25, min_r * 1.08);
+    float t_r2 = max(tr * 0.95, min_r * 1.02);
+    float t_r3 = max(tr * 0.55, min_r * 0.88);
+    float t_sm = max(tr * 0.55, min_r * 0.75);
+    sdf.Field tail = cap_between(p_hips, t_mid1, t_r0, t_r1);
+    tail = sdf.smooth_union(tail, cap_between(t_mid1, t_mid2, t_r1, t_r2), t_sm);
+    tail = sdf.smooth_union(tail, cap_between(t_mid2, t_end, t_r2, t_r3), t_sm);
+    body = sdf.smooth_union(body, tail, max(blend * 0.55, min_r * 0.85));
+
+    // Four legs with shoulder/hip bridge into spine so wide stances never detach
     CapsuleList caps = capsule_list();
-    caps.add(q.hips, p_hips, p_spine, W * 0.35);
-    caps.add(q.spine, p_spine, p_chest, W * 0.35);
-    caps.add(q.chest, p_chest, p_neck, W * 0.36);
-    caps.add(q.neck, p_neck, p_head, neck_r);
-    caps.add(q.head, p_head, snout_end, hs * 0.25);
-    caps.add(q.tail0, p_t0, t_mid1, tr);
-    caps.add(q.tail1, t_mid1, t_mid2, tr);
-    caps.add(q.tail2, t_mid2, t_end, tr * 0.7);
+    caps.add(q.hips, p_hips, p_spine, w_hip);
+    caps.add(q.spine, p_spine, p_chest, w_waist);
+    caps.add(q.chest, p_chest, p_neck, w_chest);
+    caps.add(q.neck, p_neck, skull_c, neck_r);
+    caps.add(q.head, skull_c, snout_end, max(hs * 0.28, min_r));
+    caps.add(q.head, skull_c, skull_c.add(vec3.of(0, hs * 0.65 * hsz, 0)), max(hs * 0.35, min_r));
+    caps.add(q.tail0, p_t0, t_mid1, t_r1);
+    caps.add(q.tail1, t_mid1, t_mid2, t_r2);
+    caps.add(q.tail2, t_mid2, t_end, t_r3);
 
     for (int i = 0; i < 4; i += 1) {
         vec3.Vec3 u0 = sk.world_pos(uppers[i]);
@@ -690,51 +1205,62 @@ Animal build_quadruped(Spec spec) {
         vec3.Vec3 l0 = sk.world_pos(lowers[i]);
         vec3.Vec3 l1 = sk.world_tip(lowers[i]);
         bool is_back = i >= 2;
-        float top_r = lt * (is_back ? 1.65 : 1.35);
-        // Subtle digitigrade hock bend for hind legs
+        vec3.Vec3 anchor = is_back ? p_hips : p_chest;
+        vec3.Vec3 u0_in = vec3.lerp(u0, anchor, 0.30);
+        float top_r = max(lt * (is_back ? 1.65 : 1.35), min_r * 1.25);
+        float mid_r = max(lt * 0.88, min_r * 1.08);
+        float bot_r = max(lt * 0.65, min_r * 1.05);
         vec3.Vec3 knee = is_back ? u1.add(vec3.of(0, 0.02 * H, lt * 0.95)) : u1.add(vec3.of(0, 0, -lt * 0.2));
-        sdf.Field leg = cap_between(u0, knee, top_r, lt * 0.88);
-        leg = sdf.smooth_union(leg, cap_between(knee, l1, lt * 0.82, lt * 0.62), lt * 0.5);
+        sdf.Field leg = cap_between(anchor, u0, top_r * 0.95, top_r);
+        leg = sdf.smooth_union(leg, cap_between(u0_in, knee, top_r, mid_r), max(lt * 0.45, min_r * 0.65));
+        leg = sdf.smooth_union(leg, cap_between(knee, l1, mid_r, bot_r), max(lt * 0.5, min_r * 0.6));
         vec3.Vec3 paw_c = l1.add(vec3.of(0, lt * 0.15, spec.hooves ? -lt * 0.2 : -lt * 0.55));
         sdf.Field paw = spec.hooves
-            ? (sdf.ellipsoid(lt * 0.75, lt * 0.52, lt * 0.82) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z))
-            : (sdf.ellipsoid(lt * 0.92, lt * 0.50, lt * 1.28) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z));
-        leg = sdf.smooth_union(leg, paw, lt * 0.35);
-        body = sdf.smooth_union(body, leg, blend * (is_back ? 0.95 : 0.78));
+            ? (sdf.ellipsoid(max(lt * 0.78, min_r * 1.15), max(lt * 0.54, min_r * 1.05), max(lt * 0.84, min_r * 1.15)) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z))
+            : (sdf.ellipsoid(max(lt * 0.94, min_r * 1.18), max(lt * 0.52, min_r * 1.05), max(lt * 1.28, min_r * 1.40)) |> sdf.translate(paw_c.x, paw_c.y, paw_c.z));
+        leg = sdf.smooth_union(leg, paw, max(lt * 0.35, min_r * 0.5));
+        body = sdf.smooth_union(body, leg, max(blend * (is_back ? 0.95 : 0.78), min_r * 0.85));
 
-        caps.add(uppers[i], u0, l0, lt * 0.9);
-        caps.add(lowers[i], l0, l1, lt * 0.65);
+        caps.add(uppers[i], u0, l0, max(lt * 0.9, min_r));
+        caps.add(lowers[i], l0, l1, max(lt * 0.65, min_r));
     }
 
     // Dorsal/belly gradient paint (AO multiplies on top in Surface Nets)
-    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), H * 0.15, H * 0.92);
+    float min_gy = min(p_hips.y, p_chest.y) - H * 0.35;
+    float max_gy = max(p_head.y, max(p_hips.y, p_chest.y)) + H * 0.25;
+    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), min_gy, max_gy);
+
+    // Dramatic dorsal spikes/sails/plates/frills & tail weapons rooted deeply in spine/skull/tail
+    body = add_dorsal_crest(body, spine_pts, skull_c, crest_h, max(W, min_r * 1.3), min_r, spec);
+    body = add_tail_tip(body, t_mid2, t_end, t_r3, min_r, spec);
 
     // Nose tip accent painted directly in SDF
-    sdf.Field nose = sdf.ellipsoid(hs * 0.12, hs * 0.09, hs * 0.09) |> sdf.translate(snout_end.x, snout_end.y + hs * 0.03, snout_end.z - hs * 0.02) |> sdf.paint(28, 24, 26);
-    body = sdf.smooth_union(body, nose, hs * 0.025);
+    sdf.Field nose = sdf.ellipsoid(max(hs * 0.12, min_r * 0.85), max(hs * 0.09, min_r * 0.75), max(hs * 0.09, min_r * 0.75)) |> sdf.translate(snout_end.x, snout_end.y + hs * 0.03, snout_end.z - hs * 0.02) |> sdf.paint(28, 24, 26);
+    body = sdf.smooth_union(body, nose, max(hs * 0.025, min_r * 0.4));
 
-    int res = sdf_res_for_lod(spec.lod, 40, 28, 18);
-    float pad = max(W, hs) * 0.75;
-    float min_z = snout_end.z - pad;
-    float max_z = max(t_end.z, p_hips.z) + pad;
-    float min_y = -0.14;
-    float max_y = p_head.y + hs * 0.95;
-    float hw_x = max(W * 0.95, hs * 0.85) + pad * 0.25;
-
-    sdf.MeshData sm = sdf.mesh(body, -hw_x, min_y, min_z, hw_x, max_y, max_z, res, 0.45, 2.2 / max(L, 0.5));
+    sdf.MeshData sm = sdf.mesh(body, bb.min_x, bb.min_y, bb.min_z, bb.max_x, bb.max_y, bb.max_z, res, 0.45, 2.2 / max(L, 0.5));
     MeshData bm = from_sdf_mesh(sm);
-    apply_pattern_overlay(bm, spec);
-    sdf.Skin skin = sdf.bind_skin(sm, caps.data, min(W, H) * 0.28);
+    dress(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(min(W, H) * 0.35, min_r * 2.2));
 
     Part[] parts = [
-        Part{.name = "body", .bone = q.hips, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
+        Part{.name = "body", .bone = q.hips, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
     ];
     // Glossy rigid eyes & antlers attached cleanly to head bone
     parts.push(make_eyes_part(q.head, vec3.of(hs * 0.26, hs * 0.12, -hs * 0.36), hs * 0.072, spec));
     if (spec.horns == HornStyle.Antler) {
-        parts.push(make_antlers_part(q.head, hs, spec));
+        parts.push(make_antlers_part(q.head, hs * hsz, spec));
+    } else if (spec.horns == HornStyle.Cattle || spec.horns == HornStyle.Hooked) {
+        parts.push(make_horns_part(q.head, hs, spec));
     }
-    return Animal{.spec = spec, .sk = sk, .quad = q, .parts = parts};
+    int wl = -1; int wr = -1;
+    if (spec.dorsal_crest == DorsalCrest.Wings) {
+        int[] wb = [-1, -1];
+        Part[] wparts = make_back_wings(sk, q.chest, vec3.of(W * 0.12, H * 0.08, -L * 0.04), max(L * 0.95, 0.95), L * 0.42, spec, wb);
+        for (int wi = 0; wi < wparts.len; wi += 1) parts.push(wparts[wi]);
+        wl = wb[0]; wr = wb[1];
+    }
+    return Animal{.spec = spec, .sk = sk, .quad = q, .parts = parts, .wing_l = wl, .wing_r = wr};
 }
 
 Animal build_avian(Spec spec) {
@@ -750,44 +1276,63 @@ Animal build_avian(Spec spec) {
     vec3.Vec3 p_head = sk.world_pos(av.head);
     vec3.Vec3 p_tail = sk.world_pos(av.tail);
 
-    sdf.Field body = sdf.ellipsoid(bl * 0.22, bl * 0.20, bl * 0.46) |> sdf.translate(p_body.x, p_body.y, p_body.z);
-    body = sdf.smooth_union(body, cap_between(p_body.add(vec3.of(0, bl * 0.06, -bl * 0.26)), p_head, bl * 0.15, bl * 0.12), bl * 0.10);
-    // Head + carved eye sockets
-    sdf.Field head_f = sdf.ellipsoid(hs * 0.36, hs * 0.34, hs * 0.42) |> sdf.translate(p_head.x, p_head.y + hs * 0.04, p_head.z - hs * 0.08);
-    head_f = sdf.smooth_subtract(head_f, sdf.sphere(hs * 0.09) |> sdf.translate(hs * 0.26, p_head.y + hs * 0.10, p_head.z - hs * 0.24) |> sdf.mirror_x(), hs * 0.03);
+    int res = sdf_res_for_lod(spec.lod, 38, 28, 18);
+    BBox bb = bbox_at(p_body, bl * 0.42);
+    bb.include(p_head, hs * 0.85);
+    bb.include(p_tail, bl * 0.34);
+    if (spec.dorsal_crest != DorsalCrest.None && spec.dorsal_crest != DorsalCrest.Mane && spec.dorsal_crest != DorsalCrest.Wings) {
+        float ch = max(bl * 0.45, hs * 0.85);
+        bb.include(p_head.add(vec3.of(0, hs * 0.4 + ch, 0)), bl * 0.28);
+        bb.include(p_body.add(vec3.of(0, bl * 0.2 + ch, 0)), bl * 0.28);
+    }
+    float voxel_est = bb.max_span() / float(res);
+    float min_r = voxel_est * 1.18;
+
+    sdf.Field body = sdf.ellipsoid(max(bl * 0.22, min_r * 1.3), max(bl * 0.20, min_r * 1.3), max(bl * 0.46, min_r * 1.4)) |> sdf.translate(p_body.x, p_body.y, p_body.z);
+    body = sdf.smooth_union(body, cap_between(p_body, p_head, max(bl * 0.16, min_r * 1.2), max(bl * 0.13, min_r * 1.15)), max(bl * 0.10, min_r * 0.8));
+    // Head + optional eye sockets (skip carve on tiny voxel heads)
+    sdf.Field head_f = sdf.ellipsoid(max(hs * 0.36, min_r * 1.25), max(hs * 0.34, min_r * 1.25), max(hs * 0.42, min_r * 1.25)) |> sdf.translate(p_head.x, p_head.y + hs * 0.04, p_head.z - hs * 0.08);
+    if (hs >= min_r * 2.4) {
+        head_f = sdf.smooth_subtract(head_f, sdf.sphere(min(hs * 0.09, hs * 0.22)) |> sdf.translate(hs * 0.26, p_head.y + hs * 0.10, p_head.z - hs * 0.24) |> sdf.mirror_x(), hs * 0.03);
+    }
     head_f = sdf.paint(head_f, cbyte(spec.accent.r), cbyte(spec.accent.g), cbyte(spec.accent.b));
 
     body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), -bl * 0.22, bl * 0.22);
-    body = sdf.smooth_union(body, head_f, bl * 0.06);
+    body = sdf.smooth_union(body, head_f, max(bl * 0.06, min_r * 0.7));
 
-    // Beak (hooked raptor or pointed songbird)
+    // Beak (hooked raptor or pointed songbird) rooted inside head
     sdf.Field beak;
     if (spec.hooked_beak) {
-        beak = cap_between(p_head.add(vec3.of(0, 0.0, -hs * 0.34)), p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.78)), hs * 0.16, hs * 0.08);
-        beak = sdf.smooth_union(beak, cap_between(p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.76)), p_head.add(vec3.of(0, -hs * 0.24, -hs * 0.90)), hs * 0.075, hs * 0.02), hs * 0.04);
+        beak = cap_between(p_head, p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.78)), max(hs * 0.16, min_r * 1.1), max(hs * 0.08, min_r * 0.85));
+        beak = sdf.smooth_union(beak, cap_between(p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.76)), p_head.add(vec3.of(0, -hs * 0.24, -hs * 0.90)), max(hs * 0.075, min_r * 0.85), max(hs * 0.028, min_r * 0.65)), max(hs * 0.04, min_r * 0.45));
     } else {
-        beak = cap_between(p_head.add(vec3.of(0, 0.0, -hs * 0.34)), p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.86)), hs * 0.13, hs * 0.022);
+        beak = cap_between(p_head, p_head.add(vec3.of(0, -hs * 0.02, -hs * 0.86)), max(hs * 0.14, min_r * 1.05), max(hs * 0.028, min_r * 0.65));
     }
     beak = sdf.paint(beak, 232, 182, 52);
-    body = sdf.smooth_union(body, beak, hs * 0.03);
+    body = sdf.smooth_union(body, beak, max(hs * 0.03, min_r * 0.5));
 
     // Smooth tail root
-    body = sdf.smooth_union(body, cap_between(p_body.add(vec3.of(0, 0, bl * 0.3)), p_tail.add(vec3.of(0, 0, bl * 0.12)), bl * 0.13, bl * 0.08), bl * 0.06);
+    body = sdf.smooth_union(body, cap_between(p_body.add(vec3.of(0, 0, bl * 0.2)), p_tail.add(vec3.of(0, 0, bl * 0.12)), max(bl * 0.14, min_r * 1.1), max(bl * 0.09, min_r * 0.95)), max(bl * 0.06, min_r * 0.7));
+
+    // Dramatic dorsal head crest / mohawk / spikes / frill for birds
+    if (spec.dorsal_crest != DorsalCrest.None && spec.dorsal_crest != DorsalCrest.Mane && spec.dorsal_crest != DorsalCrest.Wings) {
+        vec3.Vec3[] hpts = [p_head.add(vec3.of(0, hs * 0.08, 0)), p_neck, p_body.add(vec3.of(0, bl * 0.05, bl * 0.16))];
+        body = add_dorsal_crest(body, hpts, p_head, max(bl * 0.45, hs * 0.85), max(bl * 0.26, min_r * 1.2), min_r, spec);
+    }
 
     CapsuleList caps = capsule_list();
-    caps.add(av.body, p_body.add(vec3.of(0, 0, bl * 0.25)), p_neck, bl * 0.18);
-    caps.add(av.neck, p_neck, p_head, bl * 0.11);
-    caps.add(av.head, p_head, p_head.add(vec3.of(0, 0, -hs * 0.8)), hs * 0.22);
-    caps.add(av.tail, p_tail, p_tail.add(vec3.of(0, 0, bl * 0.3)), bl * 0.12);
+    caps.add(av.body, p_body.add(vec3.of(0, 0, bl * 0.25)), p_neck, max(bl * 0.18, min_r));
+    caps.add(av.neck, p_neck, p_head, max(bl * 0.11, min_r));
+    caps.add(av.head, p_head, p_head.add(vec3.of(0, 0, -hs * 0.8)), max(hs * 0.22, min_r));
+    caps.add(av.tail, p_tail, p_tail.add(vec3.of(0, 0, bl * 0.3)), max(bl * 0.12, min_r));
 
-    int res = sdf_res_for_lod(spec.lod, 34, 24, 16);
-    float pad = bl * 0.35;
-    sdf.MeshData sm = sdf.mesh(body, -bl * 0.45, -bl * 0.35, p_head.z - hs * 1.15, bl * 0.45, p_head.y + hs * 0.65, p_tail.z + bl * 0.35 + pad * 0.3, res, 0.42, 3.0 / max(bl, 0.3));
+    sdf.MeshData sm = sdf.mesh(body, bb.min_x, bb.min_y, bb.min_z, bb.max_x, bb.max_y, bb.max_z, res, 0.42, 3.0 / max(bl, 0.3));
     MeshData bm = from_sdf_mesh(sm);
-    sdf.Skin skin = sdf.bind_skin(sm, caps.data, bl * 0.18);
+    dress(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(bl * 0.22, min_r * 2.0));
 
     Part[] parts = [
-        Part{.name = "body", .bone = av.body, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
+        Part{.name = "body", .bone = av.body, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess}
     ];
     parts.push(make_eyes_part(av.head, vec3.of(hs * 0.25, hs * 0.10, -hs * 0.26), hs * 0.062, spec));
 
@@ -817,22 +1362,35 @@ Animal build_avian(Spec spec) {
     }
     parts.push(make_rigid_part("r_wing_outer", av.r_wing_outer, rwo, spec.specular, spec.shininess, true));
 
-    // Fanned tail feathers
+    // Fanned tail feathers (scaled by tail_len & tail_tip for ribbon/forked peacock tails)
+    float tmul = spec.tail_len > 0.0 ? clamp(spec.tail_len, 0.4, 2.5) : 1.0;
     MeshBuilder tail_m = mesh_builder();
-    tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0, 0, 1), vec3.of(0, 1, 0), bl * 0.58, bl * 0.34, bl * 0.032, spec.primary, spec.accent);
-    tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(-0.36, 0.02, 0.93), vec3.of(0, 1, 0), bl * 0.50, bl * 0.22, bl * 0.028, spec.primary, spec.accent);
-    tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0.36, 0.02, 0.93), vec3.of(0, 1, 0), bl * 0.50, bl * 0.22, bl * 0.028, spec.primary, spec.accent);
+    if (spec.tail_tip == TailTip.Forked) {
+        tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(-0.42, 0.03, 0.91), vec3.of(0, 1, 0), bl * 0.85 * tmul, bl * 0.18, bl * 0.028, spec.primary, spec.accent);
+        tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0.42, 0.03, 0.91), vec3.of(0, 1, 0), bl * 0.85 * tmul, bl * 0.18, bl * 0.028, spec.primary, spec.accent);
+    } else if (spec.tail_tip == TailTip.Fan) {
+        for (int fi = -2; fi <= 2; fi += 1) {
+            float fx = float(fi) * 0.34;
+            tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(fx, 0.08, 1.0), vec3.of(0, 1, 0), bl * (0.78 - abs(fx) * 0.18) * tmul, bl * 0.24, bl * 0.028, spec.primary, spec.accent);
+        }
+    } else {
+        tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0, 0, 1), vec3.of(0, 1, 0), bl * 0.58 * tmul, bl * 0.34, bl * 0.032, spec.primary, spec.accent);
+        tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(-0.36, 0.02, 0.93), vec3.of(0, 1, 0), bl * 0.50 * tmul, bl * 0.22, bl * 0.028, spec.primary, spec.accent);
+        tail_m.add_fin_blade(vec3.of(0, 0, 0), vec3.of(0.36, 0.02, 0.93), vec3.of(0, 1, 0), bl * 0.50 * tmul, bl * 0.22, bl * 0.028, spec.primary, spec.accent);
+    }
     parts.push(make_rigid_part("tail_fan", av.tail, tail_m, spec.specular, spec.shininess, true));
 
-    // Tucked legs
+    // Legs (scaled by height/thickness for tall crane/terror-bird silhouettes)
+    float leg_h = spec.height > 0.0 ? max(bl * 0.22, spec.height * 0.72) : bl * 0.22;
+    float leg_r = spec.leg_thickness > 0.0 ? max(bl * 0.035, spec.leg_thickness * 0.95) : bl * 0.04;
     int lseg = radial_for_lod(spec.lod, 8, 6, 4);
     for (int side = 0; side < 2; side += 1) {
         MeshBuilder lm = mesh_builder();
-        lm.add_loft([vec3.of(0, 0, 0), vec3.of(0, -bl * 0.22, 0)], [bl * 0.04, bl * 0.025], [bl * 0.04, bl * 0.025], lseg, rgb(215, 168, 52));
+        lm.add_loft([vec3.of(0, 0, 0), vec3.of(0, -leg_h, 0)], [leg_r, leg_r * 0.62], [leg_r, leg_r * 0.62], lseg, rgb(215, 168, 52));
         parts.push(make_rigid_part(side == 0 ? "l_leg" : "r_leg", side == 0 ? av.l_shin : av.r_shin, lm, 0.25, 24.0, false));
     }
 
-    return Animal{.spec = spec, .sk = sk, .bird = av, .parts = parts};
+    return Animal{.spec = spec, .sk = sk, .bird = av, .parts = parts, .wing_l = -1, .wing_r = -1};
 }
 
 Animal build_aquatic(Spec spec) {
@@ -847,69 +1405,107 @@ Animal build_aquatic(Spec spec) {
     float seg_len = L / float(segs + 1);
     float blend = min(W, H) * 0.28;
 
+    float fin_s = spec.fin_scale > 0.0 ? clamp(spec.fin_scale, 0.45, 2.8) : 1.0;
+    float bill_mul = spec.snout_len > 0.0 ? clamp(spec.snout_len, 0.65, 2.6) : 1.0;
     vec3.Vec3 p_head = sk.world_pos(s.head);
-    vec3.Vec3 p_snout = p_head.add(vec3.of(0, -H * 0.02, -seg_len * 0.9));
+    vec3.Vec3 p_snout = p_head.add(vec3.of(0, -H * 0.02, -seg_len * 0.9 * bill_mul));
+    vec3.Vec3 tp = sk.world_tip(s.segs[segs - 1]);
+
+    // Feature-tight BBox computed BEFORE sculpting
+    int res = sdf_res_for_lod(spec.lod, 46, 34, 22);
+    BBox bb = bbox_at(p_head, max(W, H) * 0.62);
+    bb.include(p_snout, W * 0.28);
+    bb.include(tp, max(H * fin_s * 0.65, seg_len * fin_s * 0.9));
+    for (int i = 0; i < segs; i += 1) {
+        bb.include(sk.world_pos(s.segs[i]), max(W, H) * 0.55);
+    }
+    if (s.l_fin >= 0) {
+        vec3.Vec3 lp0 = sk.world_pos(s.l_fin);
+        vec3.Vec3 lt0 = lp0.add(sk.world_tip(s.l_fin).sub(lp0).scale(fin_s));
+        bb.include(lt0, W * 0.22);
+        bb.include(vec3.of(-lt0.x, lt0.y, lt0.z), W * 0.22);
+    }
+    if (spec.dorsal_fin) {
+        bb.include(sk.world_pos(s.segs[segs / 3]).add(vec3.of(0, H * 0.9 * fin_s, seg_len * 0.5 * fin_s)), W * 0.2);
+    }
+    if (spec.dorsal_crest != DorsalCrest.None && spec.dorsal_crest != DorsalCrest.Mane && spec.dorsal_crest != DorsalCrest.Wings) {
+        float ch = max(H * 1.25, W * 1.1);
+        bb.include(p_head.add(vec3.of(0, ch * 0.95, 0)), W * 0.45);
+        bb.include(sk.world_pos(s.segs[segs / 2]).add(vec3.of(0, ch * 0.95, 0)), W * 0.45);
+    }
+    if (spec.tail_tip != TailTip.None) {
+        bb.include(tp, max(W * 1.5, 0.26));
+    }
+    float voxel_est = bb.max_span() / float(res);
+    float min_r = voxel_est * 1.18;
+    float u_blend = max(blend, min_r * 0.85);
 
     // Seamless hydrodynamic torpedo body along all spine bones
-    sdf.Field body = cap_between(p_snout, p_head, W * 0.14, W * 0.44);
+    sdf.Field body = cap_between(p_snout, p_head, max(W * 0.14, min_r * 1.05), max(W * 0.44, min_r * 1.25));
     CapsuleList caps = capsule_list();
-    caps.add(s.head, p_snout, p_head, W * 0.35);
+    caps.add(s.head, p_snout, p_head, max(W * 0.35, min_r));
 
+    vec3.Vec3[] spine_pts = [p_head];
     for (int i = 0; i < segs; i += 1) {
         float t0 = float(i) / float(segs);
         float t1 = float(i + 1) / float(segs);
-        float r0 = W * (0.10 + 0.38 * sin(clamp(t0 * 0.85 + 0.15, 0.0, 1.0) * PI));
-        float r1 = W * (0.10 + 0.38 * sin(clamp(t1 * 0.85 + 0.15, 0.0, 1.0) * PI));
+        float r0 = max(W * (0.10 + 0.38 * sin(clamp(t0 * 0.85 + 0.15, 0.0, 1.0) * PI)), min_r * 1.08);
+        float r1 = max(W * (0.10 + 0.38 * sin(clamp(t1 * 0.85 + 0.15, 0.0, 1.0) * PI)), min_r * 1.05);
         vec3.Vec3 a = sk.world_pos(s.segs[i]);
         vec3.Vec3 b = sk.world_tip(s.segs[i]);
-        body = sdf.smooth_union(body, cap_between(a, b, r0, r1), blend * 0.8);
+        body = sdf.smooth_union(body, cap_between(a, b, r0, r1), u_blend * 0.8);
         caps.add(s.segs[i], a, b, max(r0, r1) * 0.85);
+        spine_pts.push(a);
     }
 
-    // Flatten torso slightly vertically into fish silhouette & carve eye sockets
-    body = sdf.smooth_subtract(body, sdf.sphere(W * 0.11) |> sdf.translate(W * 0.34, p_head.y + H * 0.09, p_head.z - seg_len * 0.35) |> sdf.mirror_x(), W * 0.04);
+    // Carve eye sockets only when head is comfortably wider than 2.4 voxels
+    if (W >= min_r * 2.4) {
+        body = sdf.smooth_subtract(body, sdf.sphere(min(W * 0.11, W * 0.22)) |> sdf.translate(W * 0.34, p_head.y + H * 0.09, p_head.z - seg_len * 0.35) |> sdf.mirror_x(), W * 0.04);
+    }
 
-    // Swept dorsal fin
+    // Swept dorsal fin (half-thickness >= min_r * 1.08 so clip box never slices thinner than 1 voxel)
     if (spec.dorsal_fin) {
         vec3.Vec3 dp = sk.world_pos(s.segs[segs / 3]);
-        sdf.Field dfin = cap_between(dp.add(vec3.of(0, H * 0.25, -seg_len * 0.1)), dp.add(vec3.of(0, H * 0.88, seg_len * 0.55)), H * 0.12, H * 0.025);
-        sdf.Field dbox = sdf.box(W * 0.09, H * 0.9, seg_len * 1.4, W * 0.02) |> sdf.translate(dp.x, dp.y + H * 0.5, dp.z + seg_len * 0.2);
-        body = sdf.smooth_union(body, sdf.smooth_intersect(dfin, dbox, 0.04), blend * 0.4);
+        float dfh = max(H * 0.88 * fin_s, min_r * 2.2);
+        sdf.Field dfin = cap_between(dp, dp.add(vec3.of(0, dfh, seg_len * 0.55 * fin_s)), max(H * 0.13, min_r * 1.15), max(H * 0.04, min_r * 0.85));
+        sdf.Field dbox = sdf.box(max(W * 0.11, min_r * 1.12), dfh * 1.2, max(seg_len * 1.4 * fin_s, min_r * 2.0), min_r * 0.3) |> sdf.translate(dp.x, dp.y + dfh * 0.52, dp.z + seg_len * 0.2);
+        body = sdf.smooth_union(body, sdf.smooth_intersect(dfin, dbox, max(0.04, min_r * 0.4)), u_blend * 0.45);
     }
 
     // Sculpted crescent/forked caudal tail fin
-    vec3.Vec3 tp = sk.world_tip(s.segs[segs - 1]);
-    sdf.Field c_up = cap_between(tp.add(vec3.of(0, 0, -seg_len * 0.15)), tp.add(vec3.of(0, H * 0.62, seg_len * 0.95)), H * 0.14, H * 0.028);
-    sdf.Field c_dn = cap_between(tp.add(vec3.of(0, 0, -seg_len * 0.15)), tp.add(vec3.of(0, -H * 0.48, seg_len * 0.82)), H * 0.12, H * 0.025);
-    sdf.Field c_clip = sdf.box(W * 0.10, H * 1.6, seg_len * 1.8, W * 0.02) |> sdf.translate(tp.x, tp.y, tp.z + seg_len * 0.35);
-    body = sdf.smooth_union(body, sdf.smooth_intersect(sdf.smooth_union(c_up, c_dn, 0.04), c_clip, 0.03), blend * 0.35);
+    sdf.Field c_up = cap_between(tp.add(vec3.of(0, 0, -seg_len * 0.25)), tp.add(vec3.of(0, max(H * 0.62 * fin_s, min_r * 1.8), seg_len * 0.95 * fin_s)), max(H * 0.14, min_r * 1.12), max(H * 0.04, min_r * 0.82));
+    sdf.Field c_dn = cap_between(tp.add(vec3.of(0, 0, -seg_len * 0.25)), tp.add(vec3.of(0, -max(H * 0.48 * fin_s, min_r * 1.5), seg_len * 0.82 * fin_s)), max(H * 0.12, min_r * 1.10), max(H * 0.04, min_r * 0.80));
+    sdf.Field c_clip = sdf.box(max(W * 0.12, min_r * 1.12), max(H * 1.75 * fin_s, min_r * 4.0), max(seg_len * 1.9 * fin_s, min_r * 3.0), min_r * 0.3) |> sdf.translate(tp.x, tp.y, tp.z + seg_len * 0.35);
+    body = sdf.smooth_union(body, sdf.smooth_intersect(sdf.smooth_union(c_up, c_dn, max(0.04, min_r * 0.45)), c_clip, max(0.03, min_r * 0.35)), u_blend * 0.45);
 
-    // Pectoral fins (smoothly blended into body & skinned to l_fin/r_fin)
+    // Pectoral fins rooted at spine centerline so giant manta wings never detach
     if (s.l_fin >= 0) {
         vec3.Vec3 lp = sk.world_pos(s.l_fin);
-        vec3.Vec3 ltip = sk.world_tip(s.l_fin);
+        vec3.Vec3 ltip_base = sk.world_tip(s.l_fin);
+        vec3.Vec3 ltip = lp.add(ltip_base.sub(lp).scale(fin_s));
         vec3.Vec3 rp = sk.world_pos(s.r_fin);
-        vec3.Vec3 rtip = sk.world_tip(s.r_fin);
-        sdf.Field pfin = cap_between(lp, ltip, W * 0.14, W * 0.035) |> sdf.mirror_x();
-        body = sdf.smooth_union(body, pfin, blend * 0.4);
-        caps.add(s.l_fin, lp, ltip, W * 0.12);
-        caps.add(s.r_fin, rp, rtip, W * 0.12);
+        vec3.Vec3 rtip = rp.add(sk.world_tip(s.r_fin).sub(rp).scale(fin_s));
+        vec3.Vec3 fin_root = vec3.of(0.0, lp.y, lp.z);
+        sdf.Field pfin = cap_between(fin_root, ltip, max(W * 0.16, min_r * 1.15), max(W * 0.05, min_r * 0.80)) |> sdf.mirror_x();
+        body = sdf.smooth_union(body, pfin, u_blend * 0.55);
+        caps.add(s.l_fin, fin_root, ltip, max(W * 0.12, min_r));
+        caps.add(s.r_fin, fin_root, rtip, max(W * 0.12, min_r));
     }
 
     body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), -H * 0.42, H * 0.42);
+    body = add_dorsal_crest(body, spine_pts, p_head, max(H * 1.25, W * 1.1), max(W, min_r * 1.25), min_r, spec);
+    body = add_tail_tip(body, sk.world_pos(s.segs[segs - 1]), tp, max(W * 0.25, min_r * 1.05), min_r, spec);
 
-    int res = sdf_res_for_lod(spec.lod, 42, 30, 18);
-    float pad = max(W, H) * 0.45;
-    sdf.MeshData sm = sdf.mesh(body, -W * 1.4 - pad * 0.3, -H * 0.65 - pad * 0.3, p_snout.z - pad, W * 1.4 + pad * 0.3, H * 0.95 + pad * 0.3, tp.z + seg_len * 1.0 + pad * 0.3, res, 0.42, 2.6 / max(L, 0.5));
+    sdf.MeshData sm = sdf.mesh(body, bb.min_x, bb.min_y, bb.min_z, bb.max_x, bb.max_y, bb.max_z, res, 0.42, 2.6 / max(L, 0.5));
     MeshData bm = from_sdf_mesh(sm);
-    apply_pattern_overlay(bm, spec);
-    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(W, seg_len) * 0.45);
+    dress(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(max(W, seg_len) * 0.5, min_r * 2.2));
 
     Part[] parts = [
-        Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+        Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
         make_eyes_part(s.head, vec3.of(W * 0.28, H * 0.10, -seg_len * 0.42), W * 0.095, spec)
     ];
-    return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts};
+    return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts, .wing_l = -1, .wing_r = -1};
 }
 
 Animal build_sprawling(Spec spec) {
@@ -924,36 +1520,67 @@ Animal build_sprawling(Spec spec) {
         float seg_len = L / float(segs + 1);
         vec3.Vec3 p_head = sk.world_pos(s.head);
         vec3.Vec3 p_snout = p_head.add(vec3.of(0, -W * 0.1, -seg_len * 0.75));
-        sdf.Field body = sdf.ellipsoid(W * 0.78, W * 0.45, seg_len * 0.75) |> sdf.translate(p_head.x, p_head.y, p_head.z - seg_len * 0.25);
-        body = sdf.smooth_subtract(body, sdf.sphere(W * 0.18) |> sdf.translate(W * 0.46, p_head.y + W * 0.16, p_head.z - seg_len * 0.4) |> sdf.mirror_x(), W * 0.05);
+        vec3.Vec3 tend = sk.world_tip(s.segs[segs - 1]);
+        int res = sdf_res_for_lod(spec.lod, 46, 34, 22);
+        BBox bb = bbox_at(p_head, W * 1.0);
+        bb.include(p_snout, W * 0.65);
+        bb.include(tend, W * 0.75);
+        if (spec.dorsal_crest != DorsalCrest.None && spec.dorsal_crest != DorsalCrest.Mane && spec.dorsal_crest != DorsalCrest.Wings) {
+            float ch = max(W * 2.2, 0.24);
+            bb.include(p_head.add(vec3.of(0, ch, 0)), W * 0.9);
+            bb.include(sk.world_pos(s.segs[segs / 2]).add(vec3.of(0, ch, 0)), W * 0.9);
+        }
+        if (spec.tail_tip != TailTip.None) {
+            bb.include(tend, max(W * 2.2, 0.26));
+        }
+        float voxel_est = bb.max_span() / float(res);
+        float min_r = voxel_est * 1.18;
+
+        sdf.Field body = sdf.ellipsoid(max(W * 0.78, min_r * 1.25), max(W * 0.45, min_r * 1.2), max(seg_len * 0.75, min_r * 1.25)) |> sdf.translate(p_head.x, p_head.y, p_head.z - seg_len * 0.25);
+        if (W >= min_r * 2.0) {
+            body = sdf.smooth_subtract(body, sdf.sphere(min(W * 0.18, W * 0.28)) |> sdf.translate(W * 0.46, p_head.y + W * 0.16, p_head.z - seg_len * 0.4) |> sdf.mirror_x(), W * 0.05);
+        }
 
         CapsuleList caps = capsule_list();
-        caps.add(s.head, p_snout, p_head, W * 0.55);
+        caps.add(s.head, p_snout, p_head, max(W * 0.55, min_r));
+        vec3.Vec3[] sp_pts = [p_head];
         for (int i = 0; i < segs; i += 1) {
             float t0 = float(i) / float(segs);
             float t1 = float(i + 1) / float(segs);
-            float r0 = W * lerp(0.56, 0.12, t0 * t0);
-            float r1 = W * lerp(0.56, 0.09, t1 * t1);
+            float r0 = max(W * lerp(0.56, 0.18, t0 * t0), min_r * 1.08);
+            float r1 = max(W * lerp(0.56, 0.14, t1 * t1), min_r * 1.05);
             vec3.Vec3 a = sk.world_pos(s.segs[i]);
             vec3.Vec3 b = sk.world_tip(s.segs[i]);
-            body = sdf.smooth_union(body, cap_between(a, b, r0, r1), W * 0.35);
+            body = sdf.smooth_union(body, cap_between(a, b, r0, r1), max(W * 0.35, min_r * 0.75));
             caps.add(s.segs[i], a, b, max(r0, r1));
+            if (i % 2 == 0) sp_pts.push(a);
         }
         body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), -W * 0.45, W * 0.45);
-        int res = sdf_res_for_lod(spec.lod, 42, 30, 18);
-        vec3.Vec3 tend = sk.world_tip(s.segs[segs - 1]);
-        sdf.MeshData sm = sdf.mesh(body, -W * 1.4, -W * 0.85, p_snout.z - W, W * 1.4, W * 0.85, tend.z + W, res, 0.42, 2.5 / max(L, 0.5));
+        body = add_dorsal_crest(body, sp_pts, p_head, max(W * 2.2, 0.24), max(W * 1.15, min_r * 1.25), min_r, spec);
+        body = add_tail_tip(body, sk.world_pos(s.segs[segs - 1]), tend, max(W * 0.28, min_r * 1.05), min_r, spec);
+
+        sdf.MeshData sm = sdf.mesh(body, bb.min_x, bb.min_y, bb.min_z, bb.max_x, bb.max_y, bb.max_z, res, 0.42, 2.5 / max(L, 0.5));
         MeshData bm = from_sdf_mesh(sm);
-        apply_pattern_overlay(bm, spec);
-        sdf.Skin skin = sdf.bind_skin(sm, caps.data, seg_len * 0.85);
+        dress(bm, spec);
+        sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(seg_len * 0.85, min_r * 2.0));
         Part[] parts = [
-            Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+            Part{.name = "body", .bone = s.head, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
             make_eyes_part(s.head, vec3.of(W * 0.46, W * 0.16, -seg_len * 0.4), W * 0.14, spec)
         ];
-        return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts};
+        int wl = -1; int wr = -1;
+        if (spec.dorsal_crest == DorsalCrest.Wings) {
+            int[] wb = [-1, -1];
+            Part[] wparts = make_back_wings(sk, s.segs[1], vec3.of(W * 0.18, W * 0.16, 0.0), max(L * 0.72, 0.9), L * 0.26, spec, wb);
+            for (int wi = 0; wi < wparts.len; wi += 1) parts.push(wparts[wi]);
+            wl = wb[0]; wr = wb[1];
+        }
+        return Animal{.spec = spec, .sk = sk, .serp = s, .parts = parts, .wing_l = wl, .wing_r = wr};
     }
 
-    Sprawling cr = sprawling_rig(spec.length, spec.height, spec.width);
+    float fls = spec.front_leg_scale > 0.0 ? spec.front_leg_scale : 1.0;
+    float hls = spec.hind_leg_scale > 0.0 ? spec.hind_leg_scale : 1.0;
+    float ns = spec.neck_len > 0.0 ? spec.neck_len : 1.0;
+    Sprawling cr = sprawling_rig(spec.length, spec.height, spec.width, ns, fls, hls);
     rig.Rig sk = cr.r;
     sk.capture_bind_pose();
 
@@ -970,55 +1597,114 @@ Animal build_sprawling(Spec spec) {
     vec3.Vec3 p_neck = sk.world_pos(cr.neck);
     vec3.Vec3 p_head = sk.world_pos(cr.head);
     vec3.Vec3 p_snout = p_head.add(vec3.of(0, -H * 0.04, -hs * (0.45 + spec.snout_len)));
-
-    sdf.Field body = cap_between(p_hips, p_chest, W * 0.48, W * 0.44);
-    body = sdf.smooth_union(body, cap_between(p_chest, p_head, W * 0.40, W * 0.34), blend);
-    body = sdf.smooth_union(body, cap_between(p_head, p_snout, W * 0.36, W * 0.16), blend * 0.7);
-    body = sdf.smooth_subtract(body, sdf.sphere(H * 0.12) |> sdf.translate(W * 0.24, p_head.y + H * 0.16, p_head.z - hs * 0.18) |> sdf.mirror_x(), H * 0.04);
-
     int[] tails = [cr.tail0, cr.tail1, cr.tail2, cr.tail3];
+    vec3.Vec3 tail_end = sk.world_tip(cr.tail3);
+    int[] ups = [cr.fl_upper, cr.fr_upper, cr.bl_upper, cr.br_upper];
+    int[] lows = [cr.fl_lower, cr.fr_lower, cr.bl_lower, cr.br_lower];
+    vec3.Vec3[] spine_pts = [p_neck, p_chest, p_spine, p_hips, sk.world_pos(tails[0]), sk.world_pos(tails[1])];
+
+    int res = sdf_res_for_lod(spec.lod, 46, 34, 22);
+    float crest_h = max(H * 1.4, W * 1.15);
+    BBox bb = bbox_at(p_hips, W * 0.65);
+    bb.include(p_chest, W * 0.65);
+    bb.include(p_head, hs * 0.65);
+    bb.include(p_snout, W * 0.45);
+    bb.include(tail_end, W * 0.45);
+    for (int i = 0; i < 4; i += 1) {
+        bb.include(sk.world_pos(ups[i]), lt * 1.5);
+        bb.include(sk.world_tip(ups[i]), lt * 1.2);
+        bb.include(sk.world_tip(lows[i]), lt * 1.2);
+    }
+    if (spec.dorsal_crest == DorsalCrest.Frill || spec.dorsal_crest == DorsalCrest.Dragon) {
+        float fw = max(W * 1.15, crest_h * 0.56);
+        float fh = max(crest_h * 0.58, W * 0.72);
+        bb.include(p_head.add(vec3.of(fw * 1.2, fh * 1.38, W * 0.35)), 0.08);
+        bb.include(p_head.add(vec3.of(-fw * 1.2, -fh * 0.6, W * 0.1)), 0.08);
+    }
+    if (spec.dorsal_crest == DorsalCrest.Spikes || spec.dorsal_crest == DorsalCrest.Sail || spec.dorsal_crest == DorsalCrest.Plates || spec.dorsal_crest == DorsalCrest.Dragon) {
+        for (int i = 0; i < spine_pts.len; i += 1) {
+            bb.include(spine_pts[i].add(vec3.of(0, W * 0.35 + crest_h * 0.85, crest_h * 0.25)), W * 0.25);
+        }
+    }
+    if (spec.tail_tip != TailTip.None) {
+        bb.include(tail_end, max(W * 1.6, 0.28));
+    }
+    float voxel_est = bb.max_span() / float(res);
+    float min_r = voxel_est * 1.18;
+    float u_blend = max(blend, min_r * 0.85);
+
+    sdf.Field body = cap_between(p_hips, p_chest, max(W * 0.48, min_r * 1.3), max(W * 0.44, min_r * 1.3));
+    body = sdf.smooth_union(body, cap_between(p_chest, p_head, max(W * 0.40, min_r * 1.25), max(W * 0.34, min_r * 1.2)), u_blend);
+    body = sdf.smooth_union(body, cap_between(p_head, p_snout, max(W * 0.36, min_r * 1.18), max(W * 0.16, min_r * 1.05)), u_blend * 0.75);
+    if (H >= min_r * 2.2) {
+        body = sdf.smooth_subtract(body, sdf.sphere(min(H * 0.12, W * 0.24)) |> sdf.translate(W * 0.24, p_head.y + H * 0.16, p_head.z - hs * 0.18) |> sdf.mirror_x(), H * 0.04);
+    }
+
     CapsuleList caps = capsule_list();
-    caps.add(cr.hips, p_hips, p_spine, W * 0.38);
-    caps.add(cr.spine, p_spine, p_chest, W * 0.38);
-    caps.add(cr.chest, p_chest, p_neck, W * 0.35);
-    caps.add(cr.neck, p_neck, p_head, W * 0.30);
-    caps.add(cr.head, p_head, p_snout, W * 0.28);
+    caps.add(cr.hips, p_hips, p_spine, max(W * 0.38, min_r));
+    caps.add(cr.spine, p_spine, p_chest, max(W * 0.38, min_r));
+    caps.add(cr.chest, p_chest, p_neck, max(W * 0.35, min_r));
+    caps.add(cr.neck, p_neck, p_head, max(W * 0.30, min_r));
+    caps.add(cr.head, p_head, p_snout, max(W * 0.28, min_r));
 
     for (int i = 0; i < 4; i += 1) {
         vec3.Vec3 ta = sk.world_pos(tails[i]);
         vec3.Vec3 tb = sk.world_tip(tails[i]);
-        float r0 = W * lerp(0.38, 0.08, float(i) / 4.0);
-        float r1 = W * lerp(0.38, 0.05, float(i + 1) / 4.0);
-        body = sdf.smooth_union(body, cap_between(ta, tb, r0, r1), blend * 0.65);
+        float r0 = max(W * lerp(0.38, 0.12, float(i) / 4.0), min_r * 1.08);
+        float r1 = max(W * lerp(0.38, 0.10, float(i + 1) / 4.0), min_r * 1.05);
+        body = sdf.smooth_union(body, cap_between(ta, tb, r0, r1), u_blend * 0.65);
         caps.add(tails[i], ta, tb, r0);
     }
 
-    int[] ups = [cr.fl_upper, cr.fr_upper, cr.bl_upper, cr.br_upper];
-    int[] lows = [cr.fl_lower, cr.fr_lower, cr.bl_lower, cr.br_lower];
     for (int i = 0; i < 4; i += 1) {
         vec3.Vec3 u0 = sk.world_pos(ups[i]);
         vec3.Vec3 u1 = sk.world_tip(ups[i]);
         vec3.Vec3 l1 = sk.world_tip(lows[i]);
-        body = sdf.smooth_union(body, cap_between(u0, u1, lt * 1.25, lt * 0.85), blend * 0.6);
-        body = sdf.smooth_union(body, cap_between(u1, l1, lt * 0.85, lt * 0.58), lt * 0.45);
-        caps.add(ups[i], u0, u1, lt);
-        caps.add(lows[i], u1, l1, lt * 0.7);
+        bool is_back = i >= 2;
+        vec3.Vec3 anchor = is_back ? p_hips : p_chest;
+        sdf.Field leg = cap_between(anchor, u0, max(lt * 1.25, min_r * 1.2), max(lt * 1.2, min_r * 1.15));
+        leg = sdf.smooth_union(leg, cap_between(u0, u1, max(lt * 1.25, min_r * 1.18), max(lt * 0.85, min_r * 1.08)), max(lt * 0.5, min_r * 0.6));
+        leg = sdf.smooth_union(leg, cap_between(u1, l1, max(lt * 0.85, min_r * 1.08), max(lt * 0.62, min_r * 1.05)), max(lt * 0.45, min_r * 0.55));
+        body = sdf.smooth_union(body, leg, u_blend * 0.7);
+        caps.add(ups[i], u0, u1, max(lt, min_r));
+        caps.add(lows[i], u1, l1, max(lt * 0.7, min_r));
     }
 
-    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), H * 0.10, H * 0.78);
-    int res = sdf_res_for_lod(spec.lod, 40, 28, 18);
-    vec3.Vec3 tail_end = sk.world_tip(cr.tail3);
-    float pad = W * 0.85;
-    sdf.MeshData sm = sdf.mesh(body, -W * 1.4 - pad * 0.3, -0.10, p_snout.z - pad * 0.5, W * 1.4 + pad * 0.3, H * 1.05, tail_end.z + pad * 0.4, res, 0.45, 2.2 / max(L, 0.5));
+    if (spec.scutes) {
+        vec3.Vec3 t0_end = sk.world_tip(cr.tail0);
+        for (int si = 0; si < 7; si += 1) {
+            float st = float(si) / 6.0;
+            vec3.Vec3 sp = st < 0.72
+                ? vec3.lerp(p_chest, p_hips, st / 0.72)
+                : vec3.lerp(p_hips, t0_end, (st - 0.72) / 0.28);
+            float sh = max(H * lerp(0.18, 0.12, st), min_r * 0.95);
+            float sw = max(W * lerp(0.16, 0.11, st), min_r * 0.95);
+            sdf.Field sc = sdf.ellipsoid(sw, sh, max(L * 0.045, min_r)) |> sdf.translate(sp.x, sp.y + W * lerp(0.28, 0.20, st), sp.z);
+            body = sdf.smooth_union(body, sc, max(min(W, H) * 0.06, min_r * 0.6));
+        }
+    }
+
+    body = sdf.paint_grad(body, cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b), cbyte(spec.belly.r), cbyte(spec.belly.g), cbyte(spec.belly.b), H * 0.10, max(H * 0.78, p_head.y));
+    body = add_dorsal_crest(body, spine_pts, p_head, crest_h, max(W, min_r * 1.25), min_r, spec);
+    body = add_tail_tip(body, sk.world_pos(cr.tail3), tail_end, max(W * 0.18, min_r * 1.05), min_r, spec);
+
+    sdf.MeshData sm = sdf.mesh(body, bb.min_x, bb.min_y, bb.min_z, bb.max_x, bb.max_y, bb.max_z, res, 0.45, 2.2 / max(L, 0.5));
     MeshData bm = from_sdf_mesh(sm);
-    apply_pattern_overlay(bm, spec);
-    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(W, H) * 0.32);
+    dress(bm, spec);
+    sdf.Skin skin = sdf.bind_skin(sm, caps.data, max(max(W, H) * 0.36, min_r * 2.2));
 
     Part[] parts = [
-        Part{.name = "body", .bone = cr.hips, .skinned = true, .skin = skin, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
+        Part{.name = "body", .bone = cr.hips, .skinned = true, .skin = skin, .coated = spec.coated, .use_surface = true, .mesh = bm, .specular = spec.specular, .shininess = spec.shininess},
         make_eyes_part(cr.head, vec3.of(W * 0.24, H * 0.18, -hs * 0.18), H * 0.085, spec)
     ];
-    return Animal{.spec = spec, .sk = sk, .crawl = cr, .parts = parts};
+    int wl = -1; int wr = -1;
+    if (spec.dorsal_crest == DorsalCrest.Wings) {
+        int[] wb = [-1, -1];
+        Part[] wparts = make_back_wings(sk, cr.chest, vec3.of(W * 0.14, H * 0.10, -L * 0.05), max(L * 0.92, 0.95), L * 0.38, spec, wb);
+        for (int wi = 0; wi < wparts.len; wi += 1) parts.push(wparts[wi]);
+        wl = wb[0]; wr = wb[1];
+    }
+    return Animal{.spec = spec, .sk = sk, .crawl = cr, .parts = parts, .wing_l = wl, .wing_r = wr};
 }
 
 Animal build_arthropod(Spec spec) {
@@ -1032,39 +1718,55 @@ Animal build_arthropod(Spec spec) {
     // Sculpted carapace segments with SDF (pinched waist, elytra groove, eye recesses)
     Part[] parts = [];
 
-    // Thorax
-    sdf.Field th_f = sdf.ellipsoid(W * 0.44, bl * 0.16, bl * 0.25) |> sdf.paint(cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b));
-    sdf.MeshData th_sm = sdf.mesh(th_f, -W * 0.55, -bl * 0.22, -bl * 0.32, W * 0.55, bl * 0.22, bl * 0.32, sdf_res_for_lod(spec.lod, 24, 18, 12), 0.4, 3.0 / max(bl, 0.3));
+    // Thorax (extended Z radius so head & abdomen overlap cleanly with zero air gap)
+    sdf.Field th_f = sdf.ellipsoid(W * 0.46, bl * 0.17, bl * 0.30) |> sdf.paint(cbyte(spec.primary.r), cbyte(spec.primary.g), cbyte(spec.primary.b));
+    sdf.MeshData th_sm = sdf.mesh(th_f, -W * 0.56, -bl * 0.24, -bl * 0.36, W * 0.56, bl * 0.24, bl * 0.36, sdf_res_for_lod(spec.lod, 26, 20, 14), 0.4, 3.0 / max(bl, 0.3));
     parts.push(Part{.name = "thorax", .bone = bug.thorax, .skinned = false, .use_surface = true, .mesh = from_sdf_mesh(th_sm), .specular = spec.specular, .shininess = spec.shininess});
 
-    // Abdomen (with optional carved elytra wing-case seam for beetle)
+    // Abdomen (overlapping thorax, with carved elytra groove & rooted dorsal spikes/plates)
     float ab_rx = W * (pairs >= 4 ? 0.68 : 0.56);
     float ab_ry = bl * (pairs >= 4 ? 0.26 : 0.22);
-    float ab_rz = bl * (pairs >= 4 ? 0.36 : 0.34);
-    sdf.Field ab_f = sdf.ellipsoid(ab_rx, ab_ry, ab_rz) |> sdf.translate(0, bl * 0.02, bl * 0.26);
+    float ab_rz = bl * (pairs >= 4 ? 0.38 : 0.36);
+    float ab_cz = bl * 0.18;
+    sdf.Field ab_f = sdf.ellipsoid(ab_rx, ab_ry, ab_rz) |> sdf.translate(0, bl * 0.02, ab_cz);
     if (spec.elytra) {
-        sdf.Field seam = sdf.box(ab_rx * 0.09, ab_ry * 0.45, ab_rz * 2.1, ab_rx * 0.02) |> sdf.translate(0, ab_ry * 0.92, bl * 0.26);
+        sdf.Field seam = sdf.box(ab_rx * 0.09, ab_ry * 0.45, ab_rz * 2.1, ab_rx * 0.02) |> sdf.translate(0, ab_ry * 0.92, ab_cz);
         ab_f = sdf.smooth_subtract(ab_f, seam, ab_rx * 0.04);
     }
     ab_f = sdf.paint_grad(ab_f, cbyte((spec.elytra ? spec.accent : spec.primary).r), cbyte((spec.elytra ? spec.accent : spec.primary).g), cbyte((spec.elytra ? spec.accent : spec.primary).b), cbyte(spec.secondary.r), cbyte(spec.secondary.g), cbyte(spec.secondary.b), -ab_ry, ab_ry);
-    sdf.MeshData ab_sm = sdf.mesh(ab_f, -ab_rx * 1.15, -ab_ry * 1.15, bl * 0.26 - ab_rz * 1.15, ab_rx * 1.15, ab_ry * 1.25, bl * 0.26 + ab_rz * 1.15, sdf_res_for_lod(spec.lod, 28, 20, 12), 0.45, 3.0 / max(bl, 0.3));
+    int ab_res = sdf_res_for_lod(spec.lod, 30, 22, 14);
+    float ab_pad_y = 0.0;
+    if (spec.dorsal_crest == DorsalCrest.Spikes || spec.dorsal_crest == DorsalCrest.Plates || spec.dorsal_crest == DorsalCrest.Sail || spec.dorsal_crest == DorsalCrest.Dragon) {
+        ab_pad_y = ab_ry * 1.35;
+        float ab_span = max(ab_rx * 2.4, max(ab_ry * 2.4 + ab_pad_y, ab_rz * 2.4));
+        float ab_min_r = (ab_span / float(ab_res)) * 1.18;
+        vec3.Vec3[] ab_pts = [vec3.of(0, ab_ry * 0.25, ab_cz - ab_rz * 0.55), vec3.of(0, ab_ry * 0.35, ab_cz), vec3.of(0, ab_ry * 0.25, ab_cz + ab_rz * 0.55)];
+        ab_f = add_dorsal_crest(ab_f, ab_pts, vec3.of(0, 0, ab_cz - ab_rz * 0.5), ab_ry * 1.35, max(ab_rx * 0.85, ab_min_r * 1.2), ab_min_r, spec);
+    }
+    sdf.MeshData ab_sm = sdf.mesh(ab_f, -ab_rx * 1.25, -ab_ry * 1.15, ab_cz - ab_rz * 1.20, ab_rx * 1.25, ab_ry * 1.30 + ab_pad_y, ab_cz + ab_rz * 1.25, ab_res, 0.45, 3.0 / max(bl, 0.3));
     MeshData ab_m = from_sdf_mesh(ab_sm);
-    apply_pattern_overlay(ab_m, spec);
-    parts.push(Part{.name = "abdomen", .bone = bug.abdomen, .skinned = false, .use_surface = true, .mesh = ab_m, .specular = spec.specular, .shininess = spec.shininess});
+    dress(ab_m, spec);
+    parts.push(Part{.name = "abdomen", .bone = bug.abdomen, .skinned = false, .coated = spec.coated, .use_surface = true, .mesh = ab_m, .specular = spec.specular, .shininess = spec.shininess});
 
-    // Head + optional mandibles
-    sdf.Field hd_f = sdf.ellipsoid(W * 0.34, bl * 0.13, bl * 0.16) |> sdf.translate(0, 0, -bl * 0.05);
+    // Head (overlapping thorax) + optional exaggerated mandibles with safe min_r
+    float hsz = spec.horn_size > 0.0 ? clamp(spec.horn_size, 0.6, 2.4) : 1.0;
+    int hd_res = sdf_res_for_lod(spec.lod, 24, 18, 12);
+    float hd_hw = W * max(0.46, 0.42 * hsz);
+    float hd_min_z = -bl * max(0.44, 0.48 * hsz);
+    float hd_span = max(hd_hw * 2.0, max(bl * 0.36, 0.16 * bl - hd_min_z));
+    float hd_min_r = (hd_span / float(hd_res)) * 1.18;
+    sdf.Field hd_f = sdf.ellipsoid(max(W * 0.35, hd_min_r * 1.2), max(bl * 0.14, hd_min_r * 1.15), max(bl * 0.18, hd_min_r * 1.2)) |> sdf.translate(0, 0, -bl * 0.02);
     if (spec.mandibles) {
-        sdf.Field mnd = cap_between(vec3.of(W * 0.18, -bl * 0.02, -bl * 0.12), vec3.of(W * 0.28, -bl * 0.03, -bl * 0.32), bl * 0.038, bl * 0.012);
-        mnd = sdf.smooth_union(mnd, cap_between(vec3.of(W * 0.28, -bl * 0.03, -bl * 0.32), vec3.of(W * 0.10, -bl * 0.03, -bl * 0.38), bl * 0.016, bl * 0.008), 0.01);
-        hd_f = sdf.smooth_union(hd_f, sdf.mirror_x(mnd), 0.015);
+        sdf.Field mnd = cap_between(vec3.of(W * 0.14, -bl * 0.02, -bl * 0.06), vec3.of(W * 0.32 * hsz, -bl * 0.03, -bl * (0.32 * hsz)), max(bl * 0.045, hd_min_r * 1.0), max(bl * 0.018, hd_min_r * 0.78));
+        mnd = sdf.smooth_union(mnd, cap_between(vec3.of(W * 0.32 * hsz, -bl * 0.03, -bl * (0.32 * hsz)), vec3.of(W * 0.08, -bl * 0.03, -bl * (0.40 * hsz)), max(bl * 0.022, hd_min_r * 0.80), max(bl * 0.014, hd_min_r * 0.68)), max(0.012, hd_min_r * 0.5));
+        hd_f = sdf.smooth_union(hd_f, sdf.mirror_x(mnd), max(0.015, hd_min_r * 0.55));
     }
     hd_f = sdf.paint(hd_f, cbyte(spec.secondary.r), cbyte(spec.secondary.g), cbyte(spec.secondary.b));
-    sdf.MeshData hd_sm = sdf.mesh(hd_f, -W * 0.46, -bl * 0.18, -bl * 0.44, W * 0.46, bl * 0.18, bl * 0.16, sdf_res_for_lod(spec.lod, 22, 16, 10), 0.4, 3.0 / max(bl, 0.3));
+    sdf.MeshData hd_sm = sdf.mesh(hd_f, -hd_hw, -bl * 0.18, hd_min_z, hd_hw, bl * 0.18, bl * 0.16, hd_res, 0.4, 3.0 / max(bl, 0.3));
     parts.push(Part{.name = "head", .bone = bug.head, .skinned = false, .use_surface = true, .mesh = from_sdf_mesh(hd_sm), .specular = spec.specular, .shininess = spec.shininess});
     parts.push(make_eyes_part(bug.head, vec3.of(W * 0.25, bl * 0.04, -bl * 0.12), bl * 0.042, spec));
 
-    // Antennae & tapered jointed legs
+    // Antennae & tapered jointed legs (root upper segments slightly inside thorax)
     int lseg = radial_for_lod(spec.lod, 8, 6, 4);
     for (int side = 0; side < 2; side += 1) {
         float sx = side == 0 ? -1.0 : 1.0;
@@ -1073,28 +1775,38 @@ Animal build_arthropod(Spec spec) {
         parts.push(make_rigid_part(side == 0 ? "l_antenna" : "r_antenna", side == 0 ? bug.l_antenna : bug.r_antenna, am, spec.specular, spec.shininess, true));
     }
 
-    float ulen = ll * 0.55;
-    float llen = ll * 0.65;
+    float fls = spec.front_leg_scale > 0.0 ? clamp(spec.front_leg_scale, 0.5, 2.3) : 1.0;
+    float hls = spec.hind_leg_scale > 0.0 ? clamp(spec.hind_leg_scale, 0.5, 2.3) : 1.0;
     float lt = spec.leg_thickness;
     for (int i = 0; i < pairs; i += 1) {
         float t = pairs > 1 ? float(i) / float(pairs - 1) : 0.5;
+        float pair_mul = i == 0 ? fls : (i == pairs - 1 ? hls : 1.0);
+        float ulen = ll * 0.55 * pair_mul;
+        float llen = ll * 0.65 * pair_mul;
         float splay = lerp(-0.35, 0.35, t);
         vec3.Vec3 ld = vec3.of(-1, 0.25, splay).normalized();
         vec3.Vec3 rd = vec3.of(1, 0.25, splay).normalized();
         vec3.Vec3 llow = vec3.of(-0.35, -1, splay * 0.25).normalized();
         vec3.Vec3 rlow = vec3.of(0.35, -1, splay * 0.25).normalized();
 
-        MeshBuilder lum = mesh_builder(); lum.add_loft([vec3.of(0, 0, 0), ld.scale(ulen)], [lt * 1.1, lt * 0.72], [lt * 1.1, lt * 0.72], lseg, spec.secondary);
+        MeshBuilder lum = mesh_builder(); lum.add_loft([ld.scale(-W * 0.14), ld.scale(ulen)], [lt * 1.15, lt * 0.72], [lt * 1.15, lt * 0.72], lseg, spec.secondary);
         parts.push(make_rigid_part("l_u" + string(i), bug.l_upper[i], lum, spec.specular, spec.shininess, true));
         MeshBuilder llm = mesh_builder(); llm.add_loft([vec3.of(0, 0, 0), llow.scale(llen)], [lt * 0.72, lt * 0.34], [lt * 0.72, lt * 0.34], lseg, spec.secondary);
         parts.push(make_rigid_part("l_l" + string(i), bug.l_lower[i], llm, spec.specular, spec.shininess, true));
-        MeshBuilder rum = mesh_builder(); rum.add_loft([vec3.of(0, 0, 0), rd.scale(ulen)], [lt * 1.1, lt * 0.72], [lt * 1.1, lt * 0.72], lseg, spec.secondary);
+        MeshBuilder rum = mesh_builder(); rum.add_loft([rd.scale(-W * 0.14), rd.scale(ulen)], [lt * 1.15, lt * 0.72], [lt * 1.15, lt * 0.72], lseg, spec.secondary);
         parts.push(make_rigid_part("r_u" + string(i), bug.r_upper[i], rum, spec.specular, spec.shininess, true));
         MeshBuilder rlm = mesh_builder(); rlm.add_loft([vec3.of(0, 0, 0), rlow.scale(llen)], [lt * 0.72, lt * 0.34], [lt * 0.72, lt * 0.34], lseg, spec.secondary);
         parts.push(make_rigid_part("r_l" + string(i), bug.r_lower[i], rlm, spec.specular, spec.shininess, true));
     }
 
-    return Animal{.spec = spec, .sk = sk, .bug = bug, .parts = parts};
+    int wl = -1; int wr = -1;
+    if (spec.dorsal_crest == DorsalCrest.Wings) {
+        int[] wb = [-1, -1];
+        Part[] wparts = make_back_wings(sk, bug.thorax, vec3.of(W * 0.14, bl * 0.10, 0.0), max(bl * 1.15, 0.72), bl * 0.44, spec, wb);
+        for (int wi = 0; wi < wparts.len; wi += 1) parts.push(wparts[wi]);
+        wl = wb[0]; wr = wb[1];
+    }
+    return Animal{.spec = spec, .sk = sk, .bug = bug, .parts = parts, .wing_l = wl, .wing_r = wr};
 }
 
 Animal build(Spec spec) {
@@ -1107,13 +1819,17 @@ Animal build(Spec spec) {
         .neck_len = spec.neck_len, .head_size = spec.head_size, .snout_len = spec.snout_len,
         .tail_len = spec.tail_len, .tail_radius = spec.tail_radius, .leg_thickness = spec.leg_thickness,
         .wingspan = spec.wingspan * rng.next_range(0.95, 1.05),
-        .ears = spec.ears, .horns = spec.horns, .hooked_beak = spec.hooked_beak, .hooves = spec.hooves,
-        .dorsal_fin = spec.dorsal_fin, .scutes = spec.scutes, .mandibles = spec.mandibles, .elytra = spec.elytra,
+        .ears = spec.ears, .horns = spec.horns, .horn_size = spec.horn_size, .coated = spec.coated,
+        .front_leg_scale = spec.front_leg_scale, .hind_leg_scale = spec.hind_leg_scale, .fin_scale = spec.fin_scale,
+        .dorsal_crest = spec.dorsal_crest, .tail_tip = spec.tail_tip,
+        .hooked_beak = spec.hooked_beak, .hooves = spec.hooves,
+        .dorsal_fin = spec.dorsal_fin, .scutes = spec.scutes, .mandibles = spec.mandibles, .elytra = spec.elytra, .mane = spec.mane,
         .leg_pairs = spec.leg_pairs, .spine_segments = spec.spine_segments,
         .primary = tint_color(spec.primary, rng.next_range(0.92, 1.08)),
         .secondary = tint_color(spec.secondary, rng.next_range(0.92, 1.08)),
         .belly = spec.belly, .accent = spec.accent, .eye_color = spec.eye_color,
-        .pattern = spec.pattern, .specular = spec.specular, .shininess = spec.shininess
+        .pattern = spec.pattern, .pattern_scale = spec.pattern_scale, .pattern_contrast = spec.pattern_contrast,
+        .specular = spec.specular, .shininess = spec.shininess
     };
     switch (s.plan) {
         case BodyPlan.Quadruped: return build_quadruped(s);
@@ -1126,14 +1842,14 @@ Animal build(Spec spec) {
 }
 
 // ---------------------------------------------------------------------------
-// 17 Species Presets
+// Species presets
 // ---------------------------------------------------------------------------
 
 Spec wolf_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "wolf", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.85, .width = 0.42, .neck_len = 0.9, .head_size = 0.30, .snout_len = 0.72, .tail_len = 1.15, .tail_radius = 0.068, .leg_thickness = 0.056, .ears = EarStyle.Pointed, .primary = rgb(118, 118, 122), .secondary = rgb(62, 62, 68), .belly = rgb(206, 202, 194), .accent = rgb(75, 72, 70), .eye_color = rgb(215, 175, 62), .pattern = Pattern.Dorsal, .specular = 0.10, .shininess = 14.0};
 }
 Spec deer_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "deer", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.50, .height = 1.12, .width = 0.44, .neck_len = 1.35, .head_size = 0.28, .snout_len = 0.65, .tail_len = 0.42, .tail_radius = 0.045, .leg_thickness = 0.046, .ears = EarStyle.Long, .horns = HornStyle.Antler, .hooves = true, .primary = rgb(168, 118, 72), .secondary = rgb(112, 74, 44), .belly = rgb(232, 222, 200), .accent = rgb(198, 178, 146), .eye_color = rgb(40, 32, 28), .pattern = Pattern.Spotted, .specular = 0.08, .shininess = 12.0};
+    return Spec{.name = "deer", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.50, .height = 1.12, .width = 0.44, .neck_len = 1.35, .head_size = 0.28, .snout_len = 0.65, .tail_len = 0.42, .tail_radius = 0.045, .leg_thickness = 0.046, .ears = EarStyle.Long, .horns = HornStyle.Antler, .hooves = true, .primary = rgb(168, 118, 72), .secondary = rgb(226, 204, 168), .belly = rgb(232, 222, 200), .accent = rgb(198, 178, 146), .eye_color = rgb(40, 32, 28), .pattern = Pattern.Spotted, .specular = 0.08, .shininess = 12.0};
 }
 Spec bear_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "bear", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.70, .height = 1.08, .width = 0.68, .neck_len = 0.72, .head_size = 0.38, .snout_len = 0.56, .tail_len = 0.28, .tail_radius = 0.055, .leg_thickness = 0.095, .ears = EarStyle.Rounded, .primary = rgb(98, 66, 44), .secondary = rgb(58, 38, 24), .belly = rgb(138, 98, 66), .accent = rgb(62, 42, 28), .eye_color = rgb(28, 22, 20), .pattern = Pattern.Dorsal, .specular = 0.07, .shininess = 10.0};
@@ -1142,7 +1858,7 @@ Spec fox_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "fox", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.02, .height = 0.58, .width = 0.30, .neck_len = 0.85, .head_size = 0.23, .snout_len = 0.75, .tail_len = 1.45, .tail_radius = 0.068, .leg_thickness = 0.036, .ears = EarStyle.Pointed, .primary = rgb(206, 98, 38), .secondary = rgb(56, 36, 28), .belly = rgb(238, 232, 222), .accent = rgb(242, 238, 230), .eye_color = rgb(202, 138, 36), .pattern = Pattern.Dorsal, .specular = 0.12, .shininess = 16.0};
 }
 Spec horse_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "horse", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.88, .height = 1.42, .width = 0.56, .neck_len = 1.55, .head_size = 0.36, .snout_len = 0.92, .tail_len = 1.25, .tail_radius = 0.065, .leg_thickness = 0.062, .ears = EarStyle.Pointed, .hooves = true, .primary = rgb(124, 76, 46), .secondary = rgb(44, 30, 22), .belly = rgb(156, 102, 66), .accent = rgb(40, 28, 22), .eye_color = rgb(32, 24, 20), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
+    return Spec{.name = "horse", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.88, .height = 1.42, .width = 0.56, .neck_len = 1.55, .head_size = 0.36, .snout_len = 0.92, .tail_len = 1.25, .tail_radius = 0.065, .leg_thickness = 0.062, .ears = EarStyle.Pointed, .hooves = true, .mane = true, .primary = rgb(124, 76, 46), .secondary = rgb(44, 30, 22), .belly = rgb(156, 102, 66), .accent = rgb(40, 28, 22), .eye_color = rgb(32, 24, 20), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
 }
 Spec eagle_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "eagle", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.62, .head_size = 0.24, .wingspan = 2.1, .hooked_beak = true, .primary = rgb(78, 54, 36), .secondary = rgb(44, 30, 20), .belly = rgb(104, 72, 48), .accent = rgb(238, 235, 228), .eye_color = rgb(235, 198, 60), .pattern = Pattern.Dorsal, .specular = 0.16, .shininess = 20.0};
@@ -1180,6 +1896,30 @@ Spec ant_spec(int seed = 1, int lod = 0) {
 Spec spider_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "spider", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.68, .height = 0.62, .width = 0.36, .leg_thickness = 0.022, .mandibles = true, .leg_pairs = 4, .primary = rgb(52, 44, 48), .secondary = rgb(28, 24, 28), .belly = rgb(68, 56, 60), .accent = rgb(192, 58, 42), .eye_color = rgb(16, 12, 16), .pattern = Pattern.Spotted, .specular = 0.32, .shininess = 36.0};
 }
+Spec cow_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "cow", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 2.05, .height = 1.38, .width = 0.74, .neck_len = 0.9, .head_size = 0.42, .snout_len = 0.62, .tail_len = 1.0, .tail_radius = 0.035, .leg_thickness = 0.078, .ears = EarStyle.Long, .horns = HornStyle.Cattle, .horn_size = 0.7, .hooves = true, .primary = rgb(226, 220, 208), .secondary = rgb(112, 62, 36), .belly = rgb(232, 224, 212), .accent = rgb(214, 204, 180), .eye_color = rgb(28, 20, 18), .pattern = Pattern.Patched, .specular = 0.10, .shininess = 16.0};
+}
+Spec sheep_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "sheep", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Wool, .seed = seed, .lod = lod, .length = 1.15, .height = 0.74, .width = 0.56, .neck_len = 0.7, .head_size = 0.26, .snout_len = 0.55, .tail_len = 0.35, .tail_radius = 0.05, .leg_thickness = 0.042, .ears = EarStyle.Long, .hooves = true, .primary = rgb(226, 218, 200), .secondary = rgb(48, 42, 40), .belly = rgb(212, 202, 184), .accent = rgb(120, 104, 84), .eye_color = rgb(40, 32, 20), .pattern = Pattern.Points, .specular = 0.04, .shininess = 8.0};
+}
+Spec goat_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "goat", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.18, .height = 0.80, .width = 0.40, .neck_len = 0.9, .head_size = 0.26, .snout_len = 0.62, .tail_len = 0.3, .tail_radius = 0.035, .leg_thickness = 0.042, .ears = EarStyle.Long, .horns = HornStyle.Curved, .horn_size = 1.0, .hooves = true, .primary = rgb(206, 192, 170), .secondary = rgb(84, 58, 40), .belly = rgb(226, 216, 198), .accent = rgb(118, 104, 84), .eye_color = rgb(196, 160, 60), .pattern = Pattern.Patched, .specular = 0.08, .shininess = 12.0};
+}
+Spec chamois_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "chamois", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.15, .height = 0.80, .width = 0.40, .neck_len = 1.0, .head_size = 0.24, .snout_len = 0.62, .tail_len = 0.25, .tail_radius = 0.03, .leg_thickness = 0.040, .ears = EarStyle.Long, .horns = HornStyle.Hooked, .horn_size = 0.9, .hooves = true, .primary = rgb(152, 112, 74), .secondary = rgb(48, 34, 26), .belly = rgb(208, 188, 156), .accent = rgb(36, 30, 28), .eye_color = rgb(40, 28, 20), .pattern = Pattern.Points, .specular = 0.08, .shininess = 12.0};
+}
+Spec ibex_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "ibex", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.38, .height = 0.90, .width = 0.50, .neck_len = 0.9, .head_size = 0.27, .snout_len = 0.58, .tail_len = 0.25, .tail_radius = 0.035, .leg_thickness = 0.052, .ears = EarStyle.Long, .horns = HornStyle.Curved, .horn_size = 2.4, .hooves = true, .primary = rgb(134, 114, 92), .secondary = rgb(66, 52, 42), .belly = rgb(190, 176, 154), .accent = rgb(92, 80, 66), .eye_color = rgb(180, 140, 60), .pattern = Pattern.Points, .specular = 0.08, .shininess = 12.0};
+}
+Spec boar_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "boar", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.78, .width = 0.52, .neck_len = 0.6, .head_size = 0.38, .snout_len = 0.95, .tail_len = 0.5, .tail_radius = 0.022, .leg_thickness = 0.050, .ears = EarStyle.Pointed, .horns = HornStyle.Tusks, .horn_size = 0.35, .hooves = true, .primary = rgb(82, 70, 60), .secondary = rgb(44, 38, 34), .belly = rgb(104, 90, 78), .accent = rgb(226, 218, 196), .eye_color = rgb(30, 22, 18), .pattern = Pattern.Points, .specular = 0.07, .shininess = 10.0};
+}
+Spec gull_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "gull", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.46, .head_size = 0.18, .wingspan = 1.30, .primary = rgb(172, 180, 188), .secondary = rgb(74, 80, 88), .belly = rgb(246, 246, 244), .accent = rgb(248, 248, 246), .eye_color = rgb(232, 206, 80), .pattern = Pattern.Solid, .specular = 0.14, .shininess = 18.0};
+}
+Spec duck_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "duck", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.42, .head_size = 0.20, .wingspan = 0.90, .primary = rgb(132, 118, 98), .secondary = rgb(66, 56, 46), .belly = rgb(198, 188, 170), .accent = rgb(28, 92, 62), .eye_color = rgb(20, 16, 14), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
+}
 
 Animal wolf(int seed = 1, int lod = 0) { return build(wolf_spec(seed, lod)); }
 Animal deer(int seed = 1, int lod = 0) { return build(deer_spec(seed, lod)); }
@@ -1198,9 +1938,18 @@ Animal snake(int seed = 1, int lod = 0) { return build(snake_spec(seed, lod)); }
 Animal beetle(int seed = 1, int lod = 0) { return build(beetle_spec(seed, lod)); }
 Animal ant(int seed = 1, int lod = 0) { return build(ant_spec(seed, lod)); }
 Animal spider(int seed = 1, int lod = 0) { return build(spider_spec(seed, lod)); }
+Animal cow(int seed = 1, int lod = 0) { return build(cow_spec(seed, lod)); }
+Animal sheep(int seed = 1, int lod = 0) { return build(sheep_spec(seed, lod)); }
+Animal goat(int seed = 1, int lod = 0) { return build(goat_spec(seed, lod)); }
+Animal chamois(int seed = 1, int lod = 0) { return build(chamois_spec(seed, lod)); }
+Animal ibex(int seed = 1, int lod = 0) { return build(ibex_spec(seed, lod)); }
+Animal boar(int seed = 1, int lod = 0) { return build(boar_spec(seed, lod)); }
+Animal gull(int seed = 1, int lod = 0) { return build(gull_spec(seed, lod)); }
+Animal duck(int seed = 1, int lod = 0) { return build(duck_spec(seed, lod)); }
 
 string[] preset_names() {
-    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider"];
+    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider",
+            "cow", "sheep", "goat", "chamois", "ibex", "boar", "gull", "duck"];
 }
 
 Spec spec_by_name(string name, int seed = 1, int lod = 0) {
@@ -1222,6 +1971,14 @@ Spec spec_by_name(string name, int seed = 1, int lod = 0) {
         case "beetle":    return beetle_spec(seed, lod);
         case "ant":       return ant_spec(seed, lod);
         case "spider":    return spider_spec(seed, lod);
+        case "cow":       return cow_spec(seed, lod);
+        case "sheep":     return sheep_spec(seed, lod);
+        case "goat":      return goat_spec(seed, lod);
+        case "chamois":   return chamois_spec(seed, lod);
+        case "ibex":      return ibex_spec(seed, lod);
+        case "boar":      return boar_spec(seed, lod);
+        case "gull":      return gull_spec(seed, lod);
+        case "duck":      return duck_spec(seed, lod);
     }
     return wolf_spec(seed, lod);
 }
@@ -1236,38 +1993,42 @@ Animal from_name(string name, int seed = 1, int lod = 0) {
 
 Spec[] habitat_species(Habitat h, int seed = 1, int lod = 0) {
     switch (h) {
-        case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), robin_spec(seed + 4, lod), beetle_spec(seed + 5, lod)];
-        case Habitat.Grassland: return [horse_spec(seed, lod), deer_spec(seed + 1, lod), fox_spec(seed + 2, lod), eagle_spec(seed + 3, lod), ant_spec(seed + 4, lod)];
+        case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), boar_spec(seed + 4, lod), robin_spec(seed + 5, lod), beetle_spec(seed + 6, lod)];
+        case Habitat.Grassland: return [cow_spec(seed, lod), sheep_spec(seed + 1, lod), horse_spec(seed + 2, lod), deer_spec(seed + 3, lod), fox_spec(seed + 4, lod), eagle_spec(seed + 5, lod), ant_spec(seed + 6, lod)];
         case Habitat.Water:     return [shark_spec(seed, lod), trout_spec(seed + 1, lod), koi_spec(seed + 2, lod)];
-        case Habitat.Wetland:   return [crocodile_spec(seed, lod), trout_spec(seed + 1, lod), snake_spec(seed + 2, lod), crow_spec(seed + 3, lod)];
-        case Habitat.Mountain:  return [eagle_spec(seed, lod), wolf_spec(seed + 1, lod), bear_spec(seed + 2, lod)];
+        case Habitat.Wetland:   return [crocodile_spec(seed, lod), trout_spec(seed + 1, lod), snake_spec(seed + 2, lod), duck_spec(seed + 3, lod)];
+        case Habitat.Mountain:  return [chamois_spec(seed, lod), ibex_spec(seed + 1, lod), goat_spec(seed + 2, lod), eagle_spec(seed + 3, lod), wolf_spec(seed + 4, lod), bear_spec(seed + 5, lod)];
         case Habitat.Desert:    return [lizard_spec(seed, lod), snake_spec(seed + 1, lod), spider_spec(seed + 2, lod), beetle_spec(seed + 3, lod)];
         case Habitat.Urban:     return [crow_spec(seed, lod), robin_spec(seed + 1, lod), fox_spec(seed + 2, lod), ant_spec(seed + 3, lod), spider_spec(seed + 4, lod)];
-        case Habitat.Sky:       return [eagle_spec(seed, lod), crow_spec(seed + 1, lod), robin_spec(seed + 2, lod)];
+        case Habitat.Sky:       return [eagle_spec(seed, lod), crow_spec(seed + 1, lod), robin_spec(seed + 2, lod), gull_spec(seed + 3, lod)];
     }
     return [fox_spec(seed, lod)];
 }
 
-Spec spec_for_taxon(string taxon, int seed = 1, int lod = 0) {
+// Names of families, genera and orders to the preset that looks most like them
+const map[string]string TAXA = {
+    "canidae": "wolf", "vulpes": "fox", "cervidae": "deer", "ursidae": "bear", "equidae": "horse", "suidae": "boar", "bovidae": "cow",
+    "bos": "cow", "ovis": "sheep", "capra": "goat", "rupicapra": "chamois", "capra ibex": "ibex", "mustelidae": "fox", "felidae": "fox", "procyonidae": "fox",
+    "accipitridae": "eagle", "falconidae": "eagle", "cathartidae": "eagle", "pandionidae": "eagle", "accipitriformes": "eagle", "strigiformes": "eagle",
+    "corvidae": "crow", "corvus": "crow", "pyrrhocorax": "crow", "turdidae": "robin", "muscicapidae": "robin", "passeriformes": "robin", "piciformes": "robin",
+    "columbiformes": "robin", "apodiformes": "robin", "psittaciformes": "robin", "coraciiformes": "robin", "laridae": "gull", "procellariidae": "gull", "diomedeidae": "gull",
+    "sulidae": "gull", "phalacrocoracidae": "gull", "charadriiformes": "gull", "ardeidae": "gull", "threskiornithidae": "gull", "pelecanidae": "gull",
+    "anatidae": "duck", "podicipedidae": "duck", "rallidae": "duck",
+    "carcharhinidae": "shark", "elasmobranchii": "shark", "heterodontidae": "shark", "orectolobidae": "shark", "salmonidae": "trout", "cyprinidae": "koi",
+    "lacertidae": "lizard", "scincidae": "lizard", "agamidae": "lizard", "gekkonidae": "lizard", "varanidae": "lizard", "salamandridae": "lizard",
+    "crocodylidae": "crocodile", "alligatoridae": "crocodile", "colubridae": "snake", "elapidae": "snake", "viperidae": "snake", "natricidae": "snake", "pythonidae": "snake",
+    "scarabaeidae": "beetle", "coleoptera": "beetle", "formicidae": "ant", "araneidae": "spider", "araneae": "spider",
+};
+// The preset for a latin name, a genus, a family or an order, or for the name of a preset. "": none looks like it
+string preset_for(string taxon) {
     string k = lower(taxon);
-    if (k == "canidae" || k == "wolf") return wolf_spec(seed, lod);
-    if (k == "vulpes" || k == "fox") return fox_spec(seed, lod);
-    if (k == "cervidae" || k == "deer") return deer_spec(seed, lod);
-    if (k == "ursidae" || k == "bear") return bear_spec(seed, lod);
-    if (k == "equidae" || k == "horse") return horse_spec(seed, lod);
-    if (k == "accipitridae" || k == "eagle") return eagle_spec(seed, lod);
-    if (k == "corvidae" || k == "crow") return crow_spec(seed, lod);
-    if (k == "turdidae" || k == "robin") return robin_spec(seed, lod);
-    if (k == "carcharhinidae" || k == "shark") return shark_spec(seed, lod);
-    if (k == "salmonidae" || k == "trout") return trout_spec(seed, lod);
-    if (k == "cyprinidae" || k == "koi") return koi_spec(seed, lod);
-    if (k == "lacertidae" || k == "lizard") return lizard_spec(seed, lod);
-    if (k == "crocodylidae" || k == "crocodile") return crocodile_spec(seed, lod);
-    if (k == "colubridae" || k == "snake") return snake_spec(seed, lod);
-    if (k == "scarabaeidae" || k == "beetle") return beetle_spec(seed, lod);
-    if (k == "formicidae" || k == "ant") return ant_spec(seed, lod);
-    if (k == "araneidae" || k == "spider") return spider_spec(seed, lod);
-    return fox_spec(seed, lod);
+    if (TAXA.has(k)) return TAXA[k];
+    for (string name : preset_names()) if (name == k) return name;
+    return "";
+}
+Spec spec_for_taxon(string taxon, int seed = 1, int lod = 0) {
+    string name = preset_for(taxon);
+    return spec_by_name(name == "" ? "fox" : name, seed, lod);
 }
 
 // ---------------------------------------------------------------------------
@@ -1288,15 +2049,28 @@ class Agent {
     float roam_radius;
     float fear_radius;
     float cruise_height;
+    float speed_scale;
+    float turn_rate;
+    float cohesion;
+    float separation;
+    float rest_bias;
+    float glide_bias;
+    float boldness;
+    float aggression;
+    rig.QuadGait preferred_gait;
     math.Rng rng;
 
     void update(float dt, Agent[] neighbors, vec3.Vec3 threat = vec3.Vec3{0, 0, 0}, bool has_threat = false, rig.Ground ground = null) {
         if (dt <= 0.0) return;
         time += dt;
         timer -= dt;
+        float spd_mul = speed_scale > 0.0 ? speed_scale : 1.0;
+        float tr = turn_rate > 0.0 ? turn_rate : 5.5;
+        float coh_w = cohesion;
+        float sep_w = separation;
         vec3.Vec3 desired = vec3.zero();
         float target_spd = 0.0;
-        rig.QuadGait gait = rig.QuadGait.Walk;
+        rig.QuadGait gait = preferred_gait;
         float glide = 0.0;
         float turn_hint = 0.0;
         bool fleeing = false;
@@ -1306,34 +2080,58 @@ class Agent {
             float dist = away.length();
             if (dist < fear_radius && dist > 1e-4) {
                 fleeing = true;
-                desired = away.scale(1.0 / dist);
-                target_spd = animal.spec.plan == BodyPlan.Avian ? 4.2 : animal.spec.plan == BodyPlan.Aquatic ? 2.8 : 2.6;
+                if (boldness >= 0.72 && aggression >= 0.62) {
+                    desired = away.scale(-1.0 / dist);
+                } else {
+                    desired = away.scale(1.0 / dist);
+                }
+                float base_flee = animal.spec.plan == BodyPlan.Avian ? 4.2 : animal.spec.plan == BodyPlan.Aquatic ? 2.8 : 2.6;
+                target_spd = base_flee * spd_mul;
                 gait = rig.QuadGait.Gallop;
                 if (state == Behavior.Perch) state = Behavior.Flock;
             }
         }
 
         if (!fleeing) {
+            float rest_mul = lerp(0.55, 1.75, clamp(rest_bias, 0.0, 1.0));
             switch (state) {
                 case Behavior.Graze:
                     if (timer <= 0.0) {
-                        if (speed > 0.1) { speed = 0.0; timer = rng.next_range(1.6, 3.2); }
-                        else { float ang = rng.next_range(0.0, TAU); vel = vec3.of(sin(ang), 0, cos(ang)).scale(0.65); timer = rng.next_range(1.8, 3.5); }
+                        if (speed > 0.1) { speed = 0.0; timer = rng.next_range(1.6, 3.2) * rest_mul; }
+                        else { float ang = rng.next_range(0.0, TAU); vel = vec3.of(sin(ang), 0, cos(ang)).scale(0.65 * spd_mul); timer = rng.next_range(1.8, 3.5); }
                     }
                     desired = home.sub(pos).length() > roam_radius ? home.sub(pos).normalized() : vel.normalized();
-                    target_spd = timer > 0.0 && vel.length2() > 0.05 && speed >= 0.05 ? 0.65 : (vel.length2() > 0.05 && timer < 1.2 ? 0.55 : 0.0);
+                    target_spd = (timer > 0.0 && vel.length2() > 0.05 && speed >= 0.05 ? 0.65 : (vel.length2() > 0.05 && timer < 1.2 ? 0.55 : 0.0)) * spd_mul;
                 case Behavior.Wander:
                     if (timer <= 0.0) {
                         float ang = yaw + rng.next_range(-1.2, 1.2);
                         desired = vec3.of(-sin(ang), 0, -cos(ang));
-                        timer = rng.next_range(1.5, 3.4);
+                        timer = rng.next_range(1.5, 3.4) * lerp(0.75, 1.35, clamp(rest_bias, 0.0, 1.0));
                     } else {
                         desired = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
                     }
+                    if (coh_w > 0.35 || sep_w > 0.35) {
+                        vec3.Vec3 g_sep = vec3.zero(); vec3.Vec3 g_coh = vec3.zero(); int gc = 0;
+                        for (int i = 0; i < neighbors.len; i += 1) {
+                            Agent nb = neighbors[i];
+                            if (nb == this || nb.animal.spec.plan != animal.spec.plan) continue;
+                            vec3.Vec3 d = pos.sub(nb.pos); float dl = d.length();
+                            if (dl < 4.5 && dl > 1e-4) {
+                                if (dl < 1.6) g_sep = g_sep.add(d.scale(1.0 / (dl * dl)));
+                                g_coh = g_coh.add(nb.pos); gc += 1;
+                            }
+                        }
+                        if (gc > 0) {
+                            vec3.Vec3 to_center = g_coh.scale(1.0 / float(gc)).sub(pos);
+                            if (to_center.length2() > 1e-4) desired = desired.add(to_center.normalized().scale(coh_w * 0.45));
+                            if (g_sep.length2() > 1e-4) desired = desired.add(g_sep.scale(sep_w * 0.45));
+                            if (desired.length2() > 1e-4) desired = desired.normalized();
+                        }
+                    }
                     vec3.Vec3 to_home = home.sub(pos);
                     if (to_home.length() > roam_radius) desired = desired.add(to_home.normalized().scale(1.6)).normalized();
-                    target_spd = animal.spec.plan == BodyPlan.Arthropod ? 0.55 : 1.05;
-                    gait = rig.QuadGait.Trot;
+                    target_spd = (animal.spec.plan == BodyPlan.Arthropod ? 0.55 : 1.05) * spd_mul;
+                    gait = preferred_gait;
                 case Behavior.Flock:
                     vec3.Vec3 sep = vec3.zero(); vec3.Vec3 ali = vec3.zero(); vec3.Vec3 coh = vec3.zero(); int ncount = 0;
                     for (int i = 0; i < neighbors.len; i += 1) {
@@ -1349,13 +2147,13 @@ class Agent {
                     if (ncount > 0) {
                         ali = ali.scale(1.0 / float(ncount)).normalized();
                         coh = coh.scale(1.0 / float(ncount)).sub(pos).normalized();
-                        desired = desired.add(sep.scale(1.5)).add(ali.scale(0.65)).add(coh.scale(0.45));
+                        desired = desired.add(sep.scale(sep_w)).add(ali.scale(0.65)).add(coh.scale(coh_w));
                     }
                     vec3.Vec3 to_orbit = home.add(vec3.of(0, cruise_height - home.y, 0)).sub(pos);
                     if (to_orbit.length() > roam_radius * 0.85) desired = desired.add(to_orbit.normalized().scale(1.4));
                     desired = desired.normalized();
-                    target_spd = 3.2;
-                    glide = clamp(sin(time * 0.85) * 0.8 + 0.2, 0.0, 1.0);
+                    target_spd = 3.2 * spd_mul;
+                    glide = clamp(sin(time * 0.85) * 0.65 + (glide_bias - 0.35), 0.0, 1.0);
                 case Behavior.Swim:
                     vec3.Vec3 s_sep = vec3.zero();
                     for (int i = 0; i < neighbors.len; i += 1) {
@@ -1365,15 +2163,15 @@ class Agent {
                         if (dl < 1.8 && dl > 1e-4) s_sep = s_sep.add(d.scale(1.0 / (dl * dl)));
                     }
                     vec3.Vec3 base_d = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
-                    desired = base_d.add(s_sep.scale(0.9));
+                    desired = base_d.add(s_sep.scale(sep_w * 0.6));
                     vec3.Vec3 sw_home = home.sub(pos);
                     if (sw_home.length() > roam_radius * 0.8) desired = desired.add(sw_home.normalized().scale(1.5));
                     desired = vec3.of(desired.x, desired.y * 0.25, desired.z).normalized();
-                    target_spd = 1.6;
+                    target_spd = 1.6 * spd_mul;
                 case Behavior.Perch:
                     target_spd = 0.0;
                 case Behavior.Flee:
-                    target_spd = 2.4; gait = rig.QuadGait.Gallop;
+                    target_spd = 2.4 * spd_mul; gait = rig.QuadGait.Gallop;
                     desired = vel.length2() > 1e-4 ? vel.normalized() : vec3.of(-sin(yaw), 0, -cos(yaw));
             }
         }
@@ -1384,7 +2182,7 @@ class Agent {
             pos = pos.add(vel.scale(dt));
             float want_yaw = atan2(-vel.x, -vel.z);
             turn_hint = math.angle_diff(yaw, want_yaw);
-            yaw = math.damp_angle(yaw, want_yaw, 5.5, dt);
+            yaw = math.damp_angle(yaw, want_yaw, tr, dt);
         } else {
             vel = vel.scale(clamp(1.0 - dt * 5.0, 0.0, 1.0));
         }
@@ -1406,6 +2204,9 @@ Agent agent(Animal a, vec3.Vec3 home, Behavior initial = Behavior.Wander, int se
     return Agent{
         .animal = a, .state = initial, .pos = home, .vel = vec3.of(-sin(ang), 0, -cos(ang)).scale(0.5),
         .yaw = ang, .phase = r.next_range(0.0, TAU), .speed = 0.0, .timer = r.next_range(0.5, 2.0), .time = 0.0,
-        .home = home, .roam_radius = 6.0, .fear_radius = 4.0, .cruise_height = home.y > 0.5 ? home.y : 3.0, .rng = r
+        .home = home, .roam_radius = 6.0, .fear_radius = 4.0, .cruise_height = home.y > 0.5 ? home.y : 3.0,
+        .speed_scale = 1.0, .turn_rate = 5.5, .cohesion = 0.45, .separation = 1.5,
+        .rest_bias = 0.5, .glide_bias = 0.5, .boldness = 0.25, .aggression = 0.2,
+        .preferred_gait = rig.QuadGait.Trot, .rng = r
     };
 }
