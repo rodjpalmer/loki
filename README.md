@@ -90,7 +90,7 @@ loki/               the package (import it from your game)
   bundle.odin     reads and writes .fenrir bundles: the scripts and assets of a program in a zip file
   vm.odin         the interpreter loop
   api.odin        host API, hot reload, stdlib, disassembler
-std/              the std collection: strings, slices, path, set, queue, signal, iter, coro, vec2, vec3, spline, shiny, score, timer
+std/              the std collection: strings, slices, path, set, queue... and in folders life, art, game, earth, ui, audio, 2d, 3d
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
@@ -712,7 +712,7 @@ loki.vm_add_collection(vm, "std", "std")          // Loki's own: std/strings, st
 loki.vm_add_collection(vm, "game", "assets/scripts/lib")
 ```
 
-`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `slices` (find, any, all, reversed), `path` (paths as text), `set`, `queue` (also with priorities), `signal` (events), `vec2` and `vec3` (vectors), `spline` (smooth curves and tracks), `shiny` (recipes for generated textures), `score` (music as text) and `timer` (repeating and one-shot timers). Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
+`std/` ships with Loki (see `std/README.md`): `strings` (split, join, trim, padding, replace), `slices` (find, any, all, reversed), `path` (paths as text), `set`, `queue` (also with priorities), `signal` (events), `vec2` and `vec3` (vectors), `spline` (smooth curves and tracks) and `timer` (repeating and one-shot timers). In folders: `life/` (animals, plants), `art/` (textures, sprites, fonts), `game/` (input, scenes, saves, maps, weather), `earth/` (real maps and places), `ui/` (forms, terminals), `audio/`, `2d/` and `3d/`. Share your own modules between games by keeping them in a folder and adding it as a collection, or with `-collection:name=dir` on the runner.
 
 ### Enums
 

@@ -33,7 +33,7 @@
 | `this.x = 5;` inside a `struct` method | `this` is read-only in `struct` methods: return `this with { x = 5 };` (use `class` to mutate) |
 | `switch (x) { case 1: a(); break; }` | `switch` **never falls through** (no `break` needed; multi-match: `case 1, 2:`) |
 | `#include <stdio.h>` or `import fs;` | `import "loki:fs";` (double-quoted string + `;`; prefix is the last path segment: `fs.`) |
-| `import "std:physics2d";` | Subfolder modules need the full path: `import "std:2d/physics2d";` (still accessed as `physics2d.`) |
+| `import "std:physics2d";`, `import "std:font";` | Subfolder modules need the full path: `import "std:2d/physics2d";`, `import "std:art/font";` (still accessed as `physics2d.`, `font.`) |
 | `fs.read_file("a.txt")` | `string s = try app.state.read_text("a.txt");` (`import "loki:app";`), or for any path: `auto p = try fs.local("a.txt"); auto f = try p.open("r"); defer f.close(); string s = try io.text(f).read_all();` |
 | `import "sdl";` for 2D drawing | 2D SDL3 globals (`window_open`, `poll_event`, `clear`, `present`, `fill_rect`, `key_down`) need **no import** |
 | `load_texture("hero.png")` in zero-asset games | Generate art/fonts/audio with `std:art/sprites`, `std:art/font`, `std:art/shiny`, `std:audio/sfx` |
@@ -334,6 +334,9 @@ test "addition works" {
 Always import with `import "collection:path";` — access via the **last segment** (or alias with `import alias "collection:path";`).
 
 ### `std:` Core & Shared Game Modules
+
+Folders: `std:life/` (`fauna`, `fauna_genes`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
+
 | Import | Prefix | Key API |
 |---|---|---|
 | `std:strings` | `strings.` | `trim`, `split`, `join`, `replace`, `starts_with`, `ends_with`, `contains`, `lines`, `words`, `pad_left`, `pad_right`, `pad_int`, `before`, `after` |

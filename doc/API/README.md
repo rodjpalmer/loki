@@ -77,7 +77,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 ## [Standard Library (`std:*`)](std/)
 | Page | Covers |
 |---|---|
-| [core.md](std/core.md) | `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `actions`, `sprites`, `procgen`, `nav`, `scene`, `saves`, `font`, `shiny`, `timer`, `tween`, `weather` |
+| [core.md](std/core.md) | `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`; `std:life/fauna`, `fauna_genes`, `foliage`; `std:art/shiny`, `sprites`, `font`; `std:game/actions`, `scene`, `saves`, `procgen`, `nav`, `weather`; `std:ui/forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui` |
 | [2d.md](std/2d.md) | `std:2d/physics2d`, `camera2d`, `particles2d`, `popups` |
-| [3d.md](std/3d.md) | `std:3d/camera3d`, `player3d`, `grid3d`, `shooter3d`, `weapons`, `groundcover`, `water`, `foliage`, `sky`, `world` |
+| [3d.md](std/3d.md) | `std:3d/camera3d`, `player3d`, `grid3d`, `shooter3d`, `weapons`, `groundcover`, `water`, `sky`, `world`, `rig` |
 | [audio.md](std/audio.md) | `std:audio/mixer`, `sfx`, `score`, `gm` |

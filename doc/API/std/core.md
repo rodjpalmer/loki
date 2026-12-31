@@ -14,9 +14,9 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:coro`](#stdcoro) | scripts that wait: cutscenes, talks, enemies |
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
-| [`std:3d/rig`](3d.md#std3drig) | bone trees, FK, 2-bone IK, look-at, squash/stretch, recoil, humanoid & animal gaits |
 | [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
+| [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:game/actions`](#stdgameactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
 | [`std:art/sprites`](#stdartsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
@@ -985,44 +985,6 @@ What time it is, where sun and moon are, and what the weather does. It needs no 
 
 `Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`. `mix(a, b, t)` and `shaded(color, t)` are for colours.
 
-## `std:3d/rig`
-
-```c
-import "std:vec3";
-import "std:3d/rig";
-```
-
-Stiff-part bone trees, analytical 2-bone IK, look-at, secondary motion, and procedural humanoid/animal gaits. No SDL dependency; draw meshes in 3D via `g3d.draw_matrix(mesh, sk.matrix(bone), mat)` or `g3d.draw_matrix(mesh, sk.part_matrix(bone, offset, scale), mat)`. Right-handed (`+Y` up, `-Z` forward), radians, column-major `Mat4`, Euler order `Ry * Rx * Rz`.
-
-| Math & Pose | Notes |
-|---|---|
-| `struct Quat { float x, y, z, w; }` | `normalized`, `conjugate`, `mul`, `rotate(Vec3)`, `slerp(Quat, t)` |
-| `quat_id()`, `quat_axis_angle(axis, rad)`, `quat_euler(yaw, pitch, roll)`, `quat_from_to(from, to)`, `quat_look(fwd, up)`, `quat_from_mat4(Mat4)` | `quat_from_mat4` normalizes columns first (safe under non-uniform parent scale) |
-| `struct Mat4 { float[16] m; }` | `mul(Mat4)`, `point(Vec3)`, `dir(Vec3)`, `pos()`, `to_slice()` |
-| `mat4_id()`, `mat4_trs(pos, rot, scale)` | `T * R * S` matching `sdl:g3d` |
-| `struct Pose { Vec3 pos; Quat rot; Vec3 scale; }` | `pose_id()`, `pose_at(pos)`, `pose_euler(pos, yaw, pitch, roll)`, `pose_lerp(a, b, t)` |
-
-| `Rig`, from `rig()` | Notes |
-|---|---|
-| `int add(name, parent, rest, length = 0, axis = Vec3{0,1,0})`, `int find(name)` | adds a bone with a pre-allocated 16-float `matrix` slice |
-| `set_root(pos, yaw, pitch, roll, scale)`, `reset_pose()`, `solve()`, `solve_from(start)` | forward kinematics |
-| `set_local`, `rotate_local`, `rotate_euler`, `translate_local`, `scale_local` | pose edits |
-| `float[] matrix(bone)`, `float[] part_matrix(bone, offset, scale, rot)` | `matrix` is zero-alloc; pass directly to `g3d.draw_matrix` |
-| `Mat4 world_mat(bone)`, `Vec3 world_pos(bone)`, `world_tip(bone)`, `world_dir(bone, dir)`, `Vec3[] bone_segments()` | `bone_segments()` returns `[a0, b0, ...]` pairs for `g3d.line` |
-| `Pose[] snapshot()`, `apply_blend(a, b, weight)` | blend between poses |
-| `bool solve_ik_2bone(upper, lower, target, pole, weight = 1)` | analytical 2-bone IK with clamping and pole vector |
-| `plant_foot(thigh, shin, foot, ground_y, pole, lift, foot_height, weight)` | keeps feet planted on flat or sloped ground |
-| `look_at(bone, target, max_yaw, max_pitch, weight, local_forward)`, `look_at_chain(chain, weights, target, ...)` | clamped head/neck tracking |
-| `squash_stretch(bone, amount)`, `breathe(chest, head, time, rate, amount)`, `apply_recoil(spine, upper_arm, forearm, kick)` | volume-preserving squash/stretch and secondary motion |
-
-| Presets | Notes |
-|---|---|
-| `Humanoid humanoid(float height = 1.75)` | 17 bones; `animate(HumanState{phase, speed, time, air, land_squash, recoil, has_look, look_target, plant_feet, ground_y, ground})` |
-| `Quadruped quadruped(float length = 1.4, float height = 0.9)` | 16 bones; `animate(QuadGait gait, phase, speed, time, has_look, look_target, ground)` (`Walk`, `Trot`, `Gallop`) |
-| `Avian avian(float wingspan = 1.8, float body_len = 0.55)` | 12 bones; `animate(phase, flap, glide, time, bank)` |
-| `Serpent serpent(int segments = 8, float length = 1.6, bool fish_mode = true)` | traveling spine wave (`fish_mode` adds pectoral fins and quadratic tail envelope) |
-| `Insect insect(int leg_pairs = 3, float body_len = 0.8, float leg_len = 0.5)` | alternating tripod gait with antennae twitching |
-
 ## `std:life/fauna`
 
 ```c
@@ -1065,3 +1027,44 @@ import "std:life/fauna_genes";
 | `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
 | `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
 | `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ...)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
+
+## `std:life/foliage`
+
+```c
+import "std:life/foliage";
+```
+
+Procedural 3D L-system trees, conifers, palms, willows, bushes, ferns, coral, mushrooms, cyberpunk wire-trees, vines, and lightning bolts with zero external assets. Pure Loki (no SDL dependency), so it runs in the VM, JIT, bundles, `loki-tp`, and background `spawn()` worker threads. How to use it: [HOWTO — foliage](../../HOWTO/foliage.md). Example: [`examples/3d/foliage/foliage.loki`](../../../examples/3d/foliage/foliage.loki).
+
+Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z nx ny nz u v r g b a` and `indices`, ready for `g3d.mesh(p.wood.vertices, p.wood.indices)`), plus `segments`, `tips`, `colliders`, and bounding box metadata.
+
+### Built-in Species & Generation
+
+| Signature | Notes |
+|---|---|
+| `Plant oak(int seed = 1, int lod = 0)` | broad deciduous oak (`Clump` canopy) |
+| `Plant birch(...)`, `pine(...)`, `palm(...)`, `willow(...)` | tall white-bark birch, whorled conifer, curved frond palm, drooping weeping willow |
+| `Plant bush(...)`, `fern(...)`, `dead_tree(...)`, `coral(...)` | dense shrub, ground frond rosette, gnarled snag, branching reef coral |
+| `Plant mushroom(...)`, `cyber_tree(...)`, `vine(...)`, `lightning(...)` | domed mushroom cluster (`Caps`), angular neon conduit tree (`Nodes`), leafy vine (`Cards`), jagged electric bolt |
+| `string[] species_names()` | all 13 built-in species names |
+| `Spec spec(string name)` | customizable `Spec` for any named species (`oak_spec()`, `pine_spec()`, etc. also available directly); the oak if there is none. `Spec! try_spec(string name)` fails with `.NotFound` instead |
+| `Plant species(string name, int seed = 1, int lod = 0)` | generate any built-in species by name |
+| `string expand(Spec spec, int seed = 1, int lod = 0)` | stochastic L-system string expansion (`max_symbols` capped) |
+| `Plant generate(Spec spec, int seed = 1, int lod = 0)` | full 3D turtle + foliage geometry builder (`lod = 0` high, `1` medium, `2` low) |
+| `Plant[] forest_variants(Spec spec, int count, int base_seed = 1, int lod = 0)` | generates `count` seeded variants for instanced forests |
+| `Iter<Plant> forest_stream(Spec spec, int count, int base_seed = 1, int lod = 0)` | the same, one after the other: a loading screen can move on between two |
+| `string to_obj(Plant p, string name = "")` | exports `wood` and `leaves` groups as Wavefront `.obj` text |
+
+### `LeafStyle` & Procedural Texture Recipes
+
+`enum LeafStyle`: `None`, `Clump` (low-poly puff clusters), `Cards` (double-sided crossed quads), `Fronds` (arching V-folded ribbons), `Nodes` (geometric crystal/energy tips), `Caps` (domed mushroom caps with underside gills).
+
+| Signature | Notes |
+|---|---|
+| `texture.Recipe bark_recipe(int dark = 0x3A2516, int light = 0x6E4E34, int seed = 0)` | seamless vertical bark recipe for `wood` meshes |
+| `texture.Recipe leaf_card_recipe(int dark = 0x225420, int light = 0x68AC38, int seed = 0)` | alpha-cutout organic leaf cluster for `LeafStyle.Cards` (`alpha == 0` outside edges for `g3d` cutout) |
+| `texture.Recipe frond_recipe(int dark = 0x266624, int light = 0x6AB03A, int seed = 0)` | alpha-cutout serrated frond blade for `LeafStyle.Fronds` |
+
+### Turtle Alphabet (for custom `Spec` rules)
+
+`F` forward + wood tube segment (with tapering, tropism, gravity, and seamless cylindrical UVs) · `f` forward without wood · `+`/`-` yaw · `&`/`^` pitch · `\`/`/` roll · `|` turn 180° · `~` organic 3D wiggle · `[`/`]` push/pop branch stack · `!` shrink radius · `"` shrink step length · `L` emit foliage · `W` emit radial whorl.

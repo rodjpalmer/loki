@@ -10,6 +10,8 @@ Size: S is a session, M a few, L many.
 |---|---|:-:|---|
 | **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
 | | [Real places](#real-places-and-animals): fly over real ground, meshes of roads and buildings, more data | M each | |
+| | [Random biomes](#random-biomes): textures, plants, animals and sky of a world from three numbers | L, in parts of M | what is [to decide](#to-decide) |
+| | [Split the page of `std`](#one-page-for-each-folder-of-std): `doc/API/std/core.md` by folders | S | |
 | | [Programs as folders](#programs-as-folders): one file without DLLs from `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
@@ -106,7 +108,7 @@ For everything in the kit:
 - Modules are `std:`, in Loki, and only get what a game needs. Measure hot loops, as the JIT skips functions that touch arrays, structs or objects, and move what is too slow into Odin. What makes images returns `texture.Image` and doesn't need SDL.
 - Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:art/shiny`, `std:life/foliage`, `std:game/nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
 
-- [x] `std:3d/rig`: people and animals of stiff parts that move with their parents. See the [notes](3d.md#std3drig).
+- [x] `std:3d/rig`: people and animals of stiff parts that move with their parents. See the [notes](#std3drig).
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:art/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:game/procgen`, second part: Wave Function Collapse.
@@ -248,6 +250,21 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 - [ ] Prototype an Android NDK (`arm64-v8a`) `loki-tp` + SDL3 Vulkan proof-of-concept build.
 - [ ] Add a GitHub Actions `macos-latest` workflow for macOS (and later iOS) builds.
 
+## Random biomes
+
+Three `u64`s are a whole living world: ground, rock, water, plants, animals and sky that belong together. The full design, with all genes, rules, tests and the prototype, is in [doc/plan-biomes.md](doc/plan-biomes.md). In this order, each step with its tests:
+
+- [ ] **`std:life/genes`** (S): a chromosome is a table of loci (`Amount`, `Choice`, `Wheel`); reading, writing, crossing, mutating, similarity, hex and ACGT come from the table. The prototype of 60 lines in the plan gives the same bits as `std:life/fauna_genes` in 4,000 of 4,000 crossings and mutations.
+- [ ] **`std:life/fauna_genes` on top of it** (S): about 350 lines go, about 250 more are shared, and no genome changes. It can wait until `texture_genes` has shown that the table is right. Together with it: hues that go round from 31 to 0, as reds stick now.
+- [ ] **`std:life/texture_genes`** (M): `structure`, `colour`, `surface`, to a `texture.Recipe`. A family of ground limits which patterns meet, or most of them are mud. Look at a contact sheet of random ones and tune.
+- [ ] **`std:life/flora_genes`** (M): `form`, `leaf`, `habit`, to a `foliage.Spec` or a `groundcover.Plant`. The rules of growth stay fixed for each kind, the genes turn their knobs. New kinds: succulent, reed, crystal. Every plant within a budget of triangles.
+- [ ] **`std:life/biome`** (M): `climate`, `palette`, `life`. `biome.kit(g)` makes the species, `plants_at` and `animals_at` say what lives where, `Atlas` lays biomes side by side, pins fix any part by hand, the 14 of `shiny.biomes()` as presets, and a code of 48 hex digits with a version.
+- [ ] **`examples/3d/biome`** (S): a small valley with everything alive; keys for a new one, mutate, breed two, copy the code.
+- [ ] **`apps/noise_fly`** (S): "Random" as a world, with its code in the menu.
+- [ ] **Real places** (M): a genome from a region of `apps/geofetch`, for a biome *like* the Zugspitze anywhere.
+
+Meshes and textures cost, not genes: make them when they are needed, in spawned functions, with a coarse stand-in first, shared by key, and with poses made ahead (moving the bones of every bird took 15 ms a frame).
+
 ## Tools
 
 - [x] Format Document and format on save in VS Code, through `loki -format -` (plus `-check`, `-symbols`, CodeLens, disassembly, `.lasm` support, and tasks). See the [notes](#formatting-in-vs-code).
@@ -301,7 +318,31 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 - A struct with text or slices in it costs as much to make as a class: both are on the heap. `shiny.Named` and the meshes of `foliage` stay classes.
 - Keep `-1` search sentinels (`strings.find_from`, `slices.index_of`), non-throwing `saves.load`/`save`, and permissive separator chars in `std/audio/score.loki`.
 
+## One page for each folder of `std`
+
+`doc/API/std/core.md` still has everything of `std` that is not `2d/`, `3d/` or `audio/`: 31 modules on more than 1,000 lines. Split it like the folders:
+
+| New page in `doc/API/std/` | Modules | Lines, about |
+|---|---|--:|
+| `core.md` | `strings` `slices` `path` `set` `queue` `signal` `iter` `coro` `vec2` `vec3` `spline` `timer` `tween`, and a link for `lasm` ([its page](doc/API/runtime/lasm.md)) | 440 |
+| `life.md` | `fauna` `fauna_genes` `foliage`; later `genes`, `texture_genes`, `flora_genes`, `biome` | 80 |
+| `art.md` | `shiny` `sprites` `font` | 150 |
+| `game.md` | `actions` `scene` `saves` `procgen` `nav` `weather` | 230 |
+| `ui.md` | `forms` `forms_ui` `cells` `cells_ui` `tui` `themes_ui`, and a link for `vector_ui` ([with `loki:vector`](doc/API/media/vector.md)) | 170 |
+| `earth.md` | `geo` `tiles` `terrain` `places` `slippy` from [maps.md](doc/API/media/maps.md); [regions.md](doc/API/media/regions.md) is also the format of the files, so it stays and gets a link | |
+
+- [ ] Cut at the `## ` headings by a script; each page gets the heading, "See also" and table of modules that `2d.md` has.
+- [ ] The headings stay, so the anchors do too (`#stdartfont`); only the file in front of `#` changes. About 30 links outside of the page (README, HOWTO, `media/`, `sdl/`, `runtime/`), those between its sections, and those to `maps.md`.
+- [ ] The tables in `doc/API/README.md` and `std/README.md`.
+- [ ] "See also" in `2d.md`, `3d.md` and `audio.md` says "Core (`std:*`)" but leads to `runtime/core.md`, and "Audio (`std:audio/*`)" to `media/audio.md`. They mean `core.md` and `audio.md` next to them.
+- [ ] At the end check that the file and the heading of every link exist.
+
 ## To decide
+
+- [ ] **Random biomes,** before `std:life/biome` starts:
+  1. Does a biome make its species from its three numbers, or list them? Suggested: make them, with pins for what a game wants fixed. A list would allow breeding one species inside a world, but the world becomes a file.
+  2. How strange is random by default? Suggested: mostly believable, one in five alien, and a setting.
+  3. Who does what? Suggested: animals stay in the session that makes `fauna_genes`; the rest goes on a branch of its own and only reads it.
 
 - [ ] `order` in queries: `nulls first` or `nulls last`.
 
