@@ -104,12 +104,12 @@ For everything in the kit:
 
 - One seed gives the same map, sprites and music on every run and system. Each part takes a sub-seed of its own: `procgen.sub(seed, "sprites")`.
 - Modules are `std:`, in Loki, and only get what a game needs. Measure hot loops, as the JIT skips functions that touch arrays, structs or objects, and move what is too slow into Odin. What makes images returns `texture.Image` and doesn't need SDL.
-- Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:shiny`, `std:3d/foliage`, `std:nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
+- Use what is there first: `loki:math` (easing, `damp`, `Rng`, noise), `std:art/shiny`, `std:life/foliage`, `std:game/nav`, `std:audio/score`, `std:queue`, `loki:csg`, and what the games in `apps/` already do.
 
-- [x] `std:rig`: people and animals of stiff parts that move with their parents. See the [notes](#stdrig).
+- [x] `std:3d/rig`: people and animals of stiff parts that move with their parents. See the [notes](3d.md#std3drig).
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
-- [ ] `std:sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
-- [ ] `std:procgen`, second part: Wave Function Collapse.
+- [ ] `std:art/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
+- [ ] `std:game/procgen`, second part: Wave Function Collapse.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
@@ -193,7 +193,7 @@ The protected sandbox: [doc/API/runtime/bastion.md](doc/API/runtime/bastion.md).
 
 - [ ] TLS 1.2, for servers that have nothing newer, such as `api.inaturalist.org` and `nginx.org`: Odin's `core:crypto/tls` only speaks 1.3. Better to wait for Odin, or use the TLS of the system, than to write it here.
 - [ ] `loki/net/tls13` is a copy of `core:crypto/tls` with two small changes (see its README). Report them to Odin, and delete the copy when they are in.
-- [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:slippy`. Keep them open.
+- [ ] `loki:http` opens a new connection for each request, which is most of the wait for a tile of `std:earth/slippy`. Keep them open.
 
 ## VM and platforms
 
@@ -266,7 +266,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## Libraries
 
-- [ ] More kinds of fields for `std:forms`. See the [notes](#forms).
+- [ ] More kinds of fields for `std:ui/forms`. See the [notes](#forms).
 - [ ] UDP game networking (`vendor:ENet`).
 - [ ] Physics (`vendor:box2d`, `vendor:box3d`), as a module to opt in to.
 - [ ] Atlas packing for sprites and glyphs (`vendor:stb/rect_pack`).
@@ -277,7 +277,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 
 ## 2D vector scene graph and SVG
 
-Done: `loki:vector` with its SVG reader, and `std:vector_ui`. See [the page](doc/API/media/vector.md). Only if needed:
+Done: `loki:vector` with its SVG reader, and `std:ui/vector_ui`. See [the page](doc/API/media/vector.md). Only if needed:
 
 - [ ] SVG: `<marker>` (arrow heads), `<pattern>`, `<image>` with a picture inside, `<mask>`, text on a path, `<filter>` (blur and shadow).
 - [ ] Drawing in bands on several threads, for large pictures that change in every frame; redrawing only the part that changed.
@@ -288,12 +288,12 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 
 #### When the file is open anyway
 
-- [ ] `std/3d/foliage.loki` `Spec` and `std/3d/groundcover.loki` `Plant`: `class` → `struct`. They are settings, and `b = a` shares them now.
-- [ ] `std/sprites.loki`: `struct Hsv { float h, s, v; }` in place of the `float[]` of `to_hsv`.
+- [ ] `std/life/foliage.loki` `Spec` and `std/3d/groundcover.loki` `Plant`: `class` → `struct`. They are settings, and `b = a` shares them now.
+- [ ] `std/art/sprites.loki`: `struct Hsv { float h, s, v; }` in place of the `float[]` of `to_hsv`.
 
 #### Already clean (do not churn) & design constraints
 
-- Already idiomatic: `std/path.loki`, `std/timer.loki`, `std/tween.loki`, `std/vec2.loki`, `std/vec3.loki`, `std/cells_ui.loki`, `std/font.loki`, `std/2d/camera2d.loki`, `std/2d/popups.loki`, `std/audio/mixer.loki`, `std/audio/score.loki`, `std/3d/sky.loki`.
+- Already idiomatic: `std/path.loki`, `std/timer.loki`, `std/tween.loki`, `std/vec2.loki`, `std/vec3.loki`, `std/ui/cells_ui.loki`, `std/art/font.loki`, `std/2d/camera2d.loki`, `std/2d/popups.loki`, `std/audio/mixer.loki`, `std/audio/score.loki`, `std/3d/sky.loki`.
 - Do not force `Interface.method` + `this`-param functions onto `std/` callbacks (they close over external game state, not fields on the callback holder; `signature` is the right abstraction).
 - Keep as `class`: `signal.Listener<T>` (re-entrant `disconnect`), `weapons.ModelSpec` (nullable when unarmed), `world.Scene` (one that was never set is an error, not an empty picture), `player3d.World` (shared mutable reference), `water.Sheet` (nulled after GPU upload), `popups.Popup` (mutated in place by `tally`).
 - Measured, and slower than what is there: an `Iter<int>` in `physics2d.Grid.pairs` (by 20 to 60%), and `strings.lines` by way of `each_line`. A generator is for what may stop early or never ends, not for inner loops.
@@ -309,13 +309,13 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 
 # Notes
 
-## `std:rig`
+## `std:3d/rig`
 
-Done (`std/rig.loki`, `g3d.draw_matrix` / `g3d.draw_model_matrix`, `bench/tests/rig.loki`, `examples/3d/rig/rig.loki`):
+Done (`std/3d/rig.loki`, `g3d.draw_matrix` / `g3d.draw_model_matrix`, `bench/tests/rig.loki`, `examples/3d/rig/rig.loki`):
 
 - `Quat`, column-major `Mat4` (`float[16]`), `Pose`, `Bone`, `Rig` with zero-alloc world matrix slices and `part_matrix` for stiff parts.
 - Analytical 2-bone IK (`solve_ik_2bone`, `plant_foot`), `look_at`/`look_at_chain`, volume-preserving `squash_stretch`, `breathe`, and `apply_recoil`.
-- Body-plan presets & procedural gaits: `humanoid`, `quadruped` (Walk/Trot/Gallop), `avian` (flap/glide), `serpent` (fish/snake wave), and `insect` (alternating tripod gait). Unblocks `std:fauna`.
+- Body-plan presets & procedural gaits: `humanoid`, `quadruped` (Walk/Trot/Gallop), `avian` (flap/glide), `serpent` (fish/snake wave), and `insect` (alternating tripod gait). Unblocks `std:life/fauna`.
 
 ## Async
 
@@ -352,11 +352,11 @@ The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has 
 
 ## Real places and animals
 
-Real places as game worlds that work offline, from open data. Done: `std:geo`, `std:tiles`, `std:terrain`, `std:places` and `std:slippy`, with `apps/atlas`; the files of [`std:region`](doc/API/media/regions.md) with heights, land cover, water, streams, roads, buildings, places, trees, hedges, plants, climate, rock and a picture from space, and `apps/geofetch`, which makes them. Next, in this order:
+Real places as game worlds that work offline, from open data. Done: `std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/places` and `std:earth/slippy`, with `apps/atlas`; the files of [`std:earth/region`](doc/API/media/regions.md) with heights, land cover, water, streams, roads, buildings, places, trees, hedges, plants, climate, rock and a picture from space, and `apps/geofetch`, which makes them. Next, in this order:
 
-1. [ ] **More for real land in `apps/noise_fly`,** which flies over any region of `std:region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), herds that walk, a page to choose and fetch a place in the game itself, `lights` in towns at night.
+1. [ ] **More for real land in `apps/noise_fly`,** which flies over any region of `std:earth/region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), herds that walk, a page to choose and fetch a place in the game itself, `lights` in towns at night.
 2. [ ] **Roads, houses and water as meshes, for every game:** `apps/noise_fly/settle.loki` builds them for its own chunks. What a second game needs too goes into a module of `std`.
-3. [ ] **From plants to models:** families choose presets of `std:3d/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:shiny`. Birds, frogs and insects by region for the sounds: the layer `animals` has them.
+3. [ ] **From plants to models:** families choose presets of `std:life/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:art/shiny`. Birds, frogs and insects by region for the sounds: the layer `animals` has them.
 4. [ ] **More builders in `apps/geofetch`:**
    - `canopy`, how high the trees stand, from Meta and WRI (1 m). Its files have no tiles and no smaller versions, so find out first what a chunk costs.
    - better heights of single countries (`AU` ELVIS, `US` 3DEP, `GB` LiDAR, `NZ` LINZ, `JP` GSI), when a second country needs it.
@@ -365,18 +365,18 @@ Real places as game worlds that work offline, from open data. Done: `std:geo`, `
 
 Every source has its credit and its hosts, and a bundle asks for those hosts in `meta.toml`.
 
-#### Procedural organic animals (`std:fauna` + `loki:sdf` + `std:shiny`)
+#### Procedural organic animals (`std:life/fauna` + `loki:sdf` + `std:art/shiny`)
 
-Done (`loki/sdf/`, `std/shiny.loki`, `std/rig.loki`, `std/fauna.loki`, `g3d.update_mesh`, `bench/tests/sdf.loki`, `bench/tests/fauna.loki`, `examples/3d/fauna/fauna.loki`, `examples/3d/rig/rig.loki`):
+Done (`loki/sdf/`, `std/art/shiny.loki`, `std/3d/rig.loki`, `std/life/fauna.loki`, `g3d.update_mesh`, `bench/tests/sdf.loki`, `bench/tests/fauna.loki`, `examples/3d/fauna/fauna.loki`, `examples/3d/rig/rig.loki`):
 
 - **`loki:sdf`:** zero-SDL 3D Signed Distance Fields (`sphere`, `ellipsoid`, `box`, tapered `capsule`, `cylinder`, `torus`, `plane`, `mirror_x`, `smooth_union`/`subtract`/`intersect`, `onion`, `paint_grad`), Surface Nets meshing with Newton projection, 4-tap analytic normals, baked 3-tap AO, triplanar UVs, and native 4-bone LBS (`bind_skin` + `deform`).
-- **Organic `std:shiny` normal-map recipes:** `fur`, `feathers`, `fish_scales`, `reptile_skin`, `chitin` and `wool` wired via `fauna.surface_recipe(...)` and `textures.maps(...)`.
-- **`std:fauna`:** 5 biological body plans (`Quadruped`, `Avian`, `Aquatic`, `Sprawling`, `Arthropod`), 25 presets, LOD 0–2, coats as one picture around the body (`coat`), seamless SDF bodies smoothly skinned to `std:rig` skeletons, habitat/taxonomy mapping, and `Agent` behaviours (`Graze`, `Wander`, `Flock`, `Swim`, `Perch`, `Flee`).
-- **`std:genetics`:** 192-bit 3-chromosome value struct (`body`, `coat`, `behavior` `u64`s) over `std:fauna` + `std:shiny` with lossless encode/decode, hex & ACGT codon serialization, combinable texture effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`), chromosome swapping, breeding, mutation, similarity, elitist tournament evolution, and live AI trait tuning.
+- **Organic `std:art/shiny` normal-map recipes:** `fur`, `feathers`, `fish_scales`, `reptile_skin`, `chitin` and `wool` wired via `fauna.surface_recipe(...)` and `textures.maps(...)`.
+- **`std:life/fauna`:** 5 biological body plans (`Quadruped`, `Avian`, `Aquatic`, `Sprawling`, `Arthropod`), 25 presets, LOD 0–2, coats as one picture around the body (`coat`), seamless SDF bodies smoothly skinned to `std:3d/rig` skeletons, habitat/taxonomy mapping, and `Agent` behaviours (`Graze`, `Wander`, `Flock`, `Swim`, `Perch`, `Flee`).
+- **`std:life/fauna_genes`:** 192-bit 3-chromosome value struct (`body`, `coat`, `behavior` `u64`s) over `std:life/fauna` + `std:art/shiny` with lossless encode/decode, hex & ACGT codon serialization, combinable texture effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`), chromosome swapping, breeding, mutation, similarity, elitist tournament evolution, and live AI trait tuning.
 
 ## Forms
 
-`std:forms` and `std:forms_ui` are done, for text, numbers, toggles and choices. Left, for when something needs them:
+`std:ui/forms` and `std:ui/forms_ui` are done, for text, numbers, toggles and choices. Left, for when something needs them:
 
 - text with several lines, tables of rows, a Markdown note between fields, and forms with pages
 - fields inside of a field that is a struct itself

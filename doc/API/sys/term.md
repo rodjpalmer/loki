@@ -35,7 +35,7 @@ Color output automatically respects `NO_COLOR`, `FORCE_COLOR`, and `is_tty()`, a
 | `void hide_cursor()`, `void show_cursor()` | toggle cursor visibility (pair with `defer term.show_cursor();`) |
 | `void alt_screen(bool enter)` | enter/leave alternate screen buffer (pair with `defer term.alt_screen(false);`) |
 | `void bell()` | terminal bell |
-| `void full_screen(bool on)` | for a program that redraws the whole screen: the alternate screen, no cursor, and keys that aren't shown while they wait. Off again when the program ends, also after a runtime error or `sys.exit`. [`std:cells`](../std/core.md#stdcells) does this for you |
+| `void full_screen(bool on)` | for a program that redraws the whole screen: the alternate screen, no cursor, and keys that aren't shown while they wait. Off again when the program ends, also after a runtime error or `sys.exit`. [`std:ui/cells`](../std/core.md#stduicells) does this for you |
 
 ## ANSI Styling & Measurement
 

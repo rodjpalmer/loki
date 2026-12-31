@@ -1,5 +1,5 @@
 // apps/noise_fly/country.loki
-// A real place, as apps/geofetch fetched it (std:region): one map of its heights, one of what the ground
+// A real place, as apps/geofetch fetched it (std:earth/region): one map of its heights, one of what the ground
 // is, and its lakes, houses, roads and names, all in the units of the game. settle.loki builds the land
 // from it. Beyond its border the maps go on as in a mirror, so that the land doesn't end in sight.
 //
@@ -8,8 +8,8 @@
 
 import "loki:app";
 import "loki:math";
-import "std:region";
-import "std:geo";
+import "std:earth/region";
+import "std:earth/geo";
 import "std:strings";
 
 float metres = 5.0;                     // in one unit of the game. All that is real is this much smaller

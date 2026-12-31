@@ -1,13 +1,13 @@
 # HOWTO — Maps of the World
 
-[`std:slippy`](../API/media/maps.md) shows a map that you drag and zoom, with pins and tracks on it. [`std:geo`](../API/media/maps.md#stdgeo) reckons with places and works without a window. `loki apps/atlas` is a whole program with both.
+[`std:earth/slippy`](../API/media/maps.md) shows a map that you drag and zoom, with pins and tracks on it. [`std:earth/geo`](../API/media/maps.md#stdearthgeo) reckons with places and works without a window. `loki apps/atlas` is a whole program with both.
 
 ## Show One
 
 ```c
-import "std:geo";
-import "std:slippy";
-import "std:tiles";
+import "std:earth/geo";
+import "std:earth/slippy";
+import "std:earth/tiles";
 
 slippy.View world;
 
@@ -55,7 +55,7 @@ print(walk.name, geo.written_length(geo.length(walk.tracks[0].way)));
 
 ## How High It Is
 
-[`std:terrain`](../API/media/maps.md#stdterrain) knows the height of the ground everywhere. It needs no window, so it works in a tool too:
+[`std:earth/terrain`](../API/media/maps.md#stdearthterrain) knows the height of the ground everywhere. It needs no window, so it works in a tool too:
 
 ```c
 terrain.Terrain land = terrain.open("my-program/1.0 (me@example.com)");
@@ -87,7 +87,7 @@ loki apps/geofetch -- picture mygame/assets/garmisch map.png              a map 
 
 A chunk is a tenth of a degree, up to 11 km, takes about 20 seconds and 0.6 to 4 MB, most of it for a big city or the picture. If a server was busy, the same command again fetches only what is missing. `--only roads,buildings` makes these layers again, and `--layer rock=none` leaves one out.
 
-[`std:region`](../API/media/regions.md) reads them, in metres from the middle of the region:
+[`std:earth/region`](../API/media/regions.md) reads them, in metres from the middle of the region:
 
 ```c
 region.Region here = try region.open("zugspitze");
@@ -105,7 +105,7 @@ for (string s : here.credits()) print(s);                                   // h
 
 Trees of the right sort: look for a model by the `latin` name in the layer `species`, then by `genus`, then `family`, and otherwise take any that suits the kind of the ground, such as `needle forest`.
 
-Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:fauna`](../API/std/core.md#stdfauna) finds a body for each. `apps/noise_fly/wildlife.loki` makes herds and flocks of them.
+Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/core.md#stdlifefauna) finds a body for each. `apps/noise_fly/wildlife.loki` makes herds and flocks of them.
 
 ## Fly over It
 

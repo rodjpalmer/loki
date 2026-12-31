@@ -1,7 +1,7 @@
 // The question that `loki` asks before it runs a bundle that wants more than its own files, in
 // the terminal. ask_ui.loki shows it in a window. ask.odin calls these with cleaned texts.
 
-import "std:forms";
+import "std:ui/forms";
 import "std:strings";
 
 string! ask(string file, string id, string why, string wants) {

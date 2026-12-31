@@ -25,8 +25,8 @@ import t "std:timer";            // reached as t.every(...)
 | `vec2`    | `Vec2` with `add`, `sub`, `scale`, `dot`, `length`, `angle`, `normalized`, `rotated`, `reflect`, `str`; `of`, `zero`, `from_angle`, `distance`, `lerp`, `move_toward` |
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
 | `rig`     | bone trees, quaternions, `Mat4`, FK, 2-bone IK, foot planting, look-at, squash/stretch, breathing, recoil, humanoid & animal gaits |
-| `fauna`   | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
-| `genetics` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:fauna` & `std:shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
+| `fauna`   | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
+| `genetics` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:life/fauna` & `std:art/shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
 | `actions` | named actions from keys, mouse and gamepad: `keys`, `axis`, `stick`, `pressed`, `value`, `take`, `label`; `grace` for the moment after an edge |
@@ -72,7 +72,7 @@ import t "std:timer";            // reached as t.every(...)
 |------------------|--------------|
 | `3d/camera3d`    | cameras for `sdl:g3d`: `first_person`, `third_person`, `chase`, `flight`, `cockpit`, `orbit`, `isometric`, `top_down`...; a `Rig` that follows, glides, shakes and stays out of walls; `pick` |
 | `3d/player3d`    | how things move in 3D: a `Walker` (first and third person: running, jumping, climbing, swimming...), a `Pilot` and a `Racer`, each from the basics to everything |
-| `3d/grid3d`      | maps of `std:procgen` as rooms in 3D: walls, ceilings, pillars, sliding doors, lamps; `move`, `ray` and `sees` in them |
+| `3d/grid3d`      | maps of `std:game/procgen` as rooms in 3D: walls, ceilings, pillars, sliding doors, lamps; `move`, `ray` and `sees` in them |
 | `3d/shooter3d`   | data-driven 3D weapons (hitscan, beams, projectiles, 27 presets, homing, charge-up, alt-fire/Shock Combo, configurable 3D renderer & `std:audio/mixer` audio) |
 | `3d/weapons`     | animated 3D first-person weapon viewmodels (Left/Center/Right handedness, ADS zoom, recoil, reload, switch, walk bob, procedural parts & custom hooks) |
 | `3d/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |

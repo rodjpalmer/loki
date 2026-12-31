@@ -1,6 +1,6 @@
 # HOWTO — A Game on a Grid, in the Terminal and in a Window
 
-Snake, a roguelike or a file browser need no pictures: a grid of letters and coloured squares is enough. With `std:cells` you write such a program once, and it runs in a terminal and in a window. The calls are in [API — `std:cells`](../API/std/core.md#stdcells).
+Snake, a roguelike or a file browser need no pictures: a grid of letters and coloured squares is enough. With `std:ui/cells` you write such a program once, and it runs in a terminal and in a window. The calls are in [API — `std:ui/cells`](../API/std/core.md#stduicells).
 
 `examples/ui/cells` has a menu, Snake and falling blocks: `loki examples/ui/cells` in the terminal, `loki examples/ui/cells/window.loki` in a window.
 
@@ -9,7 +9,7 @@ Snake, a roguelike or a file browser need no pictures: a grid of letters and col
 The game is a class with two methods. It knows nothing about where it is shown. Put it into a file of its own, here `walk.loki`:
 
 ```c
-import "std:cells";
+import "std:ui/cells";
 
 class Walk {
     int x, y;
@@ -40,7 +40,7 @@ class Walk {
 ## In the Terminal
 
 ```c
-import "std:cells";
+import "std:ui/cells";
 import "walk.loki";
 
 void! main() { try cells.play(walk.Walk{ .x = 5, .y = 5 }, 40, 20); }
@@ -51,7 +51,7 @@ Ctrl+C always ends it, and the terminal is as it was before, also after a runtim
 ## In a Window
 
 ```c
-import "std:cells_ui";
+import "std:ui/cells_ui";
 import "walk.loki";
 
 cells_ui.Player player;
@@ -59,13 +59,13 @@ void! init() { player = try cells_ui.player(walk.Walk{ .x = 5, .y = 5 }, 40, 20,
 bool frame(float dt) { return player.frame(dt); }
 ```
 
-These are two programs, as one that imports `std:cells_ui` needs SDL3 and a terminal has none.
+These are two programs, as one that imports `std:ui/cells_ui` needs SDL3 and a terminal has none.
 
 ## Keys
 
 `keys` has the keys that were pressed since the last `update`, in their order. One that is held comes again and again, first after a pause, as in a text field.
 
-A terminal doesn't tell when a key is let go, so the grid doesn't either. For a game that moves a little in each step, keep the direction and let a key change it, as Snake does. A game in which you hold a key to run is better made with [`std:actions`](input.md).
+A terminal doesn't tell when a key is let go, so the grid doesn't either. For a game that moves a little in each step, keep the direction and let a key change it, as Snake does. A game in which you hold a key to run is better made with [`std:game/actions`](input.md).
 
 If two quick presses must both count, keep them in a list and take one for each step: `examples/ui/cells/snake.loki` does this with its turns.
 

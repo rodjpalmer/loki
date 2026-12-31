@@ -1,6 +1,6 @@
-// std:places - finds places by their names, with Nominatim, the search of OpenStreetMap. It needs no window.
+// std:earth/places - finds places by their names, with Nominatim, the search of OpenStreetMap. It needs no window.
 //
-//     import "std:places";
+//     import "std:earth/places";
 //     for (places.Found f : try places.find("Garmisch", "my-program/1.0 (me@example.com)")) print(f.name, geo.written(f.at));
 //
 // Its server is run by volunteers: ask when the user asks, not at every key, and at most once a second. Show
@@ -9,7 +9,7 @@
 
 import "loki:http";
 import "loki:json";
-import "std:geo";
+import "std:earth/geo";
 
 struct Found { string name; geo.Place at; geo.Place[] corners; }            // south-west and north-east
 

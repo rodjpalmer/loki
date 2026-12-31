@@ -1,7 +1,7 @@
-// std:cells_ui - shows a grid of std:cells in a window, and runs its games there.
+// std:ui/cells_ui - shows a grid of std:ui/cells in a window, and runs its games there.
 //
-//     import "std:cells_ui";
-//     import "walk.loki";                                  // has a class Walk: see std:cells
+//     import "std:ui/cells_ui";
+//     import "walk.loki";                                  // has a class Walk: see std:ui/cells
 //
 //     cells_ui.Player player;
 //     void! init() { player = try cells_ui.player(walk.Walk{ .x = 5, .y = 5 }, 40, 20, "Walk"); }
@@ -11,8 +11,8 @@
 // `view.draw(x, y)`, or `view.widget(ctx)` between the other widgets of loki:ui.
 
 import "loki:ui";
-import "std:cells";
-import "std:font";
+import "std:ui/cells";
+import "std:art/font";
 
 // A grid as a picture. Only the cells that changed are drawn again.
 class View {
@@ -87,7 +87,7 @@ void area(int x, int y, int w, int h, int color) {
     fill_rect(x, y, w, h);
 }
 
-// The name that std:cells has for a key, from an event of the window. "": not one
+// The name that std:ui/cells has for a key, from an event of the window. "": not one
 string key_name(Event e) {
     if (e.type == .Text) return e.text == " " || rune_count(e.text) != 1 ? "" : e.text;
     if (e.type != .KeyDown) return "";
@@ -110,7 +110,7 @@ string key_name(Event e) {
     return "";
 }
 
-// Runs a game of std:cells: what `cells.play` is for a terminal
+// Runs a game of std:ui/cells: what `cells.play` is for a terminal
 class Player {
     cells.Game game;
     cells.Grid grid;

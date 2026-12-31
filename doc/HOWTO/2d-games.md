@@ -4,16 +4,16 @@ Three modules do the groundwork of a game seen from the side or from above. They
 
 | | |
 |---|---|
-| [`std:actions`](../API/std/core.md#stdactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
+| [`std:game/actions`](../API/std/core.md#stdgameactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
 | [`std:2d/physics2d`](../API/std/2d.md#std2dphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:2d/camera2d`](../API/std/2d.md#std2dcamera2d) | what part of the world is on the screen |
 
-Pictures for them come from [`std:sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:procgen`](maps-from-a-seed.md) makes up whole levels, and with [`std:nav`](finding-the-way.md) monsters find their way in them. `apps/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
+Pictures for them come from [`std:art/sprites`](sprites.md), and sounds from [`std:audio/sfx`](arcade-sounds.md). [`std:2d/particles2d`](#sparks-dust-and-smoke) adds sparks and smoke, and [`std:tween`](#hits-that-are-felt) makes hits felt. [`std:game/scene`](scenes-and-menus.md) has the title, the pause and their menus. [`std:game/procgen`](maps-from-a-seed.md) makes up whole levels, and with [`std:game/nav`](finding-the-way.md) monsters find their way in them. `apps/platformer` is a whole game with all of them: four levels, enemies, platforms that move. Its rules are in `play.loki`, which has no window, so its tests can play every level to its end. Its music, a tune for each level, is in `tunes.loki`: see [A Tune as Text](music-synth.md#a-tune-as-text).
 
 ## A hero that runs and jumps
 
 ```c
-import "std:actions";
+import "std:game/actions";
 import "std:2d/physics2d";
 import "std:vec2";
 import "sdl:gamepad";
@@ -98,7 +98,7 @@ bool frame(float dt) {
 `label` names a key or button of an action: the gamepad's if that was used last.
 
 ```c
-import "std:actions";
+import "std:game/actions";
 import "sdl:gamepad";
 
 void main() {
@@ -119,7 +119,7 @@ void main() {
 A `Map` asks four functions what is held down: `key`, `mouse`, `held_button` and `stick_at`. Replace them to play back a recording, to let the computer play, or for a test:
 
 ```c
-import "std:actions";
+import "std:game/actions";
 
 test "space jumps" {
     actions.Map does = actions.map_of();
@@ -234,7 +234,7 @@ void main() {
 A world is larger than the window. A `Camera` goes after the hero, and the `View` it makes for each frame turns places in the world into pixels. This is the least of it, with the mouse as the hero's aim:
 
 ```c
-import "std:actions";
+import "std:game/actions";
 import "std:2d/camera2d";
 import "std:2d/physics2d";
 import "std:vec2";

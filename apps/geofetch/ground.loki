@@ -3,9 +3,9 @@
 import "build.loki";
 import "loki:compress";
 import "loki:texture";
-import "std:geo";
-import "std:region";
-import "std:tiles";
+import "std:earth/geo";
+import "std:earth/region";
+import "std:earth/tiles";
 import "trace.loki";
 
 // --- Heights --------------------------------------------------------------------------------

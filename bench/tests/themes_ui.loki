@@ -1,6 +1,6 @@
 import "loki:ui";
 import "loki:ui_themes";
-import "std:themes_ui";
+import "std:ui/themes_ui";
 
 // Draws nothing, and remembers where each text went
 class Nowhere {

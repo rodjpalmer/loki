@@ -1,7 +1,7 @@
 // grove.loki - a wood for foliage.loki: 36 plants of 5 species, drawn with 15 pairs of meshes.
 import "loki:math";
 import "sdl:g3d";
-import "std:3d/foliage";
+import "std:life/foliage";
 
 const int VARIANTS = 3;                         // of each species
 string[] KINDS = ["oak", "birch", "pine", "bush", "fern"];

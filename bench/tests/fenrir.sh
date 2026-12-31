@@ -72,7 +72,7 @@ check "a compile error" "bad.loki:1: unknown function 'oops'" "$(bundle bad.loki
 check "leaves no file" "" "$(ls | grep 'bad.fenrir')"
 
 cat >saved.loki <<'END'
-import "std:saves";
+import "std:game/saves";
 void main() {
     saves.Store s = saves.store("Loki Tests", "Bundle");
     int n = s.load("n", 0) + 1;
@@ -80,7 +80,7 @@ void main() {
 }
 END
 bundle saved.loki >/dev/null
-check "std:saves uses the state" "true 1 state:/ | rc=0" "$(go saved.fenrir)"
+check "std:game/saves uses the state" "true 1 state:/ | rc=0" "$(go saved.fenrir)"
 check "and finds it again" "true 2 state:/ | rc=0" "$(go saved.fenrir)"
 rm -r st
 
@@ -370,7 +370,7 @@ errs() { "$@" 2>&1 >/dev/null </dev/null | tr -d '\r' | tr '\n' '|'; }
 said() { "$@" 2>/dev/null </dev/null | tr -d '\r' | tr '\n' '|'; }
 check "-bastion is locked like the bundle" "$(echo "$locked" | sed 's/ rc=.*//')" "$(said "$loki" -state:st -bastion lock.loki)"
 check "and tells what was denied" "yes" "$(errs "$loki" -state:st -bastion lock.loki | grep -q '\[bastion\] denied Fs_Open .*secret.txt' && echo yes)"
-check "but not that std:saves uses the state" "" "$(errs "$loki" -state:sv -bastion saved.loki)"
+check "but not that std:game/saves uses the state" "" "$(errs "$loki" -state:sv -bastion saved.loki)"
 check "every loader with -bastion" "" "$(plain "$loki" -bastion packed/loaders.loki | diff folder.txt -)"
 check "its state is in the folder" "yes" "$([ -d packed/state ] && echo yes)"
 check "with what the user allows" "one false|two true|" "$(said "$loki" -bastion -bastion:allow-net=127.0.0.1:9 wants)"

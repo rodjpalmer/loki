@@ -1,6 +1,6 @@
-// Modules: `loki:texture` and `std:shiny`
+// Modules: `loki:texture` and `std:art/shiny`
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 int probe() {
     texture.Recipe r = texture.Recipe{ .layers = [
         texture.Layer{ .pattern = .Checker, .across = 2, .colors = [0x000000, 0xFF8000] },

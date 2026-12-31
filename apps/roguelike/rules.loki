@@ -7,8 +7,8 @@
 // each turn has dice of its own, so a saved game needs only the number of the turn.
 
 import "loki:math";
-import "std:nav";
-import "std:procgen";
+import "std:game/nav";
+import "std:game/procgen";
 import "loki:json";
 
 const int FLOORS = 8;           // the crown is on the last one

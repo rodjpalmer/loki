@@ -18,8 +18,8 @@ import "sdl:gamepad";
 import "sdl:audio";
 import "sdl:desktop";
 import "sdl:textures";
-import "std:font";
-import "std:shiny";
+import "std:art/font";
+import "std:art/shiny";
 import "std:vec2";
 
 gpu.Target view;            // 3D is drawn here, then shown with draw_texture
@@ -27,7 +27,7 @@ g3d.Mesh cube;
 g3d.Mesh ball;
 g3d.Mesh pillar;
 g3d.Mesh ground;
-Texture floor_tiles;        // made from recipes of std:shiny: there are no image files
+Texture floor_tiles;        // made from recipes of std:art/shiny: there are no image files
 Texture marble;
 Texture[] sides;            // of the cubes
 gpu.Pipeline wave;          // the custom shader

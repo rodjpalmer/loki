@@ -1,8 +1,8 @@
-// bench/tests/nav.loki - std:nav: routes, flows and sight, checked against each other:
+// bench/tests/nav.loki - std:game/nav: routes, flows and sight, checked against each other:
 //   loki -test bench/tests/nav.loki
 import "loki:math";
-import "std:procgen";
-import "std:nav";
+import "std:game/procgen";
+import "std:game/nav";
 import "std:vec2";
 import "std:2d/physics2d";
 

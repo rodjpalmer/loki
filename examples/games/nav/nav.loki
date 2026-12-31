@@ -1,4 +1,4 @@
-// nav.loki - std:nav in a dark dungeon: rats that find you, and only what you see is lit.
+// nav.loki - std:game/nav in a dark dungeon: rats that find you, and only what you see is lit.
 //
 //   loki examples/games/nav/nav.loki
 //
@@ -10,9 +10,9 @@
 //
 // All rats follow one flow, worked out again only when you come to another cell.
 
-import "std:procgen";
-import "std:nav";
-import "std:font";
+import "std:game/procgen";
+import "std:game/nav";
+import "std:art/font";
 import "std:vec2";
 import "std:2d/physics2d";
 import "std:2d/camera2d";

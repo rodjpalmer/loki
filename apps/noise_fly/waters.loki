@@ -9,7 +9,7 @@ import "std:vec3";
 import "terrain";
 import "look";
 import "skies";
-import "std:weather";
+import "std:game/weather";
 
 water.Surface surface;
 terrain.TerrainConfig land;

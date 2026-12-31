@@ -1,6 +1,6 @@
 // examples/2d/shiny/shiny.loki
 //
-// Interactive gallery for every category, sub-category, and recipe in std:shiny.
+// Interactive gallery for every category, sub-category, and recipe in std:art/shiny.
 //
 //     loki examples/2d/shiny/shiny.loki          (from the repository root)
 //
@@ -12,7 +12,7 @@
 
 import "sdl:textures";
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 
 Font letters = builtin_font();
 

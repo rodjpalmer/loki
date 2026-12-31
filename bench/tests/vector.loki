@@ -1,7 +1,7 @@
 // loki:vector: paths, fills, strokes, the tree, and what is under the mouse
 import "loki:vector";
 import "loki:texture";
-import "std:font";
+import "std:art/font";
 
 vector.Scene small(int w = 20, int h = 20) { return vector.scene(w, h, 0xffffff); }
 int at(vector.Scene s, int x, int y) { return s.image(int(s.w), int(s.h)).color(x, y); }

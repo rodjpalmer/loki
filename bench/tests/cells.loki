@@ -1,4 +1,4 @@
-import "std:cells";
+import "std:ui/cells";
 import "std:strings";
 import "loki:term";
 import "loki:themes";

@@ -2,12 +2,12 @@
 //
 //   loki -test apps/dungeon/rules.loki          a computer player goes down all six floors
 //
-// The maps are those of std:procgen, std:3d/grid3d makes rooms of them, and std:nav finds the way for the
+// The maps are those of std:game/procgen, std:3d/grid3d makes rooms of them, and std:game/nav finds the way for the
 // monsters. All that flies, theirs as well as yours, is from std:3d/shooter3d.
 
 import "loki:math";
-import "std:nav";
-import "std:procgen";
+import "std:game/nav";
+import "std:game/procgen";
 import "std:vec2";
 import "std:vec3";
 import "std:3d/grid3d";

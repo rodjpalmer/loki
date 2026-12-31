@@ -33,7 +33,7 @@ TEXTURE_MODULE :: `
 //     texture.Image c = texture.chunk(r, 5, -3, 128);   // a piece of an endless plane
 //     texture.Image[] d = texture.frames(r, 256, 16);   // its loop, for layers that move
 //
-// Ready-made recipes are in std:shiny; sdl:textures puts an Image on the screen.
+// Ready-made recipes are in std:art/shiny; sdl:textures puts an Image on the screen.
 // Fields left at 0 mean the default in brackets.
 
 enum Pattern {

@@ -1,6 +1,6 @@
 # HOWTO — Sprites without Image Files
 
-`std:sprites` makes pixel art in three ways: from rows of text, drawn by code, and made up from a seed. All of them can be shaded, outlined and recoloured. The calls are in [API — `std:sprites`](../API/std/core.md#stdsprites).
+`std:art/sprites` makes pixel art in three ways: from rows of text, drawn by code, and made up from a seed. All of them can be shaded, outlined and recoloured. The calls are in [API — `std:art/sprites`](../API/std/core.md#stdartsprites).
 
 `examples/2d/sprites/sprites.loki` shows hundreds of them. Point at one, and it shows the call that makes it. `apps/platformer` has its hero as text and everything else from seeds.
 
@@ -9,7 +9,7 @@
 A `Sprite` knows nothing of windows. `image()` makes a picture of it, and `sdl:textures` a texture of that.
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 import "sdl:textures";
 
 Event ev = {};
@@ -50,7 +50,7 @@ Draw them at a whole number of times their size, or some pixels come out wider t
 Each character is a cell. `0` to `9` and `a` to `f` are the 16 colours of PICO-8, and everything else is clear.
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 
 void main() {
     sprites.Sprite heart = sprites.text([
@@ -86,7 +86,7 @@ void main() {
 The same number always gives the same picture, on every system. So a save file only needs the number.
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 
 void main() {
     sprites.Sprite any = sprites.monster(42);                   // of any kind, 16 x 16
@@ -106,7 +106,7 @@ void main() {
 What changes a whole sprite returns a new one, so one drawing gives many:
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 
 void main() {
     sprites.Sprite foe = sprites.monster(12);
@@ -123,7 +123,7 @@ void main() {
 ## Drawn by Code
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 
 void main() {
     sprites.Sprite s = sprites.blank(16, 16);
@@ -144,7 +144,7 @@ void main() {
 Put all sprites of a game in one `sheet`, and draw parts of its texture. That is faster than a texture for each, and there is only one to free.
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 import "sdl:textures";
 
 Event ev = {};

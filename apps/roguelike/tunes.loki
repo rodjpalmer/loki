@@ -8,7 +8,7 @@
 import "loki:audio";
 import "loki:math";
 import "std:audio/mixer";
-import "std:procgen";
+import "std:game/procgen";
 
 enum Part { Pad, Bass, Pluck, Lead, Drum }
 const int PARTS = 5;

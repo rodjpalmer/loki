@@ -94,14 +94,14 @@ std/              the std collection: strings, slices, path, set, queue, signal,
 doc/JIT.md        how the x86-64 numeric JIT works and what it compiles
 doc/API/          every module's calls, one page each
 doc/HOWTO/        guides with complete example scripts
-apps/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:shiny; nine worlds are saved where you left them
+apps/daft/    a voxel sandbox to dig and build in, with day and night, rain and snow, whose blocks can wear any texture set of std:art/shiny; nine worlds are saved where you left them
 apps/atlas/    a map of the world to drag and zoom: streets, hills or from space, finding places, pins that stay, walks from GPX files with their heights, and what was seen works without a network
 apps/geofetch/ pieces of the real world for your games, for any place: heights, land cover, water, roads, buildings, names, climate, rock and plants, in files that need no network
 apps/dungeon/  Emberdeep, a first-person dungeon: six floors from a seed, five weapons, monsters as billboards, a king at the end, and a bot that plays it in the tests
 apps/heist/    a small game of sneaking: an opening, talks and guards as scripts that wait (std:coro)
 apps/loderunner/  a Lode Runner style game (three levels, digging, guards; every picture and sound is generated)
 apps/midi/     a player for MIDI files on instruments that are all computed: the notes roll by, with mute, solo, volume and another instrument for each channel, speed, transposing, karaoke, playlists, and saving as a WAV
-apps/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through; and real places, as apps/geofetch fetched them: the Zugspitze with its towns, lakes and lifts comes with it
+apps/noise_fly/  an endless 3D flight over four worlds made of noise, streamed by spawned functions: lakes, lava, neon, about thirty generated materials, mirrors, shadows and weather, and a land for each of the 33 texture sets of std:art/shiny, with water, lava and neon that move, and plants of its own: cacti, palms, corals, giant mushrooms, crystals; and a neon city of avenues, parks and towers; with halls, gates, arches and ruins carved by loki:csg to fly through; and real places, as apps/geofetch fetched them: the Zugspitze with its towns, lakes and lifts comes with it
 apps/platformer/  a 2D platformer with shooting: four levels as text, enemies, platforms that move, a tune for each level, title and pause, and tests that play each level to its end
 apps/roguelike/  The Crown Below: eight floors from a seed, turns, eight kinds of monsters, a saved game, music from the seed, and a bot that plays it in the tests
 apps/solitaire/  Klondike with cards, felt and card backs drawn by the program: dragging, undo and redo, hints, auto-complete, statistics and a game that is still there the next day
@@ -113,13 +113,13 @@ examples/data/files/   lists, writes and deletes files through loki:fs
 examples/net/chat/    a chat server and its clients, over loki:net
 examples/data/saving/  saves a game as JSON and as binary, and loads it back
 examples/lang/types/   one save and load for every type, through type_of
-examples/cli/term/     argument parsing, colours and widgets in a terminal, and the themes of std:tui
+examples/cli/term/     argument parsing, colours and widgets in a terminal, and the themes of std:ui/tui
 examples/ui/cells/   Snake and falling blocks on a grid of letters, the same in a terminal and in a window
 examples/ui/forms/   a form for the fields of a struct, in the terminal and in a window
 examples/data/queries/    SQL and columnar tables, queries over them, and statistics
 examples/net/mqtt_data/  stores JSON messages from MQTT in a columnar table
 examples/3d/csg/     a TrenchBroom level to walk through, with a monument of joined and cut solids
-examples/2d/shiny/   every generated texture of std:shiny as a picture, a tile and an endless plane; water, lava, neon and others move
+examples/2d/shiny/   every generated texture of std:art/shiny as a picture, a tile and an endless plane; water, lava, neon and others move
 examples/3d/effects/ a street at night: normal and glow maps, wet ground that reflects, rain, snow, sparks, bloom
 examples/runtime/plugins/  scripts that run in their own VMs, with one that breaks
 examples/lang/generators/  primes without end, permutations, the lines of a file, and a sort to watch, with yield
@@ -127,12 +127,12 @@ examples/games/pathfinding/  A* with the queues, sets and signals of std
 examples/cli/words/    counts words in the files that you name, also as a locked bundle
 examples/runtime/permissions/  a bundle that asks the user before it goes online, and works without
 examples/runtime/sandbox/  mods that are locked into a folder with a policy
-examples/2d/sprites/  monsters, ships and items as pixel art that std:sprites makes up from seeds
-examples/games/procgen/  rooms, caves and mines that std:procgen makes up from seeds, and what is scattered in them
-examples/games/nav/  rats that find you in a dark dungeon: std:nav
+examples/2d/sprites/  monsters, ships and items as pixel art that std:art/sprites makes up from seeds
+examples/games/procgen/  rooms, caves and mines that std:game/procgen makes up from seeds, and what is scattered in them
+examples/games/nav/  rats that find you in a dark dungeon: std:game/nav
 examples/audio/gm/      the 128 instruments and the drums of General MIDI, to click through and play
 examples/audio/sfx/     every sound of std:audio/sfx and variations of each, to click through
-examples/2d/fonts/    the letters of std:font, and what weight, width, slant and outline do to them
+examples/2d/fonts/    the letters of std:art/font, and what weight, width, slant and outline do to them
 examples/2d/particles/  every kind of std:2d/particles2d, over and over, and as a trail behind the mouse
 examples/lang/asm/     x86-64 JIT assembly, SSE2 floating point, and standalone ELF64/PE64 demo (asm.loki)
 examples/audio/synth/   a tune from tracker patterns with a playable keyboard; FM and strings; physical percussion; an effects rack; motors, weather and voices
@@ -414,7 +414,7 @@ s[0:4]                     // runtime error: that would cut the family emoji in 
 - **Source files must be valid UTF-8.** Escapes: `\u00e9`, `\U0001F600`, and `\x41` (one raw byte).
 - **Iterating runes over invalid bytes gives U+FFFD,** one per bad byte, as in Odin. `utf8_valid(s)` checks a string.
 - **Characters follow Unicode's extended grapheme cluster rules (UAX #29)**, using Odin's `core:unicode/utf8` grapheme iterator: emoji modifiers and ZWJ sequences, flags, combining marks, Hangul and Indic conjuncts.
-- **To draw this text, use a font that has it:** `load_font` or [`std:font`](doc/HOWTO/text-and-fonts.md) (below). `builtin_font()` is ASCII-only.
+- **To draw this text, use a font that has it:** `load_font` or [`std:art/font`](doc/HOWTO/text-and-fonts.md) (below). `builtin_font()` is ASCII-only.
 
 ### Binary: bytes
 
@@ -979,7 +979,7 @@ Scripts get a global API for the basics, and modules for everything else:
 | `import "sdl:desktop";` | clipboard, message boxes (with buttons), file and folder dialogs, fullscreen, window size, position, opacity and icon, display size, scale and refresh rate, open URL, platform, locale, battery |
 | `import "sdl:files";` | read and write text files, list and find, make, remove, rename and copy, size and date, a per-user save folder |
 | `import "sdl:gpu";` | SDL_GPU: SPIR-V shaders, pipelines, vertex and index buffers, uniforms, textures, render targets with MSAA, passes |
-| `import "sdl:textures";` | textures from the recipes of `loki:texture` and `std:shiny`: `image`, `tile`, `chunk`, and `maps` (colour, normals and glow for 3D) |
+| `import "sdl:textures";` | textures from the recipes of `loki:texture` and `std:art/shiny`: `image`, `tile`, `chunk`, and `maps` (colour, normals and glow for 3D) |
 | `import "sdl:g3d";` | 3D on sdl:gpu: cube, box, plane, sphere, cylinder, cone, capsule, ring, torus, OBJ and glTF files, your own meshes with a `Builder`; camera (perspective or ortho), sun, ambient, 8 point lights, fog; billboards; see-through things sorted; lit, unlit, textured, transparent and wireframe materials; normal maps, glow and reflections, only for materials that ask; soft shadows of the sun; lines and grids; `project()` for labels |
 | `import "sdl:effects";` | dust, snow, rain, embers and sparks around the camera, and bloom, vignette, grading, grain and scanlines over the finished picture; all on the GPU |
 
@@ -993,7 +993,7 @@ Each module's source is its documentation: the declarations, with comments, are 
 | Input | `poll_event(Event e)`, `key_down(Key)`, `mouse_x()`, `mouse_y()`, `mouse_down(button)` |
 | Time | `time()` (seconds since SDL started), `sleep(ms)` |
 | Drawing | `set_color(r, g, b, a)`, `set_blend(Blend)`, `set_scale(sx, sy)`, `clear()`, `present()`, `draw_point`, `draw_line`, `draw_rect`, `fill_rect`, rounded rectangles, circles, triangles, gradients, `set_clip_rect` |
-| Fonts | `load_font(path, size)` (TTF/OTF), `builtin_font()` (8×8, ASCII only), `add_fallback_font(f, fallback)`; a `Font` has `draw(s, x, y, color, alpha, scale)`, `center`, `right`, `width(s)`, `height(s)`, `line_height()`, `wrap(s, wide)`, `picture(s)`, `free()`, like a `font.Face` of `std:font` |
+| Fonts | `load_font(path, size)` (TTF/OTF), `builtin_font()` (8×8, ASCII only), `add_fallback_font(f, fallback)`; a `Font` has `draw(s, x, y, color, alpha, scale)`, `center`, `right`, `width(s)`, `height(s)`, `line_height()`, `wrap(s, wide)`, `picture(s)`, `free()`, like a `font.Face` of `std:art/font` |
 | Textures | `load_texture(path)` (PNG, JPG, BMP, …), `free_texture`, `draw_texture(t, x, y, w, h)`, `draw_texture_ex(t, sx, sy, sw, sh, x, y, w, h, angle, flip_x)`, `tint_texture`, `smooth_texture`; `create_canvas(w, h)` and `set_target(t)` draw into a texture |
 | Sound | `load_sound(path)` (WAV, OGG), `free_sound`, `play_sound`, `stop_sound`, `sound_volume(s, gain)`, on the same mixer as `sdl:audio` |
 | Types | `enum Key`, `enum EventType`, `class Event`, `enum Blend`, `class Texture { int id, w, h; }`, `class Sound` |
@@ -1038,7 +1038,7 @@ add_fallback_font(ui, emoji);
 ui.draw("Score: 100 点 🎉", 10, 10);
 ```
 
-Loki doesn't ship font files. [`std:font`](doc/HOWTO/text-and-fonts.md#letters-made-by-code) makes letters by code instead: Western European ones, in any size, plain, with feet, all as wide or with an outline. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
+Loki doesn't ship font files. [`std:art/font`](doc/HOWTO/text-and-fonts.md#letters-made-by-code) makes letters by code instead: Western European ones, in any size, plain, with feet, all as wide or with an outline. The demos use a `font.ttf` in their folder if you put one there, and otherwise the built-in font.
 
 ### 3D
 
@@ -1355,7 +1355,7 @@ net.Connection client = try server.accept();                // waits for a clien
 | [`loki:regex`](doc/API/data/regex.md) | find, replace and split with regular expressions |
 | [`loki:encode`](doc/API/data/encode.md) | base64, hex, CSV, INI, CRC32, SHA-256, BLAKE2b |
 | [`loki:compress`](doc/API/data/compress.md) | LZ4, zlib and gzip |
-| [`loki:texture`](doc/API/media/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:shiny` |
+| [`loki:texture`](doc/API/media/texture.md) | pictures from recipes, without image files: single ones, seamless tiles, chunks of an endless plane. Ready-made recipes are in `std:art/shiny` |
 | [`loki:vector`](doc/API/media/vector.md) | drawings of paths, curves, texts and gradients, sharp at any size, whose parts can be moved and clicked. Reads SVG |
 | [`loki:stats`](doc/API/data/stats.md) | statistics of `float[]`: quantiles, histograms, line fits, and summaries that merge |
 | [`loki:tokens`](doc/API/data/tokens.md) | a tokenizer for small languages of your own: say what comments, texts and symbols look like |
@@ -1373,7 +1373,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:sys`](doc/API/sys/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/runtime/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
 | [the bastion](doc/API/runtime/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
-| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:tui`](doc/API/std/core.md#stdtui) has them with themes, [`std:cells`](doc/API/std/core.md#stdcells) runs games there, and [`std:forms`](doc/API/std/core.md#stdforms) asks for the fields of a struct |
+| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:ui/tui`](doc/API/std/core.md#stduitui) has them with themes, [`std:ui/cells`](doc/API/std/core.md#stduicells) runs games there, and [`std:ui/forms`](doc/API/std/core.md#stduiforms) asks for the fields of a struct |
 | [`loki:markdown`](doc/API/data/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |

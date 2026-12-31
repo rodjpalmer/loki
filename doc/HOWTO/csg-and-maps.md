@@ -2,7 +2,7 @@
 
 `loki:csg` combines an OpenSCAD-inspired `f64` CSG modeler with a Quake / TrenchBroom `.map` loader, raycasting, Quake-style capsule collision, and `.obj` / binary `.stl` export. Every function is listed in [API — `loki:csg`](../API/media/csg.md).
 
-See [examples/3d/csg/csg.loki](../../examples/3d/csg/csg.loki) for a complete playable 3D arena combining a TrenchBroom `.map` level, procedural `std:shiny` textures, an OpenSCAD CSG monument, first-person `move_and_slide` movement, raycasting, triggers, and live `.obj`/`.stl` export.
+See [examples/3d/csg/csg.loki](../../examples/3d/csg/csg.loki) for a complete playable 3D arena combining a TrenchBroom `.map` level, procedural `std:art/shiny` textures, an OpenSCAD CSG monument, first-person `move_and_slide` movement, raycasting, triggers, and live `.obj`/`.stl` export.
 
 ## 1. OpenSCAD-Style Parametric Modeling & Export
 
@@ -41,7 +41,7 @@ g3d.Model build_model(csg.MeshData[] parts) {
     g3d.ModelPart[] mp = make(g3d.ModelPart[], 0);
     for (int i = 0; i < parts.len; i++) {
         g3d.Mesh mesh = g3d.mesh(parts[i].vertices, parts[i].indices);
-        g3d.Material mat = g3d.material(210, 215, 225); // or resolve via std:shiny!
+        g3d.Material mat = g3d.material(210, 215, 225); // or resolve via std:art/shiny!
         mp.push(g3d.ModelPart{ .name = parts[i].material, .mesh = mesh, .material = mat });
     }
     return g3d.Model{ .parts = mp };

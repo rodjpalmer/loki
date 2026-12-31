@@ -12,10 +12,10 @@ import "glider";
 import "sound";
 import "look";
 import "sets";
-import "std:font";
-import "std:weather";
+import "std:art/font";
+import "std:game/weather";
 import "skies";
-import "std:shiny";
+import "std:art/shiny";
 import "country";
 import "horizon";
 
@@ -414,7 +414,7 @@ void draw_tuning_drawer(float dt, TuningState st) {
                 st.theme_changed = true;
             }
 
-            // Its own textures, or those of a sub-category of std:shiny
+            // Its own textures, or those of a sub-category of std:art/shiny
             string[] mains = ["(the world's own)"];
             for (string c : shiny.categories()) mains.push(c);
             int main_now = 0;

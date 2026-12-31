@@ -1,6 +1,6 @@
-// std:3d/foliage - Procedural 3D L-system trees, plants, and foliage for zero-asset games.
+// std:life/foliage - Procedural 3D L-system trees, plants, and foliage for zero-asset games.
 //
-//     import "std:3d/foliage";
+//     import "std:life/foliage";
 //     import "sdl:g3d";
 //
 //     foliage.Plant p = foliage.oak(42);
@@ -1673,7 +1673,7 @@ texture.Recipe frond_recipe(int dark = 0x266624, int light = 0x6AB03A, int seed 
 string to_obj(Plant p, string name = "") {
     string label = name.len > 0 ? name : p.species;
     string[] out = make(string[], 0);
-    out.push("# std:3d/foliage procedural L-system export: " + label + " (seed=" + string(p.seed) + ", lod=" + string(p.lod) + ")\n");
+    out.push("# std:life/foliage procedural L-system export: " + label + " (seed=" + string(p.seed) + ", lod=" + string(p.lod) + ")\n");
     out.push("o " + label + "\n");
 
     int v_offset = 1;

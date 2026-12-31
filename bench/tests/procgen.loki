@@ -1,6 +1,6 @@
-// bench/tests/procgen.loki - std:procgen: what it promises, for many seeds:
+// bench/tests/procgen.loki - std:game/procgen: what it promises, for many seeds:
 //   loki -test bench/tests/procgen.loki
-import "std:procgen";
+import "std:game/procgen";
 import "std:vec2";
 import "std:2d/physics2d";
 

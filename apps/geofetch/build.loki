@@ -8,10 +8,10 @@ import "loki:http";
 import "loki:time";
 import "loki:toml";
 import osm_map "osm.loki";
-import "std:geo";
-import "std:places";
-import "std:region";
-import "std:terrain";
+import "std:earth/geo";
+import "std:earth/places";
+import "std:earth/region";
+import "std:earth/terrain";
 
 const string AGENT = "loki-geofetch/1.0";
 

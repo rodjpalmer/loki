@@ -12,17 +12,17 @@
 import "loki:audio";
 import "loki:texture";
 import "sdl:textures";          // makes pictures from recipes: there are no image files
-import "std:actions";
+import "std:game/actions";
 import "std:2d/camera2d";
-import "std:font";
+import "std:art/font";
 import "std:audio/mixer";
 import "std:2d/particles2d";
 import "std:2d/popups";
-import "std:saves";
-import "std:scene";
+import "std:game/saves";
+import "std:game/scene";
 import "std:audio/sfx";
-import "std:shiny";
-import "std:sprites";
+import "std:art/shiny";
+import "std:art/sprites";
 import "std:tween";
 import "std:vec2";
 

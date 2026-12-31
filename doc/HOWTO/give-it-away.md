@@ -60,7 +60,7 @@ bool! frame(float dt) {
 void! save(int score) { try app.state.write_text("best.txt", string(score)); }
 ```
 
-`std:saves` keeps [settings and saved games](file-io.md#settings-and-saved-games) in the state of a bundle by itself.
+`std:game/saves` keeps [settings and saved games](file-io.md#settings-and-saved-games) in the state of a bundle by itself.
 
 `load_texture("hero.png")` would work in your folder and give `.Denied` in the bundle.
 

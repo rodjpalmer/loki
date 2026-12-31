@@ -3,7 +3,7 @@
 import "loki:compress";
 import "loki:encode";
 import "loki:texture";
-import "std:region";
+import "std:earth/region";
 
 const map[string]int COLORS = {"unknown": 0xb8b8a8, "forest": 0x4f7a45, "needle forest": 0x3b6644, "leaf forest": 0x669148, "mixed forest": 0x507c46, "mangrove": 0x4a7a5c,
     "scrub": 0x8fa35e, "grass": 0xb5cb82, "moss": 0xaab88c, "wetland": 0x8fb39a, "crops": 0xe0d28e, "orchard": 0xa9c46c, "vineyard": 0xb5b45e,

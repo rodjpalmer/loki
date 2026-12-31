@@ -1,4 +1,4 @@
-import "std:cells_ui";
+import "std:ui/cells_ui";
 
 test "a cell is twice as high as wide, and a letter fits it" {
     cells_ui.View v = cells_ui.View{};

@@ -1,7 +1,7 @@
-// bench/tests/saves.loki - std:saves, in a folder of its own that it removes again:
+// bench/tests/saves.loki - std:game/saves, in a folder of its own that it removes again:
 //   loki -test bench/tests/saves.loki
 import "sdl:files";
-import "std:saves";
+import "std:game/saves";
 
 const string DIR = "saves_test_folder";
 struct Old { int music; }

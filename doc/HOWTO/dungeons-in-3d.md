@@ -1,6 +1,6 @@
 # HOWTO — Dungeons in 3D
 
-`std:3d/grid3d` turns a map of characters into rooms that one can walk through: walls, floors, ceilings, pillars, doors that slide up, and lamps. It also says what is in the way of a hero, a shot or a look. `sdl:g3d` puts pictures into them that turn to the player, so monsters and things can come from [`std:sprites`](sprites.md). The calls are in [API — `std:3d/grid3d`](../API/std/3d.md#std3dgrid3d) and [API — `sdl:g3d`](../API/sdl/g3d.md#billboards).
+`std:3d/grid3d` turns a map of characters into rooms that one can walk through: walls, floors, ceilings, pillars, doors that slide up, and lamps. It also says what is in the way of a hero, a shot or a look. `sdl:g3d` puts pictures into them that turn to the player, so monsters and things can come from [`std:art/sprites`](sprites.md). The calls are in [API — `std:3d/grid3d`](../API/std/3d.md#std3dgrid3d) and [API — `sdl:g3d`](../API/sdl/g3d.md#billboards).
 
 `apps/dungeon/dungeon.loki` is a whole game with all of this: six floors from a seed, five weapons and a king at the end.
 
@@ -11,11 +11,11 @@ import "loki:texture";
 import "sdl:g3d";
 import "sdl:input";
 import "sdl:textures";
-import "std:procgen";
-import "std:shiny";
-import "std:sprites";
+import "std:game/procgen";
+import "std:art/shiny";
+import "std:art/sprites";
 import "std:vec3";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/camera3d";
 import "std:3d/grid3d";
 import "std:3d/player3d";
@@ -138,7 +138,7 @@ void sparks() { gfx.draw_particles(shots); }
 void shutdown() { w.free(); }
 ```
 
-Column `x` and row `y` of the map are at `place.at(spot)`, and `place.spot(pos)` goes back. So `std:nav` works as it does in 2D: ask it for the next cell with `place.spot(monster)`, and walk towards the `at` of that.
+Column `x` and row `y` of the map are at `place.at(spot)`, and `place.spot(pos)` goes back. So `std:game/nav` works as it does in 2D: ask it for the next cell with `place.spot(monster)`, and walk towards the `at` of that.
 
 ## Rooms That Differ
 
@@ -148,7 +148,7 @@ Do this between `on` and `pieces`:
 - `place.paint(room, 1)`: another skin. Each `Piece` says which `skin` it is for, so look its material up in a list.
 - `grid3d.on(level, grid3d.shape() with { cell = 3, high = 3.5 })`: other sizes. `shade` makes the corners darker, `roof = false` leaves out the ceilings, and `solid`, `doors` and `posts` name other characters.
 
-Pillars are the letter `I` in the map: `level.set(x, y, 'I')` before `on`. For `std:nav` they are floor, so give them a price: `ground.price('I', 8)`.
+Pillars are the letter `I` in the map: `level.set(x, y, 'I')` before `on`. For `std:game/nav` they are floor, so give them a price: `ground.price('I', 8)`.
 
 A door opens for whoever is in the list that `update` gets. Put the monsters into it, if they may open doors, and set `door.locked = true` for one that needs a key.
 
@@ -158,7 +158,7 @@ A door opens for whoever is in the list that `update` gets. Put the monsters int
 
 ```c
 import "sdl:g3d";
-import "std:sprites";
+import "std:art/sprites";
 
 // One of many in a sheet, that looks the way it walks
 void draw_monster(sprites.Part p, Texture sheet, float x, float z, bool to_the_left) {

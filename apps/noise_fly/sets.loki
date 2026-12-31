@@ -1,10 +1,10 @@
 // apps/noise_fly/sets.loki
-// A world for each sub-category of std:shiny ([ and ] step through them): which
+// A world for each sub-category of std:art/shiny ([ and ] step through them): which
 // shape of land suits it, under which sky, and which of its textures goes where.
 // No graphics here:  loki -test apps/noise_fly/sets.loki
 
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 import "terrain";
 import "prefabs";
 

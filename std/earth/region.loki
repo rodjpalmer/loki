@@ -1,7 +1,7 @@
-// std:region - pieces of the real world for games: heights, land cover, water, roads, buildings, names.
+// std:earth/region - pieces of the real world for games: heights, land cover, water, roads, buildings, names.
 // It needs no window and no network. apps/geofetch makes them; the format is in doc/API/media/regions.md.
 //
-//     import "std:region";
+//     import "std:earth/region";
 //     region.Region here = try region.open("zugspitze");      // a folder in assets
 //     float y = here.height(120, -300);                       // 120 m east and 300 m north of its start
 //     for (region.Chunk c : here.around(0, 0, 5000)) {
@@ -16,7 +16,7 @@ import "loki:encode";
 import "loki:json";
 import "loki:texture";
 import "loki:toml";
-import "std:geo";
+import "std:earth/geo";
 
 const int FULL = 1000000;               // a chunk is so many units wide and high
 const float DEGREES = 0.1;

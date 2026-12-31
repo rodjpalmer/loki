@@ -1,6 +1,6 @@
-// Modules: routes, flows for crowds, and sight on a grid: `std:nav`
-import "std:procgen";
-import "std:nav";
+// Modules: routes, flows for crowds, and sight on a grid: `std:game/nav`
+import "std:game/procgen";
+import "std:game/nav";
 int probe() {
     procgen.Map m = procgen.rooms(40, 30, 5);
     nav.Ground g = nav.on(m);

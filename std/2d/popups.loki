@@ -3,7 +3,7 @@
 //
 //     import "std:2d/popups";
 //     popups.Popups pops = popups.popups();
-//     pops.face = font.face(28);                       // of std:font, or any other font
+//     pops.face = font.face(28);                       // of std:art/font, or any other font
 //     ...
 //     pops.add("-3", foe.pos, 0xff6060);
 //     pops.tally("coins", 1, coin.pos, 0xffe26e);      // quickly one after the other: "+1", "+2", "+3"
@@ -14,7 +14,7 @@
 // Only draw() needs a window.
 
 import "loki:math";
-import "std:font";
+import "std:art/font";
 import "std:vec2";
 import "camera2d";
 

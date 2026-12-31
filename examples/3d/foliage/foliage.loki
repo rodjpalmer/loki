@@ -23,8 +23,8 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
 import "std:3d/camera3d";
-import "std:3d/foliage";
-import "std:shiny";
+import "std:life/foliage";
+import "std:art/shiny";
 import "std:vec3";
 import "grove.loki";
 
@@ -176,7 +176,7 @@ void export_obj() {
 }
 
 bool! init() {
-    try window_open_3d("std:3d/foliage — Procedural L-System Trees & Foliage Studio", 1200, 720);
+    try window_open_3d("std:life/foliage — Procedural L-System Trees & Foliage Studio", 1200, 720);
     view = try gpu.window_target(4);
 
     shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
@@ -315,10 +315,10 @@ bool frame(float dt) {
     set_color(10, 14, 22, 195);
     fill_rect(14, 12, 940, 76);
     if (grove_mode) {
-        letters.draw("std:3d/foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 20, 0xF0F8FF);
+        letters.draw("std:life/foliage - MIXED PROCEDURAL GROVE (36 trees/shrubs/ferns from 15 LOD-1 variants)", 24, 20, 0xF0F8FF);
     } else {
         foliage.Plant p = cur_plant;
-        letters.draw(format("std:3d/foliage  |  {} ({}/{})  |  seed={}  LOD={}  style={}",
+        letters.draw(format("std:life/foliage  |  {} ({}/{})  |  seed={}  LOD={}  style={}",
                             p.species, spec_idx + 1, all_species.len, seed, lod, style_name(style_override)), 24, 20, 0xF0F8FF);
         letters.draw(format("Branches: {}  |  Foliage pieces: {}  |  Triangles: {} wood + {} leaf  |  Height: {:.1f}m  |  Colliders: {}",
                             p.branch_count, p.leaf_count, p.wood.triangle_count, p.leaves.triangle_count, p.height, p.colliders.len), 24, 42, 0xA8E4B0);

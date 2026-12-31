@@ -1,7 +1,7 @@
-// std:shiny - ready-made recipes, pipeable combinators, themed sub-categories,
+// std:art/shiny - ready-made recipes, pipeable combinators, themed sub-categories,
 // and matched BiomeSet kits for loki:texture.
 //
-//     import "std:shiny";
+//     import "std:art/shiny";
 //     import "loki:texture";
 //     texture.Image wall = texture.tile(shiny.bricks() |> shiny.mossy(0.4) |> shiny.wet(0.3), 256);
 //     shiny.BiomeSet des = shiny.biome("desert", 42);

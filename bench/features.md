@@ -98,32 +98,32 @@ How many work:
 |---|:-:|:-:|:-:|:-:|
 | `import` of a file | yes | compiled | yes | yes |
 | the `std:` collection | yes | yes | yes | yes |
-| named actions from keys, mouse and gamepad: `std:actions` | yes | yes | yes | yes |
+| named actions from keys, mouse and gamepad: `std:game/actions` | yes | yes | yes | yes |
 | the camera of a 2D game: `std:2d/camera2d` | yes | yes | yes | yes |
 | 3D cameras: `std:3d/camera3d`, on `sdl:g3d` | yes | yes | yes | yes |
 | scripts that wait: `std:coro`, and `yield;` | yes | yes | yes | yes |
-| generated plants: `std:3d/foliage` | yes | yes | yes | yes |
-| a font made by code, in any size and weight: `std:font` | yes | yes | yes | yes |
+| generated plants: `std:life/foliage` | yes | yes | yes | yes |
+| a font made by code, in any size and weight: `std:art/font` | yes | yes | yes | yes |
 | a map as rooms in 3D, with doors and lamps: `std:3d/grid3d` | yes | yes | yes | yes |
 | ground cover: `std:3d/groundcover`, grass and reeds as `g3d.Copies` | yes | yes | yes | yes |
 | buses and shared tracks: `std:audio/mixer` | yes | yes | yes | yes |
 | generic classes of `std:`: set, signal and queue, and `std:path`, `std:slices` | yes | yes | yes | yes |
-| routes, flows for crowds, and sight on a grid: `std:nav` | yes | yes | yes | yes |
+| routes, flows for crowds, and sight on a grid: `std:game/nav` | yes | yes | yes | yes |
 | bursts, trails and rings for 2D games: `std:2d/particles2d` | yes | yes | yes | yes |
 | boxes, circles and tiles to bump into: `std:2d/physics2d` | yes | yes | yes | yes |
 | 3D movement: `std:3d/player3d`, on foot, flying and racing | yes | yes | yes | yes |
 | numbers that rise and fade, for 2D games: `std:2d/popups` | yes | yes | yes | yes |
-| maps from a seed, rooms, caves and mines: `std:procgen` | yes | yes | yes | yes |
-| settings, high scores and saved games: `std:saves` | yes | yes | yes | yes |
-| scenes with fades, and menus: `std:scene` | yes | yes | yes | yes |
+| maps from a seed, rooms, caves and mines: `std:game/procgen` | yes | yes | yes | yes |
+| settings, high scores and saved games: `std:game/saves` | yes | yes | yes | yes |
+| scenes with fades, and menus: `std:game/scene` | yes | yes | yes | yes |
 | music as text: `std:audio/score`, on `loki:audio` | yes | yes | yes | yes |
 | arcade sounds from recipes: `std:audio/sfx` | yes | yes | yes | yes |
 | a sky from the weather, and its sounds: `std:3d/sky` | yes | yes | yes | yes |
-| pixel art from text and from seeds: `std:sprites` | yes | yes | yes | yes |
+| pixel art from text and from seeds: `std:art/sprites` | yes | yes | yes | yes |
 | tweens, springs, hitstop and flashes for games: `std:tween` | yes | yes | yes | yes |
 | vectors and curves of `std:`: vec2, vec3 and spline | yes | yes | yes | yes |
 | water: `std:3d/water`, surfaces that know their depth | yes | yes | yes | yes |
-| time, sun, moon and weather: `std:weather` | yes | yes | yes | yes |
+| time, sun, moon and weather: `std:game/weather` | yes | yes | yes | yes |
 | the frame of a 3D game: `std:3d/world` | yes | yes | yes | yes |
 | `loki:app` | yes | yes | yes | yes |
 | `loki:asm` | yes | yes | yes | yes |
@@ -139,7 +139,7 @@ How many work:
 | `loki:regex` | yes | yes | yes | yes |
 | `loki:stats` | yes | yes | yes | yes |
 | `loki:sys` | yes | yes | yes | yes |
-| `loki:texture` and `std:shiny` | yes | yes | yes | yes |
+| `loki:texture` and `std:art/shiny` | yes | yes | yes | yes |
 | `loki:time` | yes | yes | yes | yes |
 | `loki:toml` | yes | yes | yes | yes |
 | `loki:vm` | yes | yes | yes | yes |

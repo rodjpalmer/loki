@@ -273,10 +273,10 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 	return loki.int_value(last_guest)
 }
 
-// std, for VMs that can't read its folder: isolated ones, and those in a
-// bundle or an executable made by loki-tp. #load_directory
-// takes one folder without those in it, so a new folder of std needs a row here.
-// bench/tests/vm.loki has a test that none is missing.
+// std, for VMs that can't read its folder: isolated ones, and those in a bundle
+// or an executable made by loki-tp. #load_directory takes one folder without
+// those in it, so a new folder of std needs a row here. bench/tests/vm.loki has
+// a test that none is missing.
 @(private)
 Std_Folder :: struct {
 	name:  string,
@@ -288,6 +288,11 @@ STD_FOLDERS := [?]Std_Folder{
 	{"2d/",    #load_directory("../../std/2d")},
 	{"3d/",    #load_directory("../../std/3d")},
 	{"audio/", #load_directory("../../std/audio")},
+	{"life/",  #load_directory("../../std/life")},
+	{"art/",   #load_directory("../../std/art")},
+	{"game/",  #load_directory("../../std/game")},
+	{"earth/", #load_directory("../../std/earth")},
+	{"ui/",    #load_directory("../../std/ui")},
 }
 
 add_std :: proc(vm: ^loki.VM) {

@@ -1,10 +1,10 @@
-// std:tui - Themed terminal UI widgets over loki:term (24-bit TrueColor).
+// std:ui/tui - Themed terminal UI widgets over loki:term (24-bit TrueColor).
 //
 // Includes classic retro terminal tributes (Apple II Green, Gas Plasma, Amber VT220,
 // DOS White-on-Blue, Borland Turbo C, Norton Commander, C64, IBM 3270) plus modern
 // eye-friendly Gruvbox Dark & Gruvbox Light themes.
 //
-//     import "std:tui";
+//     import "std:ui/tui";
 //     tui.Theme t = tui.turbo_c();
 //     print(tui.box(t, "Build complete.\n0 errors, 0 warnings.", "Turbo C++"));
 //     print(tui.table(t, ["Module", "State"], [["loki:term", tui.success(t, "READY")]]));

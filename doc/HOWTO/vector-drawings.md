@@ -1,6 +1,6 @@
 # HOWTO — Vector Drawings
 
-For diagrams, maps, dials, logos and toys that should be sharp at every size, and whose parts can be moved and clicked, use [`loki:vector`](../API/media/vector.md). You make a tree of shapes once and change it later. For letters on a screen or sprites in a game, the drawing calls and [`std:sprites`](../API/std/core.md) are quicker.
+For diagrams, maps, dials, logos and toys that should be sharp at every size, and whose parts can be moved and clicked, use [`loki:vector`](../API/media/vector.md). You make a tree of shapes once and change it later. For letters on a screen or sprites in a game, the drawing calls and [`std:art/sprites`](../API/std/core.md) are quicker.
 
 `examples/2d/vector/vector.loki` is a small landscape whose parts you can drag and turn.
 
@@ -8,7 +8,7 @@ For diagrams, maps, dials, logos and toys that should be sharp at every size, an
 
 ```c
 import "loki:vector";
-import "std:font";
+import "std:art/font";
 
 vector.Scene s = vector.scene(200, 120, 0xffffff);
 
@@ -29,10 +29,10 @@ The numbers are your own, not pixels: this drawing is 200 wide, in a window of a
 
 ## Show It in a Window
 
-[`std:vector_ui`](../API/media/vector.md#stdvector_ui) shows it, zooms with the wheel and looks around by dragging:
+[`std:ui/vector_ui`](../API/media/vector.md#stduivector_ui) shows it, zooms with the wheel and looks around by dragging:
 
 ```c
-import "std:vector_ui";
+import "std:ui/vector_ui";
 
 vector_ui.View view = vector_ui.view(s);
 

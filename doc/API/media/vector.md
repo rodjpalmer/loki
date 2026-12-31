@@ -42,7 +42,7 @@ Made by the group it goes into. The last one is on top. All fields can be change
 | `Node shape_of(Path p)` | a `Path` |
 | `Node line(float x1, float y1, float x2, float y2, float width = 1, int color = 0)` | |
 | `Node polyline(float[] points, float width = 1, int color = 0)`, `polygon(float[] points)` | through `x, y, x, y, ...` |
-| `Node text(string words, float x, float y, float size, Letters letters, Align align = .Left)` | `font.letters()` of [`std:font`](../std/core.md#stdfont) makes the letters. `x, y` is the top of the first line, at its left, middle or right end. `fill` is its colour |
+| `Node text(string words, float x, float y, float size, Letters letters, Align align = .Left)` | `font.letters()` of [`std:art/font`](../std/core.md#stdartfont) makes the letters. `x, y` is the top of the first line, at its left, middle or right end. `fill` is its colour |
 | `Node image(texture.Image i, float x, float y, float w = 0, float h = 0)` | a rect that shows a picture |
 | `Node add(Node n)` | moves a node into this group, on top |
 | `void remove()`, `to_front()`, `to_back()`, `int place()` | in its group |
@@ -114,12 +114,12 @@ Not there: filters, masks, patterns, markers, pictures inside, text on a path, t
 - Nodes don't inherit: what a group hands down is worked out while reading. To recolour a group, go through `group.all()`.
 - Errors are `.Invalid` and say where: `svg: line 2: </svg> doesn't fit to what is open`.
 
-## `std:vector_ui`
+## `std:ui/vector_ui`
 
-Shows a scene in a window or between the widgets of [`loki:ui`](ui.md), and says what the mouse does there. The wheel zooms at the mouse and dragging looks around. A module by itself, as it needs SDL3. Source of truth: [`std/vector_ui.loki`](../../../std/vector_ui.loki).
+Shows a scene in a window or between the widgets of [`loki:ui`](ui.md), and says what the mouse does there. The wheel zooms at the mouse and dragging looks around. A module by itself, as it needs SDL3. Source of truth: [`std/ui/vector_ui.loki`](../../../std/ui/vector_ui.loki).
 
 ```c
-import "std:vector_ui";
+import "std:ui/vector_ui";
 
 vector_ui.View view = vector_ui.view(scene);
 // in each frame:

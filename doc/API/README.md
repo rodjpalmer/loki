@@ -52,8 +52,8 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | Page | Covers |
 |---|---|
 | [audio.md](media/audio.md) | Synthesizers, samplers, trackers & FX (`loki:audio`) |
-| [maps.md](media/maps.md) | Places on the earth, map tiles, heights of the ground, and a map of the world with pins and tracks (`std:geo`, `std:tiles`, `std:terrain`, `std:places`, `std:slippy`) |
-| [regions.md](media/regions.md) | Pieces of the real world for games, and the `.chunk` files that hold them (`std:region`) |
+| [maps.md](media/maps.md) | Places on the earth, map tiles, heights of the ground, and a map of the world with pins and tracks (`std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/places`, `std:earth/slippy`) |
+| [regions.md](media/regions.md) | Pieces of the real world for games, and the `.chunk` files that hold them (`std:earth/region`) |
 | [vector.md](media/vector.md) | Shapes that stay sharp, in a tree you can change and click (`loki:vector`) |
 | [texture.md](media/texture.md) | Procedural texture generation (`loki:texture`) |
 | [csg.md](media/csg.md) | 3D CSG modeling & Quake/TrenchBroom maps (`loki:csg`) |

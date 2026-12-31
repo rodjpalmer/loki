@@ -28,7 +28,7 @@ bool  weather_on    = false;
 bool  below_on      = false;
 float dullness      = 0.0;      // of the music: under the sea it is muffled
 
-// Call it when the land changes: a sub-category of std:shiny, or "" for the plain one.
+// Call it when the land changes: a sub-category of std:art/shiny, or "" for the plain one.
 void set_land(string name) {
     dullness = name == "seabed" ? 0.35 : 0.0;
     band.set_land(name);

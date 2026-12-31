@@ -14,28 +14,28 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:coro`](#stdcoro) | scripts that wait: cutscenes, talks, enemies |
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
-| [`std:rig`](#stdrig) | bone trees, FK, 2-bone IK, look-at, squash/stretch, recoil, humanoid & animal gaits |
-| [`std:fauna`](#stdfauna) | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
-| [`std:genetics`](#stdgenetics) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:fauna` + `std:shiny` |
+| [`std:3d/rig`](3d.md#std3drig) | bone trees, FK, 2-bone IK, look-at, squash/stretch, recoil, humanoid & animal gaits |
+| [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
+| [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
-| [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
-| [`std:sprites`](#stdsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
-| [`std:procgen`](#stdprocgen) | maps from a seed: rooms and corridors, caves, mines; props and enemies with room between them |
-| [`std:nav`](#stdnav) | routes on a grid, flows for crowds, who sees what |
-| [`std:scene`](#stdscene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
-| [`std:saves`](#stdsaves) | settings, high scores and saved games, in the user's folder |
-| [`std:font`](#stdfont) | letters made by code, in any size and weight, with outline and shadow |
-| [`std:cells`](#stdcells), [`std:cells_ui`](#stdcells_ui) | a grid of letters and coloured squares: games and tools that run in a terminal and in a window |
-| [`std:vector_ui`](../media/vector.md#stdvector_ui) | shows a drawing of `loki:vector`, with zoom, looking around and clicks |
-| [`std:geo`, `std:tiles`, `std:terrain`, `std:slippy`](../media/maps.md) | places on the earth; squares of web maps; how high the ground is; a map of the world to drag and zoom, with pins and tracks |
-| [`std:places`](../media/maps.md#stdplaces) | finds places by their names |
-| [`std:region`](../media/regions.md) | pieces of the real world for games, from files that `apps/geofetch` makes |
-| [`std:forms`](#stdforms), [`std:forms_ui`](#stdforms_ui) | asks for the fields of a struct and checks them, in a terminal or a window |
-| [`std:tui`](#stdtui) | themed boxes, tables, menus and bars for the terminal |
-| [`std:shiny`](#stdshiny) | recipes for generated textures: stone, bricks, rust, neon |
+| [`std:game/actions`](#stdgameactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
+| [`std:art/sprites`](#stdartsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
+| [`std:game/procgen`](#stdgameprocgen) | maps from a seed: rooms and corridors, caves, mines; props and enemies with room between them |
+| [`std:game/nav`](#stdgamenav) | routes on a grid, flows for crowds, who sees what |
+| [`std:game/scene`](#stdgamescene) | title, game, pause, game over, with fades; menus for keys, mouse and gamepad |
+| [`std:game/saves`](#stdgamesaves) | settings, high scores and saved games, in the user's folder |
+| [`std:art/font`](#stdartfont) | letters made by code, in any size and weight, with outline and shadow |
+| [`std:ui/cells`](#stduicells), [`std:ui/cells_ui`](#stduicells_ui) | a grid of letters and coloured squares: games and tools that run in a terminal and in a window |
+| [`std:ui/vector_ui`](../media/vector.md#stduivector_ui) | shows a drawing of `loki:vector`, with zoom, looking around and clicks |
+| [`std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/slippy`](../media/maps.md) | places on the earth; squares of web maps; how high the ground is; a map of the world to drag and zoom, with pins and tracks |
+| [`std:earth/places`](../media/maps.md#stdearthplaces) | finds places by their names |
+| [`std:earth/region`](../media/regions.md) | pieces of the real world for games, from files that `apps/geofetch` makes |
+| [`std:ui/forms`](#stduiforms), [`std:ui/forms_ui`](#stduiforms_ui) | asks for the fields of a struct and checks them, in a terminal or a window |
+| [`std:ui/tui`](#stduitui) | themed boxes, tables, menus and bars for the terminal |
+| [`std:art/shiny`](#stdartshiny) | recipes for generated textures: stone, bricks, rust, neon |
 | [`std:timer`](#stdtimer) | countdowns for games |
 | [`std:tween`](#stdtween) | values that glide or bounce, a stop at a hit, slow motion, flashes |
-| [`std:weather`](#stdweather) | the hour, seasons, sun and moon, weather and its colours; needs no window |
+| [`std:game/weather`](#stdgameweather) | the hour, seasons, sun and moon, weather and its colours; needs no window |
 
 ## `std:strings`
 
@@ -376,10 +376,10 @@ A `Path` works in distances: `at(10)` and `at(11)` are one unit apart, so things
 
 `spline.Near` has `float distance`, `float side` (right of the path is positive), `float height` and `int index`.
 
-## `std:actions`
+## `std:game/actions`
 
 ```c
-import "std:actions";
+import "std:game/actions";
 import "sdl:gamepad";           // for the names of its buttons
 ```
 
@@ -404,10 +404,10 @@ What the player wants, by name, whatever it is done with. How to use it: [HOWTO 
 |---|---|
 | `void update(bool now, float dt)`, `bool ok()`, `void spend()` | the ground just after the edge. `spend` when it is used |
 
-## `std:sprites`
+## `std:art/sprites`
 
 ```c
-import "std:sprites";
+import "std:art/sprites";
 ```
 
 Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sprites.md). Example: `examples/2d/sprites`. It needs no window; [`textures.of(s.image())`](../sdl/sdl3.md#generated-textures) makes a texture. Colours are `0xRRGGBB`.
@@ -445,10 +445,10 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sp
 
 `PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
 
-## `std:procgen`
+## `std:game/procgen`
 
 ```c
-import "std:procgen";
+import "std:game/procgen";
 ```
 
 Maps made up from a seed. How to use it: [HOWTO — maps from a seed](../../HOWTO/maps-from-a-seed.md). Example: `examples/games/procgen`. It needs no window. The same seed and settings give the same map with every backend and on every system, and every open cell can be reached from every other.
@@ -491,13 +491,13 @@ Change one with `with`: `procgen.cave() with { fill = 0.5 }`.
 
 An 80 by 80 map takes about 20 ms, one of 160 by 160 up to 200 ms.
 
-## `std:nav`
+## `std:game/nav`
 
 ```c
-import "std:nav";
+import "std:game/nav";
 ```
 
-Finding the way on a grid of cells, and what can be seen from one. How to use it: [HOWTO — chasing, fleeing and seeing](../../HOWTO/finding-the-way.md). Example: `examples/games/nav`. It needs no window. Cells are the `Spot`s of [`std:procgen`](#stdprocgen).
+Finding the way on a grid of cells, and what can be seen from one. How to use it: [HOWTO — chasing, fleeing and seeing](../../HOWTO/finding-the-way.md). Example: `examples/games/nav`. It needs no window. Cells are the `Spot`s of [`std:game/procgen`](#stdgameprocgen).
 
 | Makes a `Ground` | Notes |
 |---|---|
@@ -535,10 +535,10 @@ Finding the way on a grid of cells, and what can be seen from one. How to use it
 
 On a cave of 80 by 80 cells: `route` across all of it takes 2 to 5 ms, a flow 7 ms, with `eight` 16 ms, `look` 0.03 ms, `next` 0.002 ms.
 
-## `std:scene`
+## `std:game/scene`
 
 ```c
-import "std:scene";
+import "std:game/scene";
 ```
 
 Which part of a game is on, and menus. How to use it: [HOWTO — title, pause and menus](../../HOWTO/scenes-and-menus.md). Example: `apps/platformer`. Only drawing needs a window.
@@ -569,10 +569,10 @@ Which part of a game is on, and menus. How to use it: [HOWTO — title, pause an
 
 `Entry`: `string id`, `text`, `int value`, `bool off` (grey, can't be chosen), `string[] choices`.
 
-## `std:saves`
+## `std:game/saves`
 
 ```c
-import "std:saves";
+import "std:game/saves";
 ```
 
 Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — file IO](../../HOWTO/file-io.md#settings-and-saved-games). Example: `apps/platformer`. It needs no window.
@@ -596,10 +596,10 @@ Settings, high scores and saved games, as JSON files. How to use it: [HOWTO — 
 
 `low`: the lowest is the best, as for times.
 
-## `std:font`
+## `std:art/font`
 
 ```c
-import "std:font";
+import "std:art/font";
 ```
 
 A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md#letters-made-by-code). Example: `examples/2d/fonts`. It knows ASCII, Latin-1, `€ Œ œ Ÿ`, the usual dashes and quotation marks, `…`, `•` and four arrows; anything else is a box. Only drawing needs a window.
@@ -615,7 +615,7 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 
 | `Font`, an interface | Notes |
 |---|---|
-| `draw`, `center`, `right`, `width`, `height`, `line_height`, `wrap`, `picture` | a `Face`, or a font of SDL: [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts). `std:scene`, `std:2d/popups` and `loki:ui` take any of them |
+| `draw`, `center`, `right`, `width`, `height`, `line_height`, `wrap`, `picture` | a `Face`, or a font of SDL: [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts). `std:game/scene`, `std:2d/popups` and `loki:ui` take any of them |
 
 | `Face` | Notes |
 |---|---|
@@ -641,12 +641,12 @@ A font of strokes, without a file. How to use it: [HOWTO — text and fonts](../
 
 All letters take about 0.03 seconds at a size of 18, 0.05 at 32 and 0.6 at 72 with an outline. Digits are all equally wide.
 
-## `std:cells`
+## `std:ui/cells`
 
-A grid of letters and coloured squares, for games and tools that look like a terminal. The same program runs in a terminal, with `cells.play`, and in a window, with [`std:cells_ui`](#stdcells_ui). How to use it: [HOWTO — a game on a grid](../../HOWTO/grid-games.md). Example: `examples/ui/cells`, with Snake and falling blocks.
+A grid of letters and coloured squares, for games and tools that look like a terminal. The same program runs in a terminal, with `cells.play`, and in a window, with [`std:ui/cells_ui`](#stduicells_ui). How to use it: [HOWTO — a game on a grid](../../HOWTO/grid-games.md). Example: `examples/ui/cells`, with Snake and falling blocks.
 
 ```c
-import "std:cells";
+import "std:ui/cells";
 ```
 
 | Signature | Notes |
@@ -675,12 +675,12 @@ A cell is twice as high as wide. `pixel` colours half of one, which is a square:
 
 `Screen` turns a grid into text for a terminal, `term.write(screen.show(g, term.width(), term.height()))`, and sends only the cells that changed. `play` does this for you.
 
-## `std:cells_ui`
+## `std:ui/cells_ui`
 
-Shows a grid of [`std:cells`](#stdcells) in a window, with the letters of `font.mono()`. A module by itself, as it needs SDL3.
+Shows a grid of [`std:ui/cells`](#stduicells) in a window, with the letters of `font.mono()`. A module by itself, as it needs SDL3.
 
 ```c
-import "std:cells_ui";
+import "std:ui/cells_ui";
 ```
 
 | Signature | Notes |
@@ -696,12 +696,12 @@ import "std:cells_ui";
 | `ui.Rect widget(ui.Context ctx)` | between the other widgets of [`loki:ui`](../media/ui.md), with `ui_sdl.renderer_2d`. Gives the place it has |
 | `int cell_w`, `cell_h`, `Texture texture`, `void free()` | |
 
-## `std:forms`
+## `std:ui/forms`
 
 Asks for the fields of a struct, or for any list of values, in the terminal. How to use it: [HOWTO — forms](../../HOWTO/forms.md). Example: `examples/ui/forms`.
 
 ```c
-import "std:forms";
+import "std:ui/forms";
 ```
 
 | Signature | Notes |
@@ -730,27 +730,27 @@ import "std:forms";
 
 `string[] wrap(string s, int wide)` breaks a text into lines, and `string cut(string s, int n)` shortens it with a `…`.
 
-A `Form` is a `Game` of [`std:cells`](#stdcells): `update(dt, keys)` and `draw(grid)`.
+A `Form` is a `Game` of [`std:ui/cells`](#stduicells): `update(dt, keys)` and `draw(grid)`.
 
-## `std:forms_ui`
+## `std:ui/forms_ui`
 
-The forms of [`std:forms`](#stdforms) in a window, with the widgets of [`loki:ui`](../media/ui.md). A module by itself, as it needs SDL3.
+The forms of [`std:ui/forms`](#stduiforms) in a window, with the widgets of [`loki:ui`](../media/ui.md). A module by itself, as it needs SDL3.
 
 ```c
-import "std:forms_ui";
+import "std:ui/forms_ui";
 ```
 
 | Signature | Notes |
 |---|---|
 | `bool draw(ui.Context ctx, forms.Form form)` | the fields and buttons, where the next widget would go. Call it in each frame. `true` when the form is done |
-| `T! edit<T>(T value, string title = "")`, `bool! run(forms.Form form)` | as in `std:forms`, for a program that doesn't draw frames of its own: opens a window if there is none, and waits |
+| `T! edit<T>(T value, string title = "")`, `bool! run(forms.Form form)` | as in `std:ui/forms`, for a program that doesn't draw frames of its own: opens a window if there is none, and waits |
 
-## `std:themes_ui`
+## `std:ui/themes_ui`
 
 Reusable painter and theme dropdown switcher for [`loki:ui`](../media/ui.md) apps, backed by [`loki:themes`](../media/themes.md) and `loki:ui_themes`. Picking a painter selects its paired palette and updates `ctx`; picking a theme keeps the chosen painter and updates `ctx`. No SDL dependency.
 
 ```c
-import "std:themes_ui";
+import "std:ui/themes_ui";
 
 themes_ui.Switcher look = themes_ui.switcher("adwaita_dark", "", t => t with { row_height = 26 });
 look.apply(ctx);                     // in init()
@@ -770,12 +770,12 @@ if (look.draw_row(ctx, 26)) { ... }  // side-by-side in a toolbar
 | `string painter_id()`, `painter_name()`, `theme_id()`, `theme_name()` | current selection ids and labels (e.g. for saving to settings); `palette` and `base_theme` hold the active `themes.Palette` and unadjusted `ui.Theme` |
 | `Look[] default_looks()`, `string painter_id_for(themes.Palette p)` | the built-in painter table and palette-to-painter lookup |
 
-## `std:tui`
+## `std:ui/tui`
 
 Themed widgets for the terminal, in 24-bit colour, on top of [`loki:term`](../sys/term.md).
 
 ```c
-import "std:tui";
+import "std:ui/tui";
 
 tui.Theme t = tui.gruvbox_dark();
 print(tui.box(t, "Build complete.", "Loki"));
@@ -812,10 +812,10 @@ tui.Theme mine = tui.nord() with { accent = tui.hex(0x83A598), shadow = true };
 
 Example: [`examples/cli/term/tui_themes_demo.loki`](../../../examples/cli/term/tui_themes_demo.loki) shows every theme.
 
-## `std:shiny`
+## `std:art/shiny`
 
 ```c
-import "std:shiny";
+import "std:art/shiny";
 ```
 
 Recipes and pipeable combinators for [`loki:texture`](../media/texture.md). How to use them: [HOWTO — generated textures](../../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/2d/shiny` shows them all. In [maps](../sdl/sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
@@ -932,11 +932,11 @@ What makes a game feel good. How to use it: [HOWTO — 2D games](../../HOWTO/2d-
 | `void hit()`, `void update(float dt)`, `bool on()` | draw it in white while `on` |
 | `float amount()`, `bool blinks(float times = 8)` | from 1 down to 0; on and off, so many times a second |
 
-## `std:weather`
+## `std:game/weather`
 
 ```c
 import "std:vec3";
-import "std:weather";
+import "std:game/weather";
 ```
 
 What time it is, where sun and moon are, and what the weather does. It needs no window. How to use it: [HOWTO — sky and weather](../../HOWTO/sky-and-weather.md). +x is east and -z north. Colours are `0xRRGGBB`.
@@ -985,11 +985,11 @@ What time it is, where sun and moon are, and what the weather does. It needs no 
 
 `Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`. `mix(a, b, t)` and `shaded(color, t)` are for colours.
 
-## `std:rig`
+## `std:3d/rig`
 
 ```c
 import "std:vec3";
-import "std:rig";
+import "std:3d/rig";
 ```
 
 Stiff-part bone trees, analytical 2-bone IK, look-at, secondary motion, and procedural humanoid/animal gaits. No SDL dependency; draw meshes in 3D via `g3d.draw_matrix(mesh, sk.matrix(bone), mat)` or `g3d.draw_matrix(mesh, sk.part_matrix(bone, offset, scale), mat)`. Right-handed (`+Y` up, `-Z` forward), radians, column-major `Mat4`, Euler order `Ry * Rx * Rz`.
@@ -1023,13 +1023,13 @@ Stiff-part bone trees, analytical 2-bone IK, look-at, secondary motion, and proc
 | `Serpent serpent(int segments = 8, float length = 1.6, bool fish_mode = true)` | traveling spine wave (`fish_mode` adds pectoral fins and quadratic tail envelope) |
 | `Insect insect(int leg_pairs = 3, float body_len = 0.8, float leg_len = 0.5)` | alternating tripod gait with antennae twitching |
 
-## `std:fauna`
+## `std:life/fauna`
 
 ```c
-import "std:fauna";
+import "std:life/fauna";
 ```
 
-Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (with smooth 4-bone LBS skinning and rigid accents) with zero SDL dependency. Generates seamless SDF `MeshData` parts (12 floats/vertex matching `g3d.mesh`), vertex-coloured with counter-shading, baked SDF AO, and procedural coat/scale/plumage patterns (`Solid`, `Dorsal`, `Striped`, `Spotted`, `Banded`, `Calico`, `Patched`, `Points`).
+Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (with smooth 4-bone LBS skinning and rigid accents) with zero SDL dependency. Generates seamless SDF `MeshData` parts (12 floats/vertex matching `g3d.mesh`), vertex-coloured with counter-shading, baked SDF AO, and procedural coat/scale/plumage patterns (`Solid`, `Dorsal`, `Striped`, `Spotted`, `Banded`, `Calico`, `Patched`, `Points`).
 
 | API | Notes |
 |---|---|
@@ -1037,7 +1037,7 @@ Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (wit
 | `enum Pattern`, `HornStyle`, `EarStyle`, `Behavior`, `Habitat` | traits, markings, biomes, and AI states |
 | `Spec`, `Animal`, `Part`, `MeshData` | `Animal.sk` (`rig.Rig`), `Animal.parts`, `set_root`, `animate`, `total_triangles()` |
 | `Animal build(Spec spec)` | SDF-sculpted body + smooth LBS skinning + CSG/rigid accents, deterministic `seed` and `lod` (`0`..`2`) |
-| `SurfaceKind` & `surface_recipe(kind, seed)` | `Fur`, `Feathers`, `FishScales`, `ReptileSkin`, `Chitin`, `Wool` → matching `std:shiny` normal-map recipe |
+| `SurfaceKind` & `surface_recipe(kind, seed)` | `Fur`, `Feathers`, `FishScales`, `ReptileSkin`, `Chitin`, `Wool` → matching `std:art/shiny` normal-map recipe |
 | `Animal.deform_part(i)` & `Animal.free()` | returns deformed 12-float vertices for `g3d.update_mesh` and releases `sdf.Skin` handles |
 | `texture.Recipe coat(Spec spec)` | the whole skin as one picture: surface, colours and markings. With `spec.coated = true` before `build`, the mesh keeps only belly and shade in its colours and wraps this picture once around (`Part.coated`); paint it with `textures.maps`. Without it the markings are colours of the corners, as coarse as the mesh |
 | `HornStyle`, `float horn_size` | `Curved`, `Antler`, `Tusks`, `RhinoHorn`, `Triple`, `Crown`, `Cattle`, `Hooked` |
@@ -1046,21 +1046,21 @@ Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (wit
 | `string preset_for(string taxon)` | the preset that looks like a latin species, genus or family, `""` if none does. `spec_for_taxon` always gives one |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
 
-## `std:genetics`
+## `std:life/fauna_genes`
 
 ```c
-import "std:genetics";
+import "std:life/fauna_genes";
 ```
 
-192-bit 3-chromosome procedural genetics over `std:fauna` and `std:shiny` with zero SDL dependency. Every bit pattern decodes losslessly (`encode(decode(g)) == g`) to a valid animated 3D creature, material recipe, and AI temperament.
+192-bit 3-chromosome procedural genetics over `std:life/fauna` and `std:art/shiny` with zero SDL dependency. Every bit pattern decodes losslessly (`encode(decode(g)) == g`) to a valid animated 3D creature, material recipe, and AI temperament.
 
 | API | Notes |
 |---|---|
 | `struct Genome { u64 body; u64 coat; u64 behavior; }` | 3 independent 64-bit chromosomes; swap freely (`g with { coat = other.coat }`) |
 | `decode_body` / `encode_body`, `decode_coat` / `encode_coat`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless bit-exact gene access (`BodyGenes`, `CoatGenes`, `BehaviorGenes`, `Decoded`) |
 | `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48-hex-digit and 96-base ACGT serialization (with `u64_*` single-chromosome helpers) |
-| `to_spec(g, lod, name)`, `from_spec(spec)`, `preset(name)`, `preset_names()`, `build(g, lod)` | bridges all 17 `std:fauna` species and arbitrary genomes into `fauna.Animal` |
-| `surface_recipe(g, seed)`, `bump_strength(g)`, `texture_key(g)` | builds `std:shiny` normal-map recipes with scaling, gloss, and combinable effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`); `texture_key` caches identical maps |
+| `to_spec(g, lod, name)`, `from_spec(spec)`, `preset(name)`, `preset_names()`, `build(g, lod)` | bridges all 17 `std:life/fauna` species and arbitrary genomes into `fauna.Animal` |
+| `surface_recipe(g, seed)`, `bump_strength(g)`, `texture_key(g)` | builds `std:art/shiny` normal-map recipes with scaling, gloss, and combinable effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`); `texture_key` caches identical maps |
 | `spawn_agent(g, animal, home, seed)` | applies `behavior` genes (`speed_scale`, `turn_rate`, `boldness`, `aggression`, `cohesion`, `separation`, `roam_radius`, `fear_radius`, `rest_bias`, `glide_bias`, `preferred_gait`) onto `fauna.Agent` |
 | `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
 | `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |

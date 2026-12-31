@@ -1,6 +1,6 @@
 // loki/ui: Pure-Loki pluggable widget library registered as virtual modules:
 //
-//   import "loki:themes";     palettes for loki:ui_themes, std:tui and anything else, without drawing
+//   import "loki:themes";     palettes for loki:ui_themes, std:ui/tui and anything else, without drawing
 //   import "loki:ui";         core immediate-mode engine, layouts, widgets, Theme, Renderer & Painter interfaces
 //   import "loki:ui_themes";  pluggable draw plugins (ModernPainter, ClassicPainter, MinimalPainter) + themes + JSON
 //   import "loki:ui_sdl";     pluggable SDL3 backends (Renderer2D, CanvasRenderer for 3D quads, GpuRenderer for sdl:gpu)

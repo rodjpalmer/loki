@@ -1,6 +1,6 @@
 import "loki:json";
 import "loki:term";
-import "std:tui";
+import "std:ui/tui";
 import "std:strings";
 
 test "all 35 terminal themes exist and render widgets" {

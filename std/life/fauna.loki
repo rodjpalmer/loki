@@ -1,6 +1,6 @@
-// std:fauna - procedural 3D animals & wildlife sculpted with loki:sdf (smooth
+// std:life/fauna - procedural 3D animals & wildlife sculpted with loki:sdf (smooth
 // blending, carved cavities, baked SDF AO, triplanar UVs) and bound with native
-// 4-bone Linear Blend Skinning onto std:rig skeletons, paired with std:shiny
+// 4-bone Linear Blend Skinning onto std:3d/rig skeletons, paired with std:art/shiny
 // organic normal-map recipes (fur, feathers, fish scales, reptile skin, chitin).
 //
 // Zero SDL dependency: works headless in VM, JIT, loki-tp, and tests.
@@ -11,9 +11,9 @@ import "loki:csg";
 import "loki:sdf";
 import "loki:math";
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 import "std:vec3";
-import "std:rig";
+import "std:3d/rig";
 
 // ---------------------------------------------------------------------------
 // Public enums, colors, meshes, specs
@@ -62,7 +62,7 @@ Color tint_color(Color c, float factor) {
     };
 }
 
-// Matching std:shiny normal-map recipe (use with textures.maps + g3d.mapped(null, maps.normal)).
+// Matching std:art/shiny normal-map recipe (use with textures.maps + g3d.mapped(null, maps.normal)).
 texture.Recipe surface_recipe(SurfaceKind kind, int seed = 0) {
     switch (kind) {
         case SurfaceKind.Fur:         return shiny.fur(seed);

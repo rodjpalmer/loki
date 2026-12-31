@@ -9,7 +9,7 @@ A font draws text, measures it and breaks it into lines. There are three places 
 | `try load_font("font.ttf", 20)` | your own TTF or OTF file, for every language |
 
 ```c
-import "std:font";
+import "std:art/font";
 
 Event ev = {};
 font.Font small;                                    // any of the three
@@ -45,11 +45,11 @@ bool frame(float dt) {
 - The colour is `0xRRGGBB` and goes with each call. The colour of `set_color` is for shapes.
 - Make a font once, in `init`, not in every frame.
 
-The calls are in [API — `std:font`](../API/std/core.md#stdfont) and [API — `loki/sdl3`](../API/sdl/sdl3.md#fonts).
+The calls are in [API — `std:art/font`](../API/std/core.md#stdartfont) and [API — `loki/sdl3`](../API/sdl/sdl3.md#fonts).
 
 ## Letters Made by Code
 
-`std:font` makes its letters out of strokes, sharp at the size you ask for. It knows the letters of Western Europe. `examples/2d/fonts` lets you try everything below.
+`std:art/font` makes its letters out of strokes, sharp at the size you ask for. It knows the letters of Western Europe. `examples/2d/fonts` lets you try everything below.
 
 | Look | |
 |---|---|
@@ -61,7 +61,7 @@ The calls are in [API — `std:font`](../API/std/core.md#stdfont) and [API — `
 Change any of them with `with`:
 
 ```c
-import "std:font";
+import "std:art/font";
 
 Event ev = {};
 font.Face title;
@@ -91,7 +91,7 @@ bool frame(float dt) {
 
 Whatever draws text takes any of the three:
 
-- the menus of [`std:scene`](../API/std/core.md#stdscene): `scene.menu(font.face(30))`
+- the menus of [`std:game/scene`](../API/std/core.md#stdgamescene): `scene.menu(font.face(30))`
 - the popups of [`std:2d/popups`](../API/std/2d.md#std2dpopups): `pops.face = small`
 - the widgets of [`loki:ui`](../API/media/ui.md): `ui_sdl.renderer_2d(small, font.face(16, font.mono()))`
 

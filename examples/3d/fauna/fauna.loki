@@ -1,7 +1,7 @@
 // examples/3d/fauna/fauna.loki
 //
-// Interactive 3D Wildlife Studio & Living Meadow powered by loki:sdf + std:fauna
-// + std:rig + std:shiny normal maps (fur, feathers, fish scales, reptile skin, chitin).
+// Interactive 3D Wildlife Studio & Living Meadow powered by loki:sdf + std:life/fauna
+// + std:3d/rig + std:art/shiny normal maps (fur, feathers, fish scales, reptile skin, chitin).
 //
 // Controls:
 //   [ / ] or Left / Right   cycle all species presets (Studio mode)
@@ -19,9 +19,9 @@ import "sdl:g3d";
 import "sdl:textures";
 import "std:vec3";
 import "std:3d/camera3d";
-import "std:rig";
-import "std:fauna";
-import "std:shiny";
+import "std:3d/rig";
+import "std:life/fauna";
+import "std:art/shiny";
 
 Event ev = {};
 gpu.Target view;
@@ -226,7 +226,7 @@ void draw_scene(bool update_verts) {
 }
 
 bool! init() {
-    try window_open_3d("std:fauna (SDF + Skinning + Normal Maps) — Wildlife Studio", 1280, 720);
+    try window_open_3d("std:life/fauna (SDF + Skinning + Normal Maps) — Wildlife Studio", 1280, 720);
     view = try gpu.window_target(4);
     shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
     if (shadow_map.texture.id > 0) has_shadows = true;
@@ -342,7 +342,7 @@ bool frame(float dt) {
     set_color(236, 242, 248, 255);
     string tex_s = use_normal_maps ? "ON" : "OFF";
     if (meadow_mode) {
-        draw_text("std:fauna Meadow (SDF+LBS)  |  M: Studio  T: Maps(" + tex_s + ")  B: Bones  Drag/Wheel: Orbit", 16, 14);
+        draw_text("std:life/fauna Meadow (SDF+LBS)  |  M: Studio  T: Maps(" + tex_s + ")  B: Bones  Drag/Wheel: Orbit", 16, 14);
     } else {
         string gait_s = cur_gait == rig.QuadGait.Walk ? "Walk" : cur_gait == rig.QuadGait.Trot ? "Trot" : "Gallop";
         string info = species_list[spec_idx] + "  |  LOD " + string(cur_lod) + " (" + string(studio_rc.animal.total_triangles()) + " tris)  |  Seed " + string(cur_seed) + "  |  " + gait_s + "  |  Maps: " + tex_s;

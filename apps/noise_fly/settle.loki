@@ -7,8 +7,8 @@ import "loki:math";
 import "terrain";
 import "country";
 import "wildlife";
-import "std:region";
-import "std:geo";
+import "std:earth/region";
+import "std:earth/geo";
 import "loki:texture";
 
 const int   SPAN  = 16;                 // chunks in a tile, across

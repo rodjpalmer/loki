@@ -102,7 +102,7 @@ extern void   fill_gradient_rect(float x, float y, float w, float h,
                                  int r2, int g2, int b2, int a2, bool horizontal = false);
 
 // Fonts: from a file (TTF/OTF via SDL3_ttf: any language, emoji with a fallback font), or the
-// built-in 8x8 one. Both have the methods of a font.Face of std:font, so one can take the place of
+// built-in 8x8 one. Both have the methods of a font.Face of std:art/font, so one can take the place of
 // another. x, y is the top left of the line, which is line_height() high. Colors are 0xRRGGBB.
 class Font {
     int id;                                                // 0: the built-in one

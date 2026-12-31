@@ -118,7 +118,7 @@ Gradient radial(int[] colors, float x = 0.5, float y = 0.5, float radius = 0.5) 
 
 // --- The tree -------------------------------------------------------------------------------
 
-// What draws the letters of a text: font.letters() of std:font makes one. They are lines, `thick` wide.
+// What draws the letters of a text: font.letters() of std:art/font makes one. They are lines, `thick` wide.
 interface Letters {
     float[] path(string s, float size);     // the first line starts at 0, 0, its top left
     float width(string s, float size);

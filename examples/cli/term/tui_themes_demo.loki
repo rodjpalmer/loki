@@ -1,6 +1,6 @@
 // examples/cli/term/tui_themes_demo.loki
 //
-// Interactive showcase of classic & modern terminal UI themes in std:tui.
+// Interactive showcase of classic & modern terminal UI themes in std:ui/tui.
 //
 //     loki examples/cli/term/tui_themes_demo.loki               (interactive full-screen switcher)
 //     loki examples/cli/term/tui_themes_demo.loki -- --preview  (print a card for every theme)
@@ -10,7 +10,7 @@ import "loki:term";
 import "loki:themes";
 import "std:slices";
 import "std:strings";
-import "std:tui";
+import "std:ui/tui";
 
 void draw_block(int start_row, int col, string text) {
     for (int i, string line : strings.split(text, "\n")) {
@@ -54,13 +54,13 @@ void draw_showcase(tui.Theme[] list, int idx) {
 
     string tbl = tui.table(t, ["Subsystem", "Mode", "Status"], [
         ["loki:term", "TrueColor", tui.success(t, "OK")],
-        ["std:tui",   t.name,      tui.highlight(t, "ACTIVE")],
+        ["std:ui/tui",   t.name,   tui.highlight(t, "ACTIVE")],
         ["Keyboard",  "Raw TTY",   tui.warning(t, "LIVE")],
     ]);
     draw_block(17, 37, tbl);
 
     term.move(h, 1);
-    term.write(tui.status_bar(t, "Up/Down or Left/Right: Switch Theme   Q / Esc: Quit", "std:tui", imax(w - 1, 1)));
+    term.write(tui.status_bar(t, "Up/Down or Left/Right: Switch Theme   Q / Esc: Quit", "std:ui/tui", imax(w - 1, 1)));
 }
 
 void print_preview(tui.Theme[] list) {

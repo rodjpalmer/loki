@@ -8,8 +8,8 @@
 //     Zugspitze comes with it, and apps/geofetch fetches any other into state/places:
 //         loki apps/geofetch -- -33.857,151.215 --size 14 --name Sydney --out apps/noise_fly/state/places/sydney
 //   - Four made-up worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
-//     std:shiny: about thirty materials and no image files (see look.loki)
-//   - or any of the 33 sub-categories of std:shiny ([ ], PageUp and PageDown for the
+//     std:art/shiny: about thirty materials and no image files (see look.loki)
+//   - or any of the 33 sub-categories of std:art/shiny ([ ], PageUp and PageDown for the
 //     main ones), each on a land that suits it, with every one of its textures
 //   - Grass, beaches and snow that blend over the rock; pines, factories & towers. In the
 //     natural sets palms, cacti, corals, giant mushrooms, crystals, geysers... (terrain.Plant)
@@ -28,7 +28,7 @@
 //
 // Run from the repository root:
 //     loki apps/noise_fly
-// or straight to a world, or to a sub-category of std:shiny:
+// or straight to a world, or to a sub-category of std:art/shiny:
 //     loki apps/noise_fly cyberpunk
 //     loki apps/noise_fly desert
 //     loki apps/noise_fly zugspitze
@@ -40,17 +40,17 @@ import "sdl:textures";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
-import "std:actions";
-import stages "std:scene";
-import "std:saves";
+import "std:game/actions";
+import stages "std:game/scene";
+import "std:game/saves";
 import "std:strings";
-import "std:region";
-import "std:geo";
+import "std:earth/region";
+import "std:earth/geo";
 import "std:audio/mixer";
 import "std:audio/sfx";
 import "std:3d/camera3d";
 import "std:3d/player3d";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/world";
 import "terrain";
 import "country";
@@ -441,7 +441,7 @@ void init_clouds() {
 terrain.Theme pick_startup_theme() {
     for (string a : sys.args()) {
         string al = lower(a);
-        int set = sets.find(al);        // a sub-category of std:shiny: desert, armor, ...
+        int set = sets.find(al);        // a sub-category of std:art/shiny: desert, armor, ...
         if (set >= 0) {
             look.chosen = set;
             return sets.table()[set].theme;

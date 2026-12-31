@@ -1,5 +1,5 @@
 import "std:vec3";
-import "std:rig";
+import "std:3d/rig";
 
 bool approx(float a, float b, float eps = 1e-4) {
     return abs(a - b) <= eps;

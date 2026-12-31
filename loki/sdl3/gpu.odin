@@ -120,10 +120,10 @@ extern void     end_2d();
 // Written in Loki: loki:texture makes the pictures, core.odin puts them on the screen.
 @(private)
 TEXTURES_MODULE :: `
-// sdl:textures - textures from the recipes of loki:texture and std:shiny.
+// sdl:textures - textures from the recipes of loki:texture and std:art/shiny.
 //
 //     import "sdl:textures";
-//     import "std:shiny";
+//     import "std:art/shiny";
 //     Texture wall = try textures.tile(shiny.bricks(), 256);
 //     g3d.Material m = g3d.textured(wall);
 

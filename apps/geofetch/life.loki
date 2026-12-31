@@ -2,7 +2,7 @@
 
 import "build.loki";
 import "loki:json";
-import "std:region";
+import "std:earth/region";
 
 // --- Climate: NASA POWER --------------------------------------------------------------------
 

@@ -1,5 +1,5 @@
 // The form of forms.loki in a window of its own
-import "std:forms_ui";
+import "std:ui/forms_ui";
 import "server.loki";
 
 void! main() {

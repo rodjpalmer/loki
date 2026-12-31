@@ -1,6 +1,6 @@
 import "../../tools/loki/ask";
-import "std:cells";
-import "std:forms";
+import "std:ui/cells";
+import "std:ui/forms";
 import "std:strings";
 
 forms.Form all_of_it() {

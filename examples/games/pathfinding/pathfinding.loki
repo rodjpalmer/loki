@@ -1,5 +1,5 @@
 // The shortest way through a cave (A*), with std:queue, std:set and std:signal: how it works.
-// For games there is std:nav, which is quicker and does more.
+// For games there is std:game/nav, which is quicker and does more.
 //
 //     loki examples/games/pathfinding/pathfinding.loki
 import "std:queue";

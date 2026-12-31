@@ -17,12 +17,12 @@ import "sdl:g3d";
 import "std:vec3";
 import "std:3d/camera3d";
 import "std:audio/mixer";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/sky";
 import "std:3d/world";
 import "std:3d/water";
 import "std:3d/groundcover";
-import "std:3d/foliage";
+import "std:life/foliage";
 
 Font letters = builtin_font();
 

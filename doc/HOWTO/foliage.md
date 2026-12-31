@@ -1,15 +1,15 @@
-# HOWTO — Procedural 3D L-System Trees & Foliage (`std:3d/foliage`)
+# HOWTO — Procedural 3D L-System Trees & Foliage (`std:life/foliage`)
 
-`std:3d/foliage` generates 3D trees, conifers, palms, weeping willows, bushes, ferns, coral, giant mushrooms, cyberpunk wire-trees, vines, and lightning bolts from stochastic 3D L-systems with zero external model or image assets. Every function and type is listed in [API — `std:3d/foliage`](../API/std/3d.md#std3dfoliage).
+`std:life/foliage` generates 3D trees, conifers, palms, weeping willows, bushes, ferns, coral, giant mushrooms, cyberpunk wire-trees, vines, and lightning bolts from stochastic 3D L-systems with zero external model or image assets. Every function and type is listed in [API — `std:life/foliage`](../API/std/core.md#stdlifefoliage).
 
 See [examples/3d/foliage/foliage.loki](../../examples/3d/foliage/foliage.loki) for an interactive 3D studio browsing all 13 built-in species, live LOD switching, leaf-style overrides, procedural bark & alpha-cutout leaf textures, trunk colliders, mixed forest grove instancing, and `.obj` export.
 
 ## 1. One-Line Trees in `sdl:g3d`
 
-`std:3d/foliage` has no SDL dependency of its own — it runs identically in the VM, JIT, bundles, `loki-tp`, and background `spawn()` worker threads. Each generated `Plant` outputs `wood` and `leaves` `MeshData` already packed in `g3d.mesh()`'s 12-float vertex layout (`x y z nx ny nz u v r g b a`):
+`std:life/foliage` has no SDL dependency of its own — it runs identically in the VM, JIT, bundles, `loki-tp`, and background `spawn()` worker threads. Each generated `Plant` outputs `wood` and `leaves` `MeshData` already packed in `g3d.mesh()`'s 12-float vertex layout (`x y z nx ny nz u v r g b a`):
 
 ```c
-import "std:3d/foliage";
+import "std:life/foliage";
 import "sdl:g3d";
 
 foliage.Plant p = foliage.oak(42);
@@ -23,10 +23,10 @@ g3d.draw(canopy, g3d.Transform{.x = 4, .z = -6}, g3d.material(255, 255, 255));
 
 ## 2. Procedural Bark & Alpha-Cutout Leaf Textures
 
-For richer shading without shipping `.png` files, pair `std:3d/foliage` with its built-in `loki:texture` recipes (or any recipe from `std:shiny`):
+For richer shading without shipping `.png` files, pair `std:life/foliage` with its built-in `loki:texture` recipes (or any recipe from `std:art/shiny`):
 
 ```c
-import "std:3d/foliage";
+import "std:life/foliage";
 import "sdl:textures";
 import "sdl:g3d";
 

@@ -1,8 +1,8 @@
 import "loki:math";
 import "loki:texture";
 import "std:vec3";
-import "std:fauna";
-import "std:genetics";
+import "std:life/fauna";
+import "std:life/fauna_genes";
 
 int count_open_edges(fauna.MeshData m) {
     map[u64]int edges;
@@ -88,16 +88,16 @@ void assert_sdf_solid(fauna.Animal a, string label) {
     assert(cc == 1, label + " body has " + string(cc) + " components");
 }
 
-float arctic_horned_fitness(genetics.Genome g) {
-    genetics.BodyGenes b = genetics.decode_body(g.body);
-    genetics.CoatGenes c = genetics.decode_coat(g.coat);
-    genetics.BehaviorGenes bh = genetics.decode_behavior(g.behavior);
+float arctic_horned_fitness(fauna_genes.Genome g) {
+    fauna_genes.BodyGenes b = fauna_genes.decode_body(g.body);
+    fauna_genes.CoatGenes c = fauna_genes.decode_coat(g.coat);
+    fauna_genes.BehaviorGenes bh = fauna_genes.decode_behavior(g.behavior);
     float f = 0.0;
     if (b.body_plan == 0) f += 2.0; // Quadruped
     f += float(b.scale) / 15.0 * 1.5; // Large
     if (b.horns == 3 || b.horns == 2) f += 2.0; // Antlered or curved horns
     if (c.surface == 0) f += 1.5; // Fur
-    if ((u64(c.tex_effects) & genetics.EFFECT_SNOWY) != u64(0)) f += 1.5; // Snowy
+    if ((u64(c.tex_effects) & fauna_genes.EFFECT_SNOWY) != u64(0)) f += 1.5; // Snowy
     f += float(c.primary_val) / 7.0 * 1.0; // Pale coat
     f += float(bh.boldness) / 15.0 * 1.5; // Bold
     f += float(bh.thermal_pref == 0 ? 1 : 0) * 1.0; // Arctic thermal pref
@@ -117,15 +117,15 @@ test "lossless encode/decode round-trip across all 192 bits" {
     ];
     for (int i = 0; i < vals.len; i += 1) {
         u64 v = vals[i];
-        assert(genetics.encode_body(genetics.decode_body(v)) == v, "body round-trip failed for " + genetics.u64_to_hex(v));
-        assert(genetics.encode_coat(genetics.decode_coat(v)) == v, "coat round-trip failed for " + genetics.u64_to_hex(v));
-        assert(genetics.encode_behavior(genetics.decode_behavior(v)) == v, "behavior round-trip failed for " + genetics.u64_to_hex(v));
+        assert(fauna_genes.encode_body(fauna_genes.decode_body(v)) == v, "body round-trip failed for " + fauna_genes.u64_to_hex(v));
+        assert(fauna_genes.encode_coat(fauna_genes.decode_coat(v)) == v, "coat round-trip failed for " + fauna_genes.u64_to_hex(v));
+        assert(fauna_genes.encode_behavior(fauna_genes.decode_behavior(v)) == v, "behavior round-trip failed for " + fauna_genes.u64_to_hex(v));
     }
 
     math.Rng rng = math.rng(1337);
     for (int i = 0; i < 30; i += 1) {
-        genetics.Genome g = genetics.random(rng, -1, true);
-        genetics.Genome rt = genetics.encode(genetics.decode(g));
+        fauna_genes.Genome g = fauna_genes.random(rng, -1, true);
+        fauna_genes.Genome rt = fauna_genes.encode(fauna_genes.decode(g));
         assert(rt.body == g.body, "random body round-trip mismatch");
         assert(rt.coat == g.coat, "random coat round-trip mismatch");
         assert(rt.behavior == g.behavior, "random behavior round-trip mismatch");
@@ -133,27 +133,27 @@ test "lossless encode/decode round-trip across all 192 bits" {
 }
 
 test "hex and ACGT codon serialization round-trip and validation" {
-    genetics.Genome g = genetics.Genome{
+    fauna_genes.Genome g = fauna_genes.Genome{
         .body = 0xDEADBEEF12345678,
         .coat = 0x8000000000000001,
         .behavior = 0xFFFFFFFF0000CAFE
     };
-    string hx = genetics.to_hex(g);
+    string hx = fauna_genes.to_hex(g);
     assert(hx.len == 50, "expected 48 hex digits + 2 dashes");
-    genetics.Genome g2 = try genetics.from_hex(hx);
+    fauna_genes.Genome g2 = try fauna_genes.from_hex(hx);
     assert(g2 == g, "hex round-trip mismatch");
 
     // Case-insensitive and dash/underscore tolerant
-    genetics.Genome g3 = try genetics.from_hex(lower(hx));
+    fauna_genes.Genome g3 = try fauna_genes.from_hex(lower(hx));
     assert(g3 == g, "lowercase hex round-trip mismatch");
 
-    string cd = genetics.to_codons(g);
+    string cd = fauna_genes.to_codons(g);
     assert(cd.len == 98, "expected 96 ACGT bases + 2 dashes");
-    genetics.Genome g4 = try genetics.from_codons(cd);
+    fauna_genes.Genome g4 = try fauna_genes.from_codons(cd);
     assert(g4 == g, "codon round-trip mismatch");
 
     bool hex_failed = false;
-    genetics.Genome bad_h = genetics.from_hex("NOT-VALID") catch genetics.Genome{};
+    fauna_genes.Genome bad_h = fauna_genes.from_hex("NOT-VALID") catch fauna_genes.Genome{};
     if (bad_h.body == 0 && bad_h.coat == 0 && bad_h.behavior == 0) {
         hex_failed = bad_hex("NOT-VALID");
     }
@@ -164,24 +164,24 @@ test "hex and ACGT codon serialization round-trip and validation" {
 }
 
 bool bad_hex(string s) {
-    genetics.Genome g = genetics.from_hex(s) catch (e) { return true; };
+    fauna_genes.Genome g = fauna_genes.from_hex(s) catch (e) { return true; };
     return g.body == 0 && false;
 }
 
 bool bad_codons(string s) {
-    genetics.Genome g = genetics.from_codons(s) catch (e) { return true; };
+    fauna_genes.Genome g = fauna_genes.from_codons(s) catch (e) { return true; };
     return g.body == 0 && false;
 }
 
 test "all 25 fauna presets convert to genomes and build valid animals" {
-    string[] names = genetics.preset_names();
+    string[] names = fauna_genes.preset_names();
     assert(names.len == 25, "expected 25 species presets");
 
     for (int i = 0; i < names.len; i += 1) {
         string name = names[i];
         fauna.Spec orig = fauna.spec_by_name(name, 1, 2);
-        genetics.Genome g = genetics.preset(name);
-        fauna.Spec sp = genetics.to_spec(g, 2, name);
+        fauna_genes.Genome g = fauna_genes.preset(name);
+        fauna.Spec sp = fauna_genes.to_spec(g, 2, name);
         assert(sp.plan == orig.plan, name + " body plan mismatch");
         assert(sp.surface == orig.surface, name + " surface mismatch");
 
@@ -193,10 +193,10 @@ test "all 25 fauna presets convert to genomes and build valid animals" {
         if (name == "horse") assert(sp.mane, "horse must keep mane");
         if (name == "crocodile") assert(sp.scutes, "crocodile must keep scutes");
 
-        fauna.Animal a = genetics.build(g, 2);
+        fauna.Animal a = fauna_genes.build(g, 2);
         assert(a.total_triangles() > 0, name + " produced zero triangles");
         assert_sdf_solid(a, "preset " + name);
-        fauna.Agent ag = genetics.spawn_agent(g, a, vec3.of(0, 0, 0), 17 + i);
+        fauna.Agent ag = fauna_genes.spawn_agent(g, a, vec3.of(0, 0, 0), 17 + i);
         ag.update(0.05, [ag]);
         assert(ag.pos.x == ag.pos.x && ag.pos.y == ag.pos.y && ag.pos.z == ag.pos.z, name + " produced NaN position");
         a.free();
@@ -204,28 +204,28 @@ test "all 25 fauna presets convert to genomes and build valid animals" {
 }
 
 test "fuzz 20 arbitrary genomes across anatomy, shiny textures, and AI" {
-    genetics.Genome[] cases = [
-        genetics.Genome{.body = 0, .coat = 0, .behavior = 0},
-        genetics.Genome{.body = 0xFFFFFFFFFFFFFFFF, .coat = 0xFFFFFFFFFFFFFFFF, .behavior = 0xFFFFFFFFFFFFFFFF}
+    fauna_genes.Genome[] cases = [
+        fauna_genes.Genome{.body = 0, .coat = 0, .behavior = 0},
+        fauna_genes.Genome{.body = 0xFFFFFFFFFFFFFFFF, .coat = 0xFFFFFFFFFFFFFFFF, .behavior = 0xFFFFFFFFFFFFFFFF}
     ];
     math.Rng rng = math.rng(4242);
     for (int i = 0; i < 18; i += 1) {
-        cases.push(genetics.random(rng, -1, true));
+        cases.push(fauna_genes.random(rng, -1, true));
     }
 
     for (int i = 0; i < cases.len; i += 1) {
-        genetics.Genome g = cases[i];
-        fauna.Spec sp = genetics.to_spec(g, 2);
+        fauna_genes.Genome g = cases[i];
+        fauna.Spec sp = fauna_genes.to_spec(g, 2);
         assert(sp.length > 0.0 && sp.height > 0.0 && sp.width > 0.0, "non-positive dimension in fuzz case " + string(i));
 
-        fauna.Animal a = genetics.build(g, 2);
+        fauna.Animal a = fauna_genes.build(g, 2);
         assert(a.total_triangles() > 0, "fuzz genome produced zero triangles at " + string(i));
 
-        texture.Recipe rec = genetics.surface_recipe(g, 5);
+        texture.Recipe rec = fauna_genes.surface_recipe(g, 5);
         texture.Image img = texture.tile(rec, 32);
         assert(img.w == 32 && img.h == 32, "surface_recipe failed to tile at " + string(i));
 
-        fauna.Agent ag = genetics.spawn_agent(g, a, vec3.of(0, 1, 0), 99 + i);
+        fauna.Agent ag = fauna_genes.spawn_agent(g, a, vec3.of(0, 1, 0), 99 + i);
         ag.update(0.04, [ag], vec3.of(1.0, 1.0, 0.0), true);
         assert(ag.pos.x == ag.pos.x && ag.pos.z == ag.pos.z, "fuzz agent NaN");
         a.free();
@@ -233,51 +233,51 @@ test "fuzz 20 arbitrary genomes across anatomy, shiny textures, and AI" {
 }
 
 test "genetic operators, similarity ordering, and chromosome swapping" {
-    genetics.Genome wolf = genetics.preset("wolf");
-    genetics.Genome fox = genetics.preset("fox");
-    genetics.Genome shark = genetics.preset("shark");
-    genetics.Genome beetle = genetics.preset("beetle");
-    genetics.Genome eagle = genetics.preset("eagle");
+    fauna_genes.Genome wolf = fauna_genes.preset("wolf");
+    fauna_genes.Genome fox = fauna_genes.preset("fox");
+    fauna_genes.Genome shark = fauna_genes.preset("shark");
+    fauna_genes.Genome beetle = fauna_genes.preset("beetle");
+    fauna_genes.Genome eagle = fauna_genes.preset("eagle");
 
-    assert(genetics.bit_distance(wolf, wolf) == 0, "identical genomes must have distance 0");
-    assert(genetics.bit_distance(wolf, shark) > 0, "different genomes must have distance > 0");
-    assert(genetics.similarity(wolf, wolf) > 0.999, "self-similarity must be 1.0");
-    assert(genetics.similarity(wolf, fox) > genetics.similarity(wolf, shark), "wolf should be closer to fox than shark");
-    assert(genetics.compatible(wolf, fox), "wolf and fox should be compatible");
-    assert(!genetics.compatible(wolf, shark), "wolf and shark should not be compatible");
+    assert(fauna_genes.bit_distance(wolf, wolf) == 0, "identical genomes must have distance 0");
+    assert(fauna_genes.bit_distance(wolf, shark) > 0, "different genomes must have distance > 0");
+    assert(fauna_genes.similarity(wolf, wolf) > 0.999, "self-similarity must be 1.0");
+    assert(fauna_genes.similarity(wolf, fox) > fauna_genes.similarity(wolf, shark), "wolf should be closer to fox than shark");
+    assert(fauna_genes.compatible(wolf, fox), "wolf and fox should be compatible");
+    assert(!fauna_genes.compatible(wolf, shark), "wolf and shark should not be compatible");
 
     // Modular chromosome swap
-    genetics.Genome chimera = genetics.Genome{.body = wolf.body, .coat = beetle.coat, .behavior = eagle.behavior};
+    fauna_genes.Genome chimera = fauna_genes.Genome{.body = wolf.body, .coat = beetle.coat, .behavior = eagle.behavior};
     assert(chimera.body == wolf.body && chimera.coat == beetle.coat && chimera.behavior == eagle.behavior, "chromosome swap mismatch");
-    assert(genetics.texture_key(chimera) != genetics.texture_key(wolf), "swapped beetle coat should change texture_key");
+    assert(fauna_genes.texture_key(chimera) != fauna_genes.texture_key(wolf), "swapped beetle coat should change texture_key");
 
     // Crossover & mutation
     math.Rng rng = math.rng(777);
-    genetics.Genome spliced = genetics.crossover_point(wolf, shark, 64);
+    fauna_genes.Genome spliced = fauna_genes.crossover_point(wolf, shark, 64);
     assert(spliced.body == wolf.body && spliced.coat == shark.coat && spliced.behavior == shark.behavior, "crossover_point at 64 should split body/coat");
 
-    genetics.Genome child = genetics.crossover(wolf, fox, rng, true);
-    assert(genetics.compatible(child, wolf), "crossover of two quadrupeds stays quadruped");
+    fauna_genes.Genome child = fauna_genes.crossover(wolf, fox, rng, true);
+    assert(fauna_genes.compatible(child, wolf), "crossover of two quadrupeds stays quadruped");
 
-    genetics.Genome m_locked = genetics.mutate(wolf, rng, 1.0, true, false);
-    assert(genetics.compatible(m_locked, wolf), "lock_plan=true must preserve body plan");
+    fauna_genes.Genome m_locked = fauna_genes.mutate(wolf, rng, 1.0, true, false);
+    assert(fauna_genes.compatible(m_locked, wolf), "lock_plan=true must preserve body plan");
 
     bool saw_plan_change = false;
     for (int i = 0; i < 30; i += 1) {
-        genetics.Genome mf = genetics.mutate(wolf, rng, 0.5, false, true);
-        if (!genetics.compatible(mf, wolf)) saw_plan_change = true;
+        fauna_genes.Genome mf = fauna_genes.mutate(wolf, rng, 0.5, false, true);
+        if (!fauna_genes.compatible(mf, wolf)) saw_plan_change = true;
     }
     assert(saw_plan_change, "lock_plan=false should allow body plan mutation");
 
-    genetics.Genome flipped = genetics.mutate_bits(wolf, rng, 3);
-    assert(genetics.bit_distance(wolf, flipped) <= 3 && genetics.bit_distance(wolf, flipped) >= 1, "mutate_bits distance out of range");
+    fauna_genes.Genome flipped = fauna_genes.mutate_bits(wolf, rng, 3);
+    assert(fauna_genes.bit_distance(wolf, flipped) <= 3 && fauna_genes.bit_distance(wolf, flipped) >= 1, "mutate_bits distance out of range");
 }
 
 test "evolve_generation converges toward fitness target" {
     math.Rng rng = math.rng(2026);
-    genetics.Genome[] pop = [];
+    fauna_genes.Genome[] pop = [];
     for (int i = 0; i < 24; i += 1) {
-        pop.push(genetics.random(rng, -1, false));
+        pop.push(fauna_genes.random(rng, -1, false));
     }
 
     float init_best = -1.0;
@@ -290,7 +290,7 @@ test "evolve_generation converges toward fitness target" {
     float init_mean = init_sum / float(pop.len);
 
     for (int gen = 0; gen < 15; gen += 1) {
-        pop = genetics.evolve_generation(pop, arctic_horned_fitness, rng, 0.12, 2, false, false);
+        pop = fauna_genes.evolve_generation(pop, arctic_horned_fitness, rng, 0.12, 2, false, false);
     }
 
     float end_best = -1.0;
@@ -307,14 +307,14 @@ test "evolve_generation converges toward fitness target" {
 }
 
 test "dramatic silhouettes: spikes, sails, plates, frills, back wings, tail weapons, and extreme limbs" {
-    genetics.Genome base = genetics.preset("wolf");
-    genetics.BodyGenes bg = genetics.decode_body(base.body);
+    fauna_genes.Genome base = fauna_genes.preset("wolf");
+    fauna_genes.BodyGenes bg = fauna_genes.decode_body(base.body);
 
     // Every dorsal crest (Spikes, Sail, Plates, Frill, Mane, Dragon, Wings)
     for (int dc = 1; dc <= 7; dc += 1) {
-        genetics.BodyGenes b = bg with { dorsal_crest = dc, horn_size = 3, horns = 6 + (dc & 1), ears = 5 + (dc % 3) };
-        genetics.Genome g = base with { body = genetics.encode_body(b) };
-        fauna.Animal a = genetics.build(g, 2);
+        fauna_genes.BodyGenes b = bg with { dorsal_crest = dc, horn_size = 3, horns = 6 + (dc & 1), ears = 5 + (dc % 3) };
+        fauna_genes.Genome g = base with { body = fauna_genes.encode_body(b) };
+        fauna.Animal a = fauna_genes.build(g, 2);
         assert(a.total_triangles() > 0, "dorsal_crest " + string(dc) + " produced zero triangles");
         assert_sdf_solid(a, "dorsal_crest " + string(dc));
         if (dc == 7) {
@@ -326,21 +326,21 @@ test "dramatic silhouettes: spikes, sails, plates, frills, back wings, tail weap
 
     // Every tail weapon tip (Club, Spikes, Fan, Stinger, Forked)
     for (int tt = 3; tt <= 7; tt += 1) {
-        genetics.BodyGenes b = bg with { tail_tip = tt, tail_len = 7, tail_thick = 6 };
-        genetics.Genome g = base with { body = genetics.encode_body(b) };
-        fauna.Animal a = genetics.build(g, 2);
+        fauna_genes.BodyGenes b = bg with { tail_tip = tt, tail_len = 7, tail_thick = 6 };
+        fauna_genes.Genome g = base with { body = fauna_genes.encode_body(b) };
+        fauna.Animal a = fauna_genes.build(g, 2);
         assert(a.total_triangles() > 0, "tail_tip " + string(tt) + " produced zero triangles");
         assert_sdf_solid(a, "tail_tip " + string(tt));
         a.free();
     }
 
     // Extreme limb lengths, asymmetry (tower-shouldered vs hopper-legged), and neck stretch
-    genetics.BodyGenes ex1 = bg with { limb_len = 15, limb_thick = 0, limb_asym = 0, neck_ratio = 7, dorsal_crest = 1, tail_tip = 4 };
-    genetics.BodyGenes ex2 = bg with { limb_len = 0, limb_thick = 15, limb_asym = 7, neck_ratio = 0, dorsal_crest = 2, tail_tip = 3 };
-    genetics.Genome ge1 = base with { body = genetics.encode_body(ex1) };
-    genetics.Genome ge2 = base with { body = genetics.encode_body(ex2) };
-    fauna.Animal ae1 = genetics.build(ge1, 2);
-    fauna.Animal ae2 = genetics.build(ge2, 2);
+    fauna_genes.BodyGenes ex1 = bg with { limb_len = 15, limb_thick = 0, limb_asym = 0, neck_ratio = 7, dorsal_crest = 1, tail_tip = 4 };
+    fauna_genes.BodyGenes ex2 = bg with { limb_len = 0, limb_thick = 15, limb_asym = 7, neck_ratio = 0, dorsal_crest = 2, tail_tip = 3 };
+    fauna_genes.Genome ge1 = base with { body = fauna_genes.encode_body(ex1) };
+    fauna_genes.Genome ge2 = base with { body = fauna_genes.encode_body(ex2) };
+    fauna.Animal ae1 = fauna_genes.build(ge1, 2);
+    fauna.Animal ae2 = fauna_genes.build(ge2, 2);
     assert(ae1.total_triangles() > 0 && ae2.total_triangles() > 0, "extreme limb creatures failed to build");
     assert_sdf_solid(ae1, "extreme ex1");
     assert_sdf_solid(ae2, "extreme ex2");
@@ -353,14 +353,14 @@ test "dramatic silhouettes: spikes, sails, plates, frills, back wings, tail weap
     int tips = 0;
     int extremes = 0;
     for (int i = 0; i < 20; i += 1) {
-        genetics.Genome wg = genetics.random_wild(rng, -1, true);
-        genetics.BodyGenes wb = genetics.decode_body(wg.body);
+        fauna_genes.Genome wg = fauna_genes.random_wild(rng, -1, true);
+        fauna_genes.BodyGenes wb = fauna_genes.decode_body(wg.body);
         if (wb.dorsal_crest != 0) crests += 1;
         if (wb.tail_tip >= 3) tips += 1;
         if (wb.limb_len <= 4 || wb.limb_len >= 11 || wb.neck_ratio <= 2 || wb.neck_ratio >= 5) extremes += 1;
-        fauna.Animal wa = genetics.build(wg, 2);
+        fauna.Animal wa = fauna_genes.build(wg, 2);
         assert(wa.total_triangles() > 0, "random_wild genome " + string(i) + " produced zero triangles");
-        assert_sdf_solid(wa, "random_wild[" + string(i) + "] " + genetics.describe(wg));
+        assert_sdf_solid(wa, "random_wild[" + string(i) + "] " + fauna_genes.describe(wg));
         wa.free();
     }
     assert(crests >= 8, "expected random_wild to frequently add dorsal crests");

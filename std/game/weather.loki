@@ -1,8 +1,8 @@
-// std:weather - what time it is, where sun and moon are, and what the weather does: clouds that
+// std:game/weather - what time it is, where sun and moon are, and what the weather does: clouds that
 // come and go, rain that turns to snow in the cold, storms with lightning, and a ground that
 // stays wet or white for a while. It only works things out, and needs no window; std:3d/sky shows it.
 //
-//     import "std:weather";
+//     import "std:game/weather";
 //     weather.Weather now = weather.weather(weather.temperate(), 7);
 //     now.clock.hour = 6.5;
 //     ...
@@ -13,7 +13,7 @@
 // The same seed gives the same weather. +x is east and -z is north, so the sun is in the south at noon.
 
 import "loki:math";
-import "vec3";
+import "std:vec3";
 
 // --- time -----------------------------------------------------------------------------------
 

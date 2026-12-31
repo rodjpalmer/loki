@@ -2,15 +2,15 @@
 
 A game can make its textures when it starts, and ship without image files. Three modules share the work:
 
-- [`std:shiny`](../API/std/core.md#stdshiny) has ready-made recipes: stone, bricks, rust, lava, circuits and more.
+- [`std:art/shiny`](../API/std/core.md#stdartshiny) has ready-made recipes: stone, bricks, rust, lava, circuits and more.
 - [`loki:texture`](../API/media/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
 - [`sdl:textures`](../API/sdl/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
 
 `examples/2d/shiny/shiny.loki` shows every recipe as a picture, as a tile (which moves, if it can) and as an endless plane. These games paint everything they show:
 
 - `apps/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
-- `apps/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:shiny`.
-- `apps/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:shiny`.
+- `apps/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:art/shiny`.
+- `apps/noise_fly` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:art/shiny`.
 - `apps/speed` has nearly white textures for its track and ships, and colours them in the meshes.
 - `examples/2d/sdl/sdl.loki` draws round planets with an `Alpha` layer, and tints them.
 
@@ -18,7 +18,7 @@ A game can make its textures when it starts, and ship without image files. Three
 
 ```c
 import "sdl:textures";
-import "std:shiny";
+import "std:art/shiny";
 
 Event ev = {};
 Texture wall;
@@ -84,7 +84,7 @@ Recipes are values. Add a layer with `plus`, or change those that are there:
 
 ```c
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 
 texture.Recipe dirty_tiles() {
     return shiny.tiles(3, 8, 0xD8D8D0)                                      // seed, tiles across, colour
@@ -101,7 +101,7 @@ texture.Recipe floor_of(int level) {
 
 `shiny.clouded`, `speckled`, `brushed`, `patches`, `cracked` and `grimy` make the layers that most materials share.
 
-You can also pipe any recipe through `std:shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), browse by main category or sub-category (`forest`, `desert`, `snowy`, `scrubland`, `swamp`, `jungle`, `coast`, `volcanic`, `seabed`, `crystal_cave`, `canyon`, `masonry`, `streets`, `metals`, `machinery`, `neon_city`, `armor`, `space`, `damage`, etc.), or grab a matched 4-texture `BiomeSet`:
+You can also pipe any recipe through `std:art/shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), browse by main category or sub-category (`forest`, `desert`, `snowy`, `scrubland`, `swamp`, `jungle`, `coast`, `volcanic`, `seabed`, `crystal_cave`, `canyon`, `masonry`, `streets`, `metals`, `machinery`, `neon_city`, `armor`, `space`, `damage`, etc.), or grab a matched 4-texture `BiomeSet`:
 
 ```c
 texture.Recipe ruin = shiny.bricks(4) |> shiny.mossy(0.45) |> shiny.wet(0.3);
@@ -127,16 +127,16 @@ What each part of a level takes from a set is up to the game. Three things to kn
 - The decals, and a few others such as `mesh_fence`, have holes: one of their layers has `.blend == .Alpha`. Lay them over something solid.
 - Recipes with a `glow` in a layer look best with their glow map (`textures.maps`, or `tile_maps` for an atlas).
 
-Free the old textures only after no material uses them any more. `apps/noise_fly/sets.loki` and `apps/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:shiny` can't be forgotten.
+Free the old textures only after no material uses them any more. `apps/noise_fly/sets.loki` and `apps/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:art/shiny` can't be forgotten.
 
 ## Textures that Move
 
-Layers have `move_x`, `move_y`, `churn` and `pulse`, and water, lava, neon and others in `std:shiny` use them. Paint the loop ahead, then show the frame of now:
+Layers have `move_x`, `move_y`, `churn` and `pulse`, and water, lava, neon and others in `std:art/shiny` use them. Paint the loop ahead, then show the frame of now:
 
 ```c
 import "sdl:textures";
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 
 Event ev = {};
 textures.Animation lava;
@@ -184,7 +184,7 @@ void shutdown() { lava.free(); sign.free(); }
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
-import "std:shiny";
+import "std:art/shiny";
 
 Event ev = {};
 gpu.Target view;
@@ -224,7 +224,7 @@ Make the pieces that are in sight and free the others. Make only a few in each f
 
 ```c
 import "sdl:textures";
-import "std:shiny";
+import "std:art/shiny";
 
 struct Piece { int cx, cy; Texture picture; }
 const int SIZE = 256;
@@ -264,7 +264,7 @@ void! draw_ground(float x, float y) {
 
 ```c
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 import "sdl:textures";
 
 void painter(MessageQueue q, Any state) {

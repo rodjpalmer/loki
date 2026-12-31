@@ -1,8 +1,8 @@
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:term";
-import "std:font";
-import "std:tui";
+import "std:art/font";
+import "std:ui/tui";
 
 class MockRenderer {
     int draws;

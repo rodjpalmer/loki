@@ -2,7 +2,7 @@
 // answer. It is asked through overpass-api.de, which volunteers pay for.
 
 import "loki:json";
-import "std:region";
+import "std:earth/region";
 
 struct At { float lat, lon; }
 struct Member { string type, role; int ref; At[] geometry; }

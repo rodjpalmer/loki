@@ -1,7 +1,7 @@
-// std:nav - finding the way on a grid: routes, flows for crowds, and who sees what.
+// std:game/nav - finding the way on a grid: routes, flows for crowds, and who sees what.
 //
-//     import "std:procgen";
-//     import "std:nav";
+//     import "std:game/procgen";
+//     import "std:game/nav";
 //     procgen.Map level = procgen.rooms(64, 40, seed);
 //     nav.Ground ground = nav.on(level);               // or nav.text(rows), nav.grid(cells, w)
 //
@@ -17,7 +17,7 @@
 // For games in turns and for those in real time: Flow.way() gives a direction for anything that
 // walks about freely. Nothing is drawn.
 
-import "std:procgen";
+import "std:game/procgen";
 import "std:vec2";
 
 const int STRAIGHT = 10;        // what a step costs, times the cost of the cell. 14: about 10 * sqrt(2)

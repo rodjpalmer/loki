@@ -10,17 +10,17 @@
 // The rules are in play.loki, the levels in levels.loki and the music in tunes.loki. Save any of them while it runs.
 
 import "loki:audio";
-import "std:actions";
+import "std:game/actions";
 import "std:2d/camera2d";
-import "std:font";
+import "std:art/font";
 import "std:audio/mixer";
 import "std:2d/particles2d";
 import "std:2d/physics2d";
 import "std:2d/popups";
-import "std:scene";
+import "std:game/scene";
 import "std:audio/sfx";
-import "std:saves";
-import "std:sprites";
+import "std:game/saves";
+import "std:art/sprites";
 import "std:tween";
 import "std:vec2";
 import "sdl:gamepad";

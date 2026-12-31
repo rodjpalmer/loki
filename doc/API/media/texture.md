@@ -6,7 +6,7 @@ Pictures made from recipes: layers of patterns and noise, painted on top of each
 import "loki:texture";
 ```
 
-Ready-made recipes (stone, bricks, rust, neon...) are in [`std:shiny`](../std/core.md#stdshiny), and [`sdl:textures`](../sdl/sdl3.md#generated-textures) puts them on the screen. How to use them together: [HOWTO — generated textures](../../HOWTO/generated-textures.md).
+Ready-made recipes (stone, bricks, rust, neon...) are in [`std:art/shiny`](../std/core.md#stdartshiny), and [`sdl:textures`](../sdl/sdl3.md#generated-textures) puts them on the screen. How to use them together: [HOWTO — generated textures](../../HOWTO/generated-textures.md).
 
 | Signature | Notes |
 |---|---|
