@@ -1,6 +1,6 @@
 # HOWTO — Vector Drawings
 
-For diagrams, maps, dials, logos and toys that should be sharp at every size, and whose parts can be moved and clicked, use [`loki:vector`](../API/media/vector.md). You make a tree of shapes once and change it later. For letters on a screen or sprites in a game, the drawing calls and [`std:art/sprites`](../API/std/core.md) are quicker.
+For diagrams, maps, dials, logos and toys that should be sharp at every size, and whose parts can be moved and clicked, use [`loki:vector`](../API/media/vector.md). You make a tree of shapes once and change it later. For letters on a screen or sprites in a game, the drawing calls and [`std:art/sprites`](../API/std/art.md#stdartsprites) are quicker.
 
 `examples/2d/vector/vector.loki` is a small landscape whose parts you can drag and turn.
 

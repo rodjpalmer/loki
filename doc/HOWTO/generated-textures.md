@@ -2,7 +2,7 @@
 
 A game can make its textures when it starts, and ship without image files. Three modules share the work:
 
-- [`std:art/shiny`](../API/std/core.md#stdartshiny) has ready-made recipes: stone, bricks, rust, lava, circuits and more.
+- [`std:art/shiny`](../API/std/art.md#stdartshiny) has ready-made recipes: stone, bricks, rust, lava, circuits and more.
 - [`loki:texture`](../API/media/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
 - [`sdl:textures`](../API/sdl/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
 

@@ -311,7 +311,7 @@ If the mesh follows the large shapes itself, take its own heights away from the 
 
 ## Fur
 
-`rim` in a material is light in the fine hairs of the outline, 0 to 1, most against the sun: for animals, wool, moss and cloth. `examples/3d/fauna` shows it, on animals that wear a coat of [`std:life/fauna`](../API/std/core.md#stdlifefauna).
+`rim` in a material is light in the fine hairs of the outline, 0 to 1, most against the sun: for animals, wool, moss and cloth. `examples/3d/fauna` shows it, on animals that wear a coat of [`std:life/fauna`](../API/std/life.md#stdlifefauna).
 
 ## What It Costs
 

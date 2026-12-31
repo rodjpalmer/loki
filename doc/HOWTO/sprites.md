@@ -1,6 +1,6 @@
 # HOWTO — Sprites without Image Files
 
-`std:art/sprites` makes pixel art in three ways: from rows of text, drawn by code, and made up from a seed. All of them can be shaded, outlined and recoloured. The calls are in [API — `std:art/sprites`](../API/std/core.md#stdartsprites).
+`std:art/sprites` makes pixel art in three ways: from rows of text, drawn by code, and made up from a seed. All of them can be shaded, outlined and recoloured. The calls are in [API — `std:art/sprites`](../API/std/art.md#stdartsprites).
 
 `examples/2d/sprites/sprites.loki` shows hundreds of them. Point at one, and it shows the call that makes it. `apps/platformer` has its hero as text and everything else from seeds.
 

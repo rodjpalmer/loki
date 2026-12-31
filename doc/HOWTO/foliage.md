@@ -1,6 +1,6 @@
 # HOWTO — Procedural 3D L-System Trees & Foliage (`std:life/foliage`)
 
-`std:life/foliage` generates 3D trees, conifers, palms, weeping willows, bushes, ferns, coral, giant mushrooms, cyberpunk wire-trees, vines, and lightning bolts from stochastic 3D L-systems with zero external model or image assets. Every function and type is listed in [API — `std:life/foliage`](../API/std/core.md#stdlifefoliage).
+`std:life/foliage` generates 3D trees, conifers, palms, weeping willows, bushes, ferns, coral, giant mushrooms, cyberpunk wire-trees, vines, and lightning bolts from stochastic 3D L-systems with zero external model or image assets. Every function and type is listed in [API — `std:life/foliage`](../API/std/life.md#stdlifefoliage).
 
 See [examples/3d/foliage/foliage.loki](../../examples/3d/foliage/foliage.loki) for an interactive 3D studio browsing all 13 built-in species, live LOD switching, leaf-style overrides, procedural bark & alpha-cutout leaf textures, trunk colliders, mixed forest grove instancing, and `.obj` export.
 

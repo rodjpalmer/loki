@@ -45,7 +45,7 @@ bool frame(float dt) {
 - The colour is `0xRRGGBB` and goes with each call. The colour of `set_color` is for shapes.
 - Make a font once, in `init`, not in every frame.
 
-The calls are in [API — `std:art/font`](../API/std/core.md#stdartfont) and [API — `loki/sdl3`](../API/sdl/sdl3.md#fonts).
+The calls are in [API — `std:art/font`](../API/std/art.md#stdartfont) and [API — `loki/sdl3`](../API/sdl/sdl3.md#fonts).
 
 ## Letters Made by Code
 
@@ -91,7 +91,7 @@ bool frame(float dt) {
 
 Whatever draws text takes any of the three:
 
-- the menus of [`std:game/scene`](../API/std/core.md#stdgamescene): `scene.menu(font.face(30))`
+- the menus of [`std:game/scene`](../API/std/game.md#stdgamescene): `scene.menu(font.face(30))`
 - the popups of [`std:2d/popups`](../API/std/2d.md#std2dpopups): `pops.face = small`
 - the widgets of [`loki:ui`](../API/media/ui.md): `ui_sdl.renderer_2d(small, font.face(16, font.mono()))`
 

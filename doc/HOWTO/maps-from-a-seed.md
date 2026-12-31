@@ -1,6 +1,6 @@
 # HOWTO — Maps from a Seed
 
-`std:game/procgen` makes up levels: rooms with corridors, caves and mines. One number, the seed, stands for the whole level: the same seed gives the same level again, on every system. The calls are in [API — `std:game/procgen`](../API/std/core.md#stdgameprocgen).
+`std:game/procgen` makes up levels: rooms with corridors, caves and mines. One number, the seed, stands for the whole level: the same seed gives the same level again, on every system. The calls are in [API — `std:game/procgen`](../API/std/game.md#stdgameprocgen).
 
 `examples/games/procgen/procgen.loki` shows them all, with the call that makes each. Space takes the next seed, Up and Down change a setting. `apps/roguelike` is a whole game on such maps, with eight floors, and `apps/dungeon` one that [walks through them in 3D](dungeons-in-3d.md).
 

@@ -1,6 +1,6 @@
 # API — Standard Library Audio (`std:audio/*`)
 
-Audio helper modules written in Loki, in [`std/audio`](../../../std/audio). See also: [Core (`std:*`)](../runtime/core.md), [`loki:audio`](../media/audio.md).
+Audio helper modules written in Loki, in [`std/audio`](../../../std/audio). See also: [Core (`std:*`)](core.md), [Life (`std:life/*`)](life.md), [Art (`std:art/*`)](art.md), [Game (`std:game/*`)](game.md), [Earth (`std:earth/*`)](earth.md), [UI (`std:ui/*`)](ui.md), [2D (`std:2d/*`)](2d.md), [3D (`std:3d/*`)](3d.md). The engine below: [`loki:audio`](../media/audio.md).
 
 | Module | Description |
 |---|---|

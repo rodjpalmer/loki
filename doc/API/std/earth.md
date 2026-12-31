@@ -1,8 +1,19 @@
-# API — `std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/places`, `std:earth/slippy`
+# API — Standard Library: The Real World (`std:earth/*`)
 
-Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom. Pieces of the world as files for games: [regions.md](regions.md). Only the last needs a window. Source of truth: [`std/earth/geo.loki`](../../../std/earth/geo.loki), [`std/earth/tiles.loki`](../../../std/earth/tiles.loki), [`std/earth/terrain.loki`](../../../std/earth/terrain.loki) and [`std/earth/slippy.loki`](../../../std/earth/slippy.loki).
+Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom, written in Loki, in [`std/earth`](../../../std/earth). Only `slippy` needs a window.
 
 How to use it: [HOWTO — maps of the world](../../HOWTO/world-maps.md). A whole program: [`apps/atlas`](../../../apps/atlas/atlas.loki).
+
+See also: [Core (`std:*`)](core.md), [Life (`std:life/*`)](life.md), [Art (`std:art/*`)](art.md), [Game (`std:game/*`)](game.md), [UI (`std:ui/*`)](ui.md), [2D (`std:2d/*`)](2d.md), [3D (`std:3d/*`)](3d.md), [Audio (`std:audio/*`)](audio.md).
+
+| Module | Description |
+|---|---|
+| [`std:earth/geo`](#stdearthgeo) | places, how far they are apart, the squares of web maps |
+| [`std:earth/tiles`](#stdearthtiles) | fetches squares of web maps and keeps them |
+| [`std:earth/terrain`](#stdearthterrain) | how high the ground is, anywhere |
+| [`std:earth/places`](#stdearthplaces) | finds places by their names |
+| [`std:earth/slippy`](#stdearthslippy) | a map of the world to drag and zoom, with pins and tracks |
+| [`std:earth/region`](../media/regions.md) | pieces of the real world for games, from files that `apps/geofetch` makes |
 
 ## `std:earth/geo`
 
@@ -39,7 +50,7 @@ Fetches squares of a map and keeps them. Needs a network, but no window.
 | `string problem` | why the last one failed, or `""` |
 | `void forget(Tile t)`, `void close()` | for a damaged one; ends the threads |
 
-Tiles are kept in [`app.state`](../sys/app.md), under `tiles/`: lasting ones for good, others for one to two months. [`texture.decode`](texture.md) reads their pixels.
+Tiles are kept in [`app.state`](../sys/app.md), under `tiles/`: lasting ones for good, others for one to two months. [`texture.decode`](../media/texture.md) reads their pixels.
 
 ## `std:earth/terrain`
 
@@ -94,7 +105,7 @@ Needs SDL3 and a network.
 | `string also` | credit for other data that you show on it |
 | `void close()` | ends its two threads |
 
-In a window call `feed(Event e)` for each event and `show(x, y, w, h, dt, covered = false)` once a frame; `covered` says that something else has the mouse, such as `ctx.wants_mouse`. Between the widgets of [`loki:ui`](ui.md) call `ui.Rect widget(ctx, dt, height = 300)` instead of both. `input(px, py, over_it, pressed, turned, dt, w, h)` is one frame of the mouse without a window, for tests.
+In a window call `feed(Event e)` for each event and `show(x, y, w, h, dt, covered = false)` once a frame; `covered` says that something else has the mouse, such as `ctx.wants_mouse`. Between the widgets of [`loki:ui`](../media/ui.md) call `ui.Rect widget(ctx, dt, height = 300)` instead of both. `input(px, py, over_it, pressed, turned, dt, w, h)` is one frame of the mouse without a window, for tests.
 
 | Signature | Notes |
 |---|---|

@@ -42,7 +42,7 @@ Made by the group it goes into. The last one is on top. All fields can be change
 | `Node shape_of(Path p)` | a `Path` |
 | `Node line(float x1, float y1, float x2, float y2, float width = 1, int color = 0)` | |
 | `Node polyline(float[] points, float width = 1, int color = 0)`, `polygon(float[] points)` | through `x, y, x, y, ...` |
-| `Node text(string words, float x, float y, float size, Letters letters, Align align = .Left)` | `font.letters()` of [`std:art/font`](../std/core.md#stdartfont) makes the letters. `x, y` is the top of the first line, at its left, middle or right end. `fill` is its colour |
+| `Node text(string words, float x, float y, float size, Letters letters, Align align = .Left)` | `font.letters()` of [`std:art/font`](../std/art.md#stdartfont) makes the letters. `x, y` is the top of the first line, at its left, middle or right end. `fill` is its colour |
 | `Node image(texture.Image i, float x, float y, float w = 0, float h = 0)` | a rect that shows a picture |
 | `Node add(Node n)` | moves a node into this group, on top |
 | `void remove()`, `to_front()`, `to_back()`, `int place()` | in its group |
@@ -147,4 +147,4 @@ A new texture is only made after a change.
 
 ## Speed
 
-The tiger of Ghostscript, 480 shapes, took 6 ms to read and 18 ms to draw at 700 × 700. A picture is drawn by the processor, all of it again when something has changed. At 1280 × 720 that took about 10 ms with 300 circles of 80 pixels, and 6 ms with ten of 600; a drawing that hasn't changed took about 1 ms or less. So diagrams, maps and panels can move in every frame. For thousands of moving things use [sprites](../std/core.md).
+The tiger of Ghostscript, 480 shapes, took 6 ms to read and 18 ms to draw at 700 × 700. A picture is drawn by the processor, all of it again when something has changed. At 1280 × 720 that took about 10 ms with 300 circles of 80 pixels, and 6 ms with ten of 600; a drawing that hasn't changed took about 1 ms or less. So diagrams, maps and panels can move in every frame. For thousands of moving things use [sprites](../std/art.md#stdartsprites).

@@ -1,6 +1,6 @@
 # HOWTO — Chasing, Fleeing and Seeing
 
-`std:game/nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:game/nav`](../API/std/core.md#stdgamenav). `examples/games/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
+`std:game/nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:game/nav`](../API/std/game.md#stdgamenav). `examples/games/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
 
 ## The Ground
 
