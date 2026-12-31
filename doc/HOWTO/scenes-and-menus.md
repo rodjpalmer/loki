@@ -1,6 +1,6 @@
 # HOWTO — Title, Pause and Menus
 
-A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:game/scene`](../API/std/game.md#stdgamescene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `apps/platformer` uses all of it, `examples/2d/sdl/sdl.loki` is the shortest whole game with it, and `apps/roguelike`, `apps/loderunner`, `apps/speed`, `apps/noise_fly` and `apps/daft` have their titles, pauses and ends from it too.
+A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:game/scene`](../API/std/game.md#stdgamescene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `apps/platformer` uses all of it, `examples/2d/sdl/sdl.loki` is the shortest whole game with it, and `apps/roguelike`, `apps/loderunner`, `apps/speed`, `apps/fly` and `apps/daft` have their titles, pauses and ends from it too.
 
 ## Which One is On
 
@@ -142,6 +142,6 @@ mixer.set_paused(paused);                       // the music goes on, as if from
 w.update(min(dt, 0.05), cam);                   // not `step`: this also mixes the sound
 ```
 
-- Behind a title, let the game play itself: the autopilot of `apps/noise_fly` flies, and `apps/speed` races computer pilots.
+- Behind a title, let the game play itself: the autopilot of `apps/fly` flies, and `apps/speed` races computer pilots.
 - `case .FocusLost:` is a good moment to open the pause.
 - If your game has a file called `scene.loki`, give the module another name: `import stages "std:game/scene";`, and then `stages.Stage<Place>`.

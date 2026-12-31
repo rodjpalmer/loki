@@ -100,7 +100,7 @@ A solid lives until `free_solid`. Every step of a chain makes one, so build shap
 
 ### Many Copies: Prefabs
 
-`apps/noise_fly/prefabs.loki` carves 27 buildings, gates and ruins this way, each in some tens of milliseconds, and fills an endless world with them:
+`apps/fly/prefabs.loki` carves 27 buildings, gates and ruins this way, each in some tens of milliseconds, and fills an endless world with them:
 
 - **Name materials after what they are** (`"wall"`, `"light"`, `"rock"`), and look up the picture for each name when you draw. The same shape then suits every set of textures.
 - **Build it twice**, near and plain: give the function that builds it a `bool near`, and leave out rims, windows and pillars when it is false. The plain ones have about a third of the triangles.

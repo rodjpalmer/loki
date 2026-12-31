@@ -1,7 +1,7 @@
-// apps/noise_fly/prefabs.loki
+// apps/fly/prefabs.loki
 // The big things that stand about in the four worlds: halls, gates, towers with holes, ruins.
 // Each is carved once with loki:csg, for near by and plainer for far off, and then only copied:
-// terrain.loki puts the copies into its chunks, noise_fly.loki flies into the Solid itself, so every
+// terrain.loki puts the copies into its chunks, fly.loki flies into the Solid itself, so every
 // opening is really open.
 //
 // All stand around x = 0, z = 0 on y = 0, and what can be flown through is open along z. A

@@ -1,4 +1,4 @@
-// apps/noise_fly/terrain.loki
+// apps/fly/terrain.loki
 // 4-theme endless procedural world generator. It makes shapes; look.loki paints them:
 //   0 = Old School  : flat retro checker floor + plasma pyramids, moire cubes, pixel-brick monoliths & neon pillars
 //   1 = Natural     : domain-warped canyons, terraced mesas, emerald valleys, grass, beaches, snow, lakes, boulders,
@@ -12,6 +12,8 @@
 
 import "loki:math";
 import "prefabs";
+import "biomes";
+import "std:life/biome";
 import "country";
 
 const int   GRID      = 7;      // 7x7 chunks = 448x448 world units visible
@@ -21,8 +23,8 @@ const int   RES_HI    = 32;     // Inner 3x3 high-detail terrain chunks
 const int   RES_LO    = 14;     // Outer ring fast LOD terrain chunks
 const int   RES_FLAT  = 4;      // Flat ground grid for Old School & Cyberpunk
 
-enum Theme { Oldschool, Natural, Industrial, Cyberpunk, Real }
-const int MADE_UP = 4;        // the endless ones; what comes after them is real
+enum Theme { Oldschool, Natural, Industrial, Cyberpunk, Random, Real }     // Random: a biome from three numbers
+const int MADE_UP = 5;        // the endless ones; what comes after them is real
 
 enum Prop {
     Pine, Boulder, Pyramid, Cube, Monolith, Factory, Smokestack, Silo, Skyscraper, NeonTower, Tree, Cactus, Palm,
@@ -84,13 +86,18 @@ struct TerrainConfig {
     bool  plain;             // no colours of its own in the meshes: the textures have them all
     Plant plant;             // of natural land
     string place;            // of .Real: its folder, see country.loki
+    biome.Genome genome;     // of .Random, see biomes.loki
 }
+
+// Has the biome that is flown over no water at all?
+bool dry() { return biomes.kit == null || biomes.kit.liquid == null; }
 
 float water_level(Theme theme) {
     switch! (theme) {
         case .Natural:              return 3.5;
         case .Industrial:           return 4.2;
         case .Oldschool, .Cyberpunk: return -4.0;
+        case .Random:               return dry() ? -1000.0 : 0.0;
         case .Real:                 return country.here.sea ? 0.0 : -1000.0;    // lakes have their own
     }
 }
@@ -110,7 +117,7 @@ string[] places;                // folders, see country.loki
 string[] titles;
 string[] world_names() {
     if (titles.len == 0) {
-        titles = [theme_name(.Oldschool), theme_name(.Natural), theme_name(.Industrial), theme_name(.Cyberpunk)];
+        titles = [theme_name(.Oldschool), theme_name(.Natural), theme_name(.Industrial), theme_name(.Cyberpunk), theme_name(.Random)];
         places = country.folders();
         for (string f : places) titles.push(country.title_of(f));
     }
@@ -135,16 +142,17 @@ string theme_name(Theme theme) {
         case .Natural:    return "Natural";
         case .Industrial: return "Industrial";
         case .Cyberpunk:  return "Cyberpunk";
+        case .Random:     return "Random Biome";
         case .Real:       return "Real World";
     }
 }
 
 bool has_water(Theme theme) {
-    return theme == .Natural || theme == .Industrial || theme == .Real;
+    return theme == .Natural || theme == .Industrial || theme == .Real || theme == .Random && !dry();
 }
-bool is_wild(Theme theme) { return theme == .Natural || theme == .Real; }
+bool is_wild(Theme theme) { return theme == .Natural || theme == .Random || theme == .Real; }
 // Metres in a unit
-float metres(Theme theme) { return theme == .Real ? country.metres : 10.0; }
+float metres(Theme theme) { return theme == .Real ? country.metres : theme == .Random ? biomes.METRES : 10.0; }
 
 string liquid_label(Theme theme) {
     return (theme == .Industrial) ? "LAVA" : "WATER";
@@ -154,6 +162,7 @@ string ground_label(Theme theme) {
     switch! (theme) {
         case .Oldschool:  return "CHECKER FLOOR";
         case .Natural:    return "TERRAIN";
+        case .Random:     return "TERRAIN";
         case .Real:       return "MOUNTAIN";
         case .Industrial: return "BASALT CLIFF";
         case .Cyberpunk:  return "NEON STREET";
@@ -252,7 +261,12 @@ class Part {
     int     slot;            // GROUND.. CYB_HOLOGRAM: its material
     float[] verts;
     int[]   tris;
+    string  skin;            // of a house in a random biome: its material, in place of a slot
 }
+
+// Trees of one species on a chunk: 8 floats each, for g3d.copies
+class Stand { int species, look; float[] places; }
+struct Herd { int species, count; float x, y, z; int seed; bool flies; }
 
 class ChunkData {
     int       gx;
@@ -266,6 +280,8 @@ class ChunkData {
     Lamp[]    lamps;
     PropCol[] props;
     u8[]      kinds;         // of .Real: what the ground is at each corner, see country.KINDS
+    Stand[]   stands;        // of .Random: growth.loki has the meshes
+    Herd[]    herds;
 }
 
 // ---------------------------------------------------------------------------
@@ -663,7 +679,7 @@ Opening opening_of(Place p, float yaw) {
 Opening opening_near(float x, float z, float yaw, TerrainConfig cfg) {
     Opening best;
     float least = 34.0;
-    if (cfg.theme == .Real) return best;
+    if (cfg.theme == .Real || cfg.theme == .Random) return best;
     float cell = (cfg.theme == .Cyberpunk) ? LOT : ((cfg.theme == .Natural) ? TILE : TILE * 0.5);
     int   cx = int(floor((x + TILE * 0.5) / cell)); int cz = int(floor((z + TILE * 0.5) / cell));
     for (int j = cz - 1; j <= cz + 1; j++) {
@@ -687,7 +703,7 @@ Place place_in(int cx, int cz, TerrainConfig cfg) {
         case .Natural:    return wild_place(cx, cz, cfg);
         case .Industrial: return iron_place(cx, cz, cfg);
         case .Cyberpunk:  return city_place(cx, cz, cfg);
-        case .Real:       return Place{};
+        case .Random, .Real: return Place{};
     }
 }
 
@@ -1162,6 +1178,7 @@ float biome_moisture(float x, float z, int seed) {
 float terrain_height(float x, float z, TerrainConfig cfg) {
     if (cfg.theme == .Oldschool || cfg.theme == .Cyberpunk) return 0.0;
     if (cfg.theme == .Real) return country.height(x, z) * cfg.height_scale;
+    if (cfg.theme == .Random) return biomes.height(x, z, cfg.genome) * cfg.height_scale;
     int s = cfg.seed;
     float hills  = math.fbm2(x * 0.0115, z * 0.0115, 5, 2.0, 0.54, s);
     float ridges = math.ridged2(x * 0.0052, z * 0.0052, 5, 2.0, 0.58, s + 8103);
@@ -1177,6 +1194,7 @@ float terrain_height(float x, float z, TerrainConfig cfg) {
 string biome_label(float x, float z, float h, TerrainConfig cfg) {
     if (cfg.theme == .Oldschool)  return "Retro Grid";
     if (cfg.theme == .Cyberpunk)  return "Neon Sprawl";
+    if (cfg.theme == .Random)     return biomes.kit.name;
     if (cfg.theme == .Industrial) {
         if (h < cfg.water_level + 0.5) return "Magma Trench";
         if (h > 22.0 * cfg.height_scale) return "Iron Crags";

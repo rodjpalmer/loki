@@ -1,4 +1,4 @@
-// apps/noise_fly/sound.loki
+// apps/fly/sound.loki
 // What a flight sounds like: the wind, the ship, the weather and what lies below, rings and
 // explosions, all made by loki:audio. The music of the four worlds is in band.loki.
 
@@ -67,13 +67,13 @@ void hire_ship(terrain.Theme theme) {
     switch! (theme) {
         case .Oldschool:  audio.set_instrument(TR_SHIP, band.player(audio.motor_jet(), 0.05, 0.1));
         case .Industrial: audio.set_instrument(TR_SHIP, band.player(audio.motor_propeller(), 0.09, 0.1));
-        case .Natural, .Real, .Cyberpunk: audio.set_instrument(TR_SHIP, band.player(audio.motor_electric(), 0.06, 0.15));
+        case .Natural, .Random, .Real, .Cyberpunk: audio.set_instrument(TR_SHIP, band.player(audio.motor_electric(), 0.06, 0.15));
     }
     audio.note(TR_SHIP, 60, 0.8);
 }
 
 void set_theme(terrain.Theme theme) {
-    if (theme == .Real) theme = .Natural;
+    if (theme == .Real || theme == .Random) theme = .Natural;
     cur_theme = theme;
     hire_ship(theme);
     band.play(theme);

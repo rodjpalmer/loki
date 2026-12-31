@@ -230,7 +230,7 @@ class Kit {
         float n = 0.0;
         switch! (Shape(c.shape)) {
             case .Hills:    n = math.fbm2(u, v, 4, 2.0, 0.42, seed) * 1.3;
-            case .Dunes:    n = pow(1.0 - abs(math.noise2(u * 0.8 + math.noise2(u * 0.5, v * 0.5, seed + 3) * 0.4, v * 2.4, seed)), 2.0) * 1.3 - 0.7;
+            case .Dunes:    n = pow(1.0 - abs(math.noise2(u * 0.8 + math.noise2(u * 0.5, v * 0.5, seed + 3) * 0.4, v * 1.6, seed)), 2.0) * 0.75 - 0.35;
             case .Terraces:
                 float t = (math.fbm2(u, v, 3, 2.0, 0.4, seed) + 1.0) * 3.5;
                 float step = floor(t);

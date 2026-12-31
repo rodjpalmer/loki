@@ -1,7 +1,7 @@
-// apps/noise_fly/waters.loki
+// apps/fly/waters.loki
 // The lakes and seas of natural land, with waves, shallows and foam (std:3d/water), and what the
 // land itself leaves on everything that looks up: sand, moss, ash. Only with the effects on;
-// without them, and for lava, ice and slime, noise_fly.loki draws one flat sheet with a paint of its own.
+// without them, and for lava, ice and slime, fly.loki draws one flat sheet with a paint of its own.
 
 import "sdl:g3d";
 import "std:3d/water";
@@ -9,6 +9,8 @@ import "std:vec3";
 import "terrain";
 import "look";
 import "skies";
+import "biomes";
+import "std:life/biome";
 import "std:game/weather";
 
 water.Surface surface;
@@ -17,6 +19,10 @@ string filled = "none";
 
 // Longer and lower waves than on foot, as one flies over them at speed.
 g3d.Water kind(string name) {
+    if (look.worn.theme == .Random) {
+        biome.Pool p = biomes.kit.liquid;
+        return g3d.Water{ .deep = p.deep, .shallow = p.shallow, .clear = p.clear, .waves = p.waves * 0.6, .length = 14.0 + p.waves * 20.0, .speed = 1, .ripples = 0.5, .foam = p.waves, .reflect = p.kind == .Milk ? 0.5 : 0.9 };
+    }
     switch (name) {
         case "coast":  return water.sea() with { waves = 0.6, length = 34.0, clear = 7.0, foam = 1.6 };
         case "jungle": return water.lake() with { waves = 0.1, length = 18.0, clear = 2.5, foam = 0.4 };
@@ -25,13 +31,13 @@ g3d.Water kind(string name) {
 }
 
 // Is it this module that draws what fills the valleys?
-bool here() { return look.fancy && look.worn.theme == .Natural && look.worn.liquid == .Water; }
+bool here() { return look.fancy && (look.worn.theme == .Natural || look.worn.theme == .Random) && look.worn.liquid == .Water; }
 
 // `name`: the land of sets.loki, or "" for the world's own. `far`: where the fog hides it all.
 void update(string name, terrain.TerrainConfig cfg, float x, float y, float z, float far) {
     if (!here()) { free(); return; }
     vec3.Vec3 eye = vec3.of(x, y, z);
-    if (surface == null || name != filled || land.seed != cfg.seed || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
+    if (surface == null || name != filled || !biomes.same(land.genome, cfg.genome) || land.seed != cfg.seed || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
         free();
         land = cfg;
         filled = name;
@@ -44,9 +50,16 @@ void update(string name, terrain.TerrainConfig cfg, float x, float y, float z, f
 
 void draw(float now) {
     // the colours of the hour, so that it is dark at night
-    surface.water.deep    = weather.shaded(skies.water_color(), 0.42);
-    surface.water.shallow = weather.mix(skies.water_color(), 0xFFFFFF, 0.06);
-    surface.water.mirror  = look.below.texture;
+    if (land.theme == .Random) {
+        biome.Pool p = biomes.kit.liquid;
+        float light = max(lerp(0.18, 1.0, skies.w.above.now.air.daylight), p.glow);
+        surface.water.deep    = weather.shaded(p.deep, light);
+        surface.water.shallow = weather.shaded(p.shallow, light);
+    } else {
+        surface.water.deep    = weather.shaded(skies.water_color(), 0.42);
+        surface.water.shallow = weather.mix(skies.water_color(), 0xFFFFFF, 0.06);
+    }
+    surface.water.mirror = look.below.texture;
     surface.draw(now);
 }
 
@@ -64,6 +77,11 @@ void free() {
 void on_land() {
     // fresh snow lies on top of it
     if (!look.fancy || skies.w.above.now.air.snow_cover > 0.1) return;
+    if (look.worn.theme == .Random) {
+        float from = biomes.kit.snow_from;
+        if (from < 9000.0 && from > -9000.0) g3d.coat(g3d.snow(0.9) with { from = from / biomes.METRES, over = 5.0 });
+        return;
+    }
     switch (look.worn.name) {
         case "desert", "canyon":   g3d.coat(g3d.sand(0.4));
         case "jungle":             g3d.coat(g3d.moss(0.35));

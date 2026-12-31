@@ -158,14 +158,14 @@ How many work:
 | `apps/heist/heist.loki` | yes | yes | yes | yes |
 | `apps/heist/night.loki` (with `-test`) | yes | yes | yes | yes |
 | `apps/loderunner/loderunner.loki` | yes | yes | yes | yes |
-| `apps/noise_fly/band.loki` (with `-test`) | yes | yes | yes | yes |
-| `apps/noise_fly/meadow.loki` (with `-test`) | yes | yes | yes | yes |
-| `apps/noise_fly/noise_fly.loki` (needs a GPU) | loads | loads | loads | loads |
-| `apps/noise_fly/prefabs.loki` (with `-test`) | yes | yes | yes | yes |
-| `apps/noise_fly/sets.loki` (with `-test`) | yes | yes | yes | yes |
-| `apps/noise_fly/skies.loki` (with `-test`) | yes | yes | yes | yes |
-| `apps/noise_fly/sound.loki` (with `-test`) | yes | yes | yes | yes |
-| `apps/noise_fly/waters.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/band.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/meadow.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/fly.loki` (needs a GPU) | loads | loads | loads | loads |
+| `apps/fly/prefabs.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/sets.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/skies.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/sound.loki` (with `-test`) | yes | yes | yes | yes |
+| `apps/fly/waters.loki` (with `-test`) | yes | yes | yes | yes |
 | `apps/platformer/platformer.loki` | yes | yes | yes | yes |
 | `apps/platformer/play.loki` (with `-test`) | yes | yes | yes | yes |
 | `apps/platformer/tunes.loki` (with `-test`) | yes | yes | yes | yes |

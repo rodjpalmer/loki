@@ -1,7 +1,7 @@
-// apps/noise_fly/sets.loki
+// apps/fly/sets.loki
 // A world for each sub-category of std:art/shiny ([ and ] step through them): which
 // shape of land suits it, under which sky, and which of its textures goes where.
-// No graphics here:  loki -test apps/noise_fly/sets.loki
+// No graphics here:  loki -test apps/fly/sets.loki
 
 import "loki:texture";
 import "std:art/shiny";
@@ -284,6 +284,7 @@ test "stepping through the main categories" {
 test "each prefab stands somewhere in its world, where the chunk has it" {
     map[string]int seen = {};
     for (int n : 0..terrain.MADE_UP) {
+        if (terrain.Theme(n) == .Random) continue;      // it has villages in their place
         terrain.Theme theme = terrain.Theme(n);
         terrain.TerrainConfig cfg = terrain.default_config(theme);
         const int WIDE = 36;
@@ -320,6 +321,7 @@ test "each prefab stands somewhere in its world, where the chunk has it" {
 }
 test "sky rings lead through openings" {
     for (int n : 0..terrain.MADE_UP) {
+        if (terrain.Theme(n) == .Random) continue;      // it has villages in their place
         terrain.Theme theme = terrain.Theme(n);
         terrain.TerrainConfig cfg = terrain.default_config(theme);
         int found = 0;
@@ -330,7 +332,7 @@ test "sky rings lead through openings" {
             if (!o.found) continue;
             found += 1;
             assert(abs(wrap(o.yaw - yaw + PI, 0.0, TAU) - PI) <= 0.75, "not in the direction of the flight");
-            // fly it, as noise_fly.loki does: along the yaw of the ring
+            // fly it, as fly.loki does: along the yaw of the ring
             int cells = (theme == .Natural) ? 1 : ((theme == .Cyberpunk) ? 3 : 2);
             float cell = terrain.TILE / float(cells);
             terrain.Place p = terrain.place_in(int(floor((o.x + 32.0) / cell)), int(floor((o.z + 32.0) / cell)), cfg);

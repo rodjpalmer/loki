@@ -1,4 +1,4 @@
-// apps/noise_fly/settle.loki
+// apps/fly/settle.loki
 // Builds real land from the maps of country.loki. Near the glider the same chunks as in the other worlds,
 // with every tree, house, road and lake. Beyond them, as far as the haze lets one see, tiles of 5 km with a
 // painted picture. Two threads: one for the chunks, one for the tiles.
@@ -6,6 +6,7 @@
 import "loki:math";
 import "terrain";
 import "country";
+import "wilds";
 import "wildlife";
 import "std:earth/region";
 import "std:earth/geo";
@@ -334,6 +335,7 @@ Sheet block_part(float[] verts, int[] where, int each, int tx, int tz, int bx, i
 // ---------------------------------------------------------------------------
 
 terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConfig cfg) {
+    if (cfg.theme == .Random) return wilds.build(gx, gz, lod, gen_id, cfg);
     if (cfg.theme != .Real) return terrain.build_chunk(gx, gz, lod, gen_id, cfg);
     country.enter(cfg.place);
     if (lod == 2) return stand(gx, gz, gen_id, cfg);

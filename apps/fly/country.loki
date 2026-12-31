@@ -1,4 +1,4 @@
-// apps/noise_fly/country.loki
+// apps/fly/country.loki
 // A real place, as apps/geofetch fetched it (std:earth/region): one map of its heights, one of what the ground
 // is, and its lakes, houses, roads and names, all in the units of the game. settle.loki builds the land
 // from it. Beyond its border the maps go on as in a mirror, so that the land doesn't end in sight.
@@ -267,7 +267,7 @@ void survey(float x0, float z0, float x1, float z1, bool whole) {
         int n = j * c.cols + i;
         if (c.surveyed[n]) continue;
         c.surveyed[n] = true;
-        if (c.there[n]) read_chunk(n, whole) catch (e) { print("noise_fly:", e.message); };
+        if (c.there[n]) read_chunk(n, whole) catch (e) { print("fly:", e.message); };
         else for (int y = 0; y < DOWN; y++) for (int x = 0; x < ACROSS; x++) c.ground[(j * DOWN + y) * c.cols * ACROSS + i * ACROSS + x] = u8(c.sea ? WATER : 0);
     }
 }

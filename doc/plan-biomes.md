@@ -85,7 +85,7 @@ biome.describe(g);                                 // "cold violet moor with cry
 
 ## Loading
 
-Meshes and textures are what costs, not the genes. So a kit makes them on demand, in spawned functions, with a coarse stand-in first, and shares by key: twenty animals of a species are one mesh with a few poses. Moving the bones of every bird in three flocks took 15 ms a frame in `noise_fly`; with poses made ahead it no longer shows.
+Meshes and textures are what costs, not the genes. So a kit makes them on demand, in spawned functions, with a coarse stand-in first, and shares by key: twenty animals of a species are one mesh with a few poses. Moving the bones of every bird in three flocks took 15 ms a frame in `fly`; with poses made ahead it no longer shows.
 
 ## Order
 
@@ -95,7 +95,7 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 4. **`std:life/flora_genes`** and **`std:life/building_genes`**: done.
 5. **`std:life/biome`**: done.
 6. **`examples/3d/biome`**: done.
-7. **`apps/noise_fly` becomes `apps/fly`**: random biomes from genes as a world, with the code in the menu.
+7. **`apps/fly`** (it was `noise_fly`): random biomes as a world, done.
 8. **Real places:** the regions of `apps/geofetch` have climate, plants and animals. A kit from those is the natural biome that `fly` shows over them, and its genome a biome *like* the Zugspitze anywhere.
 
 After 3, 4 and 5 there is something to look at and judge.

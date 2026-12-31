@@ -1,4 +1,4 @@
-// apps/noise_fly/skies.loki
+// apps/fly/skies.loki
 // The sky over each world: its climate (std:game/weather), the hour, and weather that comes and goes.
 // std:3d/world shows it, and draws the passes: shadows, mirror and picture.
 
@@ -7,6 +7,7 @@ import "std:game/weather";
 import "std:vec3";
 import "sets";
 import "terrain";
+import "biomes";
 
 world.World w;
 int   heading = 0;              // the sky that was asked for: 0 golden hour, 1 midday, 2 dusk, 3 night
@@ -26,6 +27,7 @@ void! init() {
 }
 
 weather.Climate climate_of(sets.Set s) {
+    if (s.theme == .Random) return biomes.kit.weather;
     if (s.haze != 0) return weather.haze(s.name, s.haze);
     weather.Climate c = weather.temperate();
     switch (s.name) {
@@ -53,6 +55,12 @@ weather.Climate climate_of(sets.Set s) {
 
 weather.Kind first_kind(sets.Set s) {
     if (s.haze != 0) return .Clear;
+    if (s.theme == .Random) {                   // the most usual one
+        float[] odds = biomes.kit.weather.odds;
+        int most = 0;
+        if (!biomes.kit.weather.closed) for (int i, float o : odds) if (o > odds[most] && i != int(weather.Kind.Foggy) && i != int(weather.Kind.Overcast)) most = i;
+        return weather.Kind(most);
+    }
     switch (s.weather) {
         case .Rain:            return .Rain;
         case .Snow:            return .Snow;

@@ -1,4 +1,4 @@
-// apps/noise_fly/horizon.loki
+// apps/fly/horizon.loki
 // The far view of real land: its tiles, which a thread of its own builds (settle.loki), the nearest first.
 // Where the chunks nearby are, the tiles have holes. Also the names of what one sees, and the map.
 
@@ -28,7 +28,7 @@ int           gen = -1;
 int           rest = 0;                 // frames until it looks for what is missing
 int           stands_rest = 0;
 float         missing = 0.0;            // how far away the nearest tile is that isn't there
-settle.Taken  taken = (gx, gz) => false;    // is there a chunk nearby? noise_fly.loki knows
+settle.Taken  taken = (gx, gz) => false;    // is there a chunk nearby? fly.loki knows
 // Or one a little further away, so that the tile has a hole here
 bool covered(int gx, int gz) {
     if (taken(gx, gz)) return true;
@@ -145,12 +145,12 @@ void show(Tile t, settle.Far f) {
     if (f.lots.len > 0) t.towers = g3d.mesh(f.towers, settle.wall_tris(f.lots.len));
     t.picture = texture_from_bytes(f.pixels, settle.PIXELS, settle.PIXELS) catch null;
     if (t.picture == null) return;
-    mipmap_texture(t.picture) catch (e) { print("noise_fly:", e.message); };
+    mipmap_texture(t.picture) catch (e) { print("fly:", e.message); };
     t.paint = g3d.textured(t.picture) with { smooth = true, specular = 0.03, shininess = 12.0 };
     t.rugged = t.paint;
     t.relief = texture_from_bytes(f.relief, settle.PIXELS, settle.PIXELS) catch null;
     if (t.relief != null) {
-        mipmap_texture(t.relief) catch (e) { print("noise_fly:", e.message); };
+        mipmap_texture(t.relief) catch (e) { print("fly:", e.message); };
         t.rugged = t.paint with { normal_map = t.relief };
     }
     f.pixels = binary(""); f.relief = binary("");

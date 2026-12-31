@@ -1,4 +1,4 @@
-// apps/noise_fly/glider.loki
+// apps/fly/glider.loki
 // 3rd-person banking/pitching 3D glider with glowing wingtip ribbons,
 // plus the optional "Sky Rings" arcade ring-rush mode.
 
@@ -150,7 +150,7 @@ float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
             return ring_rng.next_range(12.0, 30.0);
         case .Industrial:
             return max(terrain.terrain_height(rx, rz, cfg), cfg.water_level) + ring_rng.next_range(12.0, 24.0);
-        case .Natural, .Real:
+        case .Natural, .Random, .Real:
             return max(terrain.terrain_height(rx, rz, cfg), cfg.water_level) + ring_rng.next_range(8.5, 18.0);
     }
 }

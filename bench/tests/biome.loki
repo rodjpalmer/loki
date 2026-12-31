@@ -88,7 +88,7 @@ test "seeds give what they always gave" {
     for (string n : biome.preset_names()) all = (all * 31 + sum(biome.kit(biome.preset(n)))) & 0xFFFFFFF;
     math.Rng rng = math.rng(99);
     for (int i = 0; i < 12; i++) all = (all * 31 + sum(biome.kit(biome.random(rng, 0.3)))) & 0xFFFFFFF;
-    assert(all == 88593489, format("{}", all));
+    assert(all == 161849428, format("{}", all));
 }
 
 test "presets" {

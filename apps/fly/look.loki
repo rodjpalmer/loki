@@ -1,8 +1,8 @@
-// apps/noise_fly/look.loki
+// apps/fly/look.loki
 // What the worlds look like: their materials, painted by std:art/shiny - made for
 // each of the four, or all of a sub-category (sets.loki) - and
 // the effects - bumps, glow, mirrors, shadows, weather, smoke and bloom.
-// terrain.loki says what shape things have, noise_fly.loki when they are drawn.
+// terrain.loki says what shape things have, fly.loki when they are drawn.
 
 import "sdl:gpu";
 import "sdl:g3d";
@@ -15,6 +15,11 @@ import "std:strings";
 import "terrain";
 import "sets";
 import "skies";
+import "biomes";
+import "growth";
+import "std:game/weather";
+import "std:life/biome";
+import "std:life/texture_genes";
 
 // With effects, or only what g3d does by itself, for slow machines. F switches.
 bool fancy = true;
@@ -82,6 +87,14 @@ Spec[] specs(terrain.Theme theme, int seed) {
                 s[terrain.REAL_ANIMAL] = Spec{ .recipe = shiny.fur(seed, 0xF4F2EE), .size = 64, .specular = 0.05 };
                 s[terrain.REAL_ROAD] = Spec{ .recipe = shiny.concrete(seed), .size = 256, .specular = 0.1 };
             }
+        case .Random:
+            // the ground, what lies in patches on it, the cliffs, and the shore with the bed of the water
+            texture_genes.Genome[] of = [biomes.kit.ground, biomes.kit.patches, biomes.kit.cliff, biomes.kit.shore];
+            for (int i, int slot : [terrain.GROUND, terrain.NAT_GRASS, terrain.NAT_SAND, terrain.NAT_SNOW]) {
+                bool ice = texture_genes.decode(of[i]).structure.family == int(texture_genes.Family.Ice);
+                s[slot] = Spec{ .recipe = texture_genes.recipe(of[i]), .size = 512, .dim = 0.75, .specular = ice ? 0.4 : 0.06, .shininess = 32, .bump = 1.2, .a = i == 0 ? 0 : 254 };
+            }
+            s[terrain.LIQUID] = liquid_spec(seed);
         case .Industrial:
             s[terrain.GROUND]     = Spec{ .recipe = shiny.stone(seed) |> shiny.weathered(0.4, seed), .size = 512, .specular = 0.12, .shininess = 24, .bump = 1.5 };
             s[terrain.LIQUID]     = Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
@@ -106,6 +119,17 @@ Spec[] specs(terrain.Theme theme, int seed) {
             s[terrain.CYB_HOLOGRAM] = Spec{ .recipe = shiny.hologram(seed), .size = 256, .glow = 1.2, .bright = true, .a = 190 };
     }
     return s;
+}
+
+// What fills the valleys of a random biome, where it isn't drawn by waters.loki
+Spec liquid_spec(int seed) {
+    biome.Pool p = biomes.kit.liquid;
+    if (p == null) return Spec{ .recipe = water_detail(), .size = 256 };
+    switch (p.kind) {
+        case .Lava: return Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
+        case .Ice:  return Spec{ .recipe = shiny.ice(seed), .size = 512, .specular = 0.6, .shininess = 90, .reflect = 0.7, .blur = 0.1, .bump = 0.3 };
+    }
+    return Spec{ .recipe = water_detail() |> shiny.tinted(weather.mix(p.deep, p.shallow, 0.4), 0.9), .size = 512, .specular = 0.7, .shininess = 80, .reflect = 0.5, .bump = 0.3, .a = 225 };
 }
 
 // One window with its wall: a storey of a house. White, as each house has a colour of its own
@@ -289,9 +313,23 @@ sets.Set own(terrain.Theme theme) {
         case .Oldschool:  return sets.Set{ .main = "oldschool",  .theme = theme, .weather = .Motes };
         case .Industrial: return sets.Set{ .main = "industrial", .theme = theme, .weather = .Embers, .liquid = .Lava };
         case .Cyberpunk:  return sets.Set{ .main = "cyberpunk",  .theme = theme, .weather = .Rain };
+        case .Random:     return of_biome();
         case .Real:       return sets.Set{ .main = "natural",    .theme = theme, .weather = .Clear, .liquid = .Water };
         case .Natural:    return sets.Set{ .main = "natural",    .theme = theme, .weather = .Pollen, .liquid = .Water };
     }
+}
+
+sets.Set of_biome() {
+    biome.Kit k = biomes.kit;
+    sets.Set s = sets.Set{ .name = biomes.like(k), .main = "natural", .theme = .Random, .weather = .Pollen, .sky = 1 };
+    if (k.liquid != null) s.liquid = k.liquid.kind == .Lava ? .Lava : k.liquid.kind == .Ice ? .Ice : .Water;
+    bool cave = k.genes.climate.sky == 7;
+    if (s.liquid == .Lava) s.weather = .Embers;
+    else if (cave) s.weather = s.name == "seabed" ? .Bubbles : .Motes;
+    else if (k.genes.palette.glow > 5) s.weather = .Fireflies;
+    else if (k.genes.climate.heat < 4) s.weather = .Snow;
+    else if (k.genes.climate.wet < 4) s.weather = .Dust;
+    return s;
 }
 
 // Paints everything for this world.
@@ -306,6 +344,12 @@ void! dress(terrain.Theme theme, int seed) {
         if (s.size > 0) w.of.push(try make_skin(s));
         skins.push(w);
     }
+    if (theme == .Random) {
+        try growth.dress(biomes.kit);
+        biome.Colours c = biomes.kit.colours;
+        int pool = biomes.kit.liquid == null ? c.shallow : biomes.kit.liquid.shallow;
+        for (int one : [c.rock, c.ground, texture_genes.tone(biomes.kit.shore), pool, c.leaf]) map_colors.push(Tint{ float(one >> 16 & 255), float(one >> 8 & 255), float(one & 255) });
+    } else growth.clear();
     if (has_mirror()) skin(mirror_slot()).rich.mirror = below.texture;
     // nothing settles on lava or ice, and snow needs no more of it
     for (Skin s : skins[terrain.LIQUID].of) s.rich.bare = 1.0;
@@ -404,7 +448,7 @@ g3d.Material liquid(float now) {
     float flow = 0;
     switch (worn.liquid) {
         case .Water:
-            if (chosen < 0 || worn.liquid_name == "water") { int c = skies.water_color(); m.r = c >> 16; m.g = c >> 8 & 255; m.b = c & 255; }
+            if (worn.theme != .Random && chosen < 0 || worn.liquid_name == "water") { int c = skies.water_color(); m.r = c >> 16; m.g = c >> 8 & 255; m.b = c & 255; }
             flow = 0.016;
         case .Lava:
             flow = 0.007;
@@ -417,6 +461,7 @@ g3d.Material liquid(float now) {
 }
 
 string liquid_label() {
+    if (worn.theme == .Random && biomes.kit.liquid != null) return biomes.kit.liquid.kind == .Glow ? "GLOWING WATER" : upper(string(biomes.kit.liquid.kind));
     if (chosen >= 0 && worn.liquid != .Dry) return upper(strings.replace(worn.liquid_name, "_", " "));
     switch (worn.liquid) {
         case .Dry:    return "HARD GROUND";

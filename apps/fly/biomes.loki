@@ -1,0 +1,57 @@
+// apps/fly/biomes.loki
+// The random biome that is flown over: a kit of std:life/biome, made from three numbers. No graphics. Each thread
+// has a kit of its own, made again when another genome is asked for; they are all the same.
+
+import "loki:math";
+import "std:life/biome";
+import "std:strings";
+
+const float METRES = 2.0;               // of the kit, in a unit of the game
+
+biome.Kit kit;                          // of the last genome asked for
+
+bool same(biome.Genome a, biome.Genome b) { return a.climate == b.climate && a.palette == b.palette && a.life == b.life; }
+
+biome.Kit of(biome.Genome g) {
+    if (kit == null || !same(kit.genome, g)) kit = biome.kit(g);
+    return kit;
+}
+
+float height(float x, float z, biome.Genome g) { return of(g).height(x * METRES, z * METRES) / METRES; }
+
+// What was asked for: a code, or the name of a preset
+bool known(string s) {
+    if (biome.to_code(biome.from_code(s) catch biome.Genome{}) == s) return true;
+    for (string n : biome.preset_names()) if (n == lower(s)) return true;
+    return false;
+}
+biome.Genome named(string s) { return biome.from_code(s) catch biome.preset(s); }
+
+// The land of sets.loki that is most like it: for its music, and what floats in its air
+string like(biome.Kit k) {
+    biome.ClimateGenes c = k.genes.climate;
+    if (k.liquid != null && k.liquid.kind == .Lava) return "volcanic";
+    if (c.sky == 7) return c.heat > 7 ? "seabed" : "crystal_cave";
+    if (k.strange > 0.0) return k.genes.palette.glow > 5 ? "glowwood" : k.liquid != null && k.liquid.kind == .Milk ? "geyser" : "mushroom";
+    if (c.heat < 4) return "snowy";
+    if (c.wet < 4) return c.shape == int(biome.Shape.Mesas) ? "canyon" : c.heat > 8 ? "desert" : "scrubland";
+    if (c.wet > 11) return c.heat > 11 ? "jungle" : "swamp";
+    if (c.water > 9) return "coast";
+    return c.heat > 10 && c.wet < 7 ? "scrubland" : "forest";
+}
+
+// "forest with ponds and a hamlet, Nordic"
+string text(biome.Kit k) { return biome.describe(k.genome) + (k.town == null ? "" : ", " + string(k.town.culture)); }
+
+test "a kit is found by code and by name, and kept" {
+    biome.Genome g = biome.random(math.rng(4));
+    string code = biome.to_code(g);
+    assert(known(code) && known("savanna") && !known("nowhere") && !known("1.12"));
+    assert(same(named(code), g));
+    biome.Kit a = of(g);
+    height(10, 10, g);
+    assert(a == kit);
+    assert(height(10, 10, biome.preset("alps")) == biome.kit(biome.preset("alps")).height(20, 20) / 2.0);
+    assert(like(of(biome.preset("desert"))) == "desert" && like(of(biome.preset("volcanic"))) == "volcanic" && like(of(biome.preset("taiga"))) == "forest");
+    assert(strings.split(code, ".").len == 2);
+}

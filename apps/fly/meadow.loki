@@ -1,4 +1,4 @@
-// apps/noise_fly/meadow.loki
+// apps/fly/meadow.loki
 // What grows on natural land, low on the ground: grass, reeds and flowers, or what there is
 // of that kind at the bottom of the sea and under a purple sky. All of it is std:3d/groundcover,
 // larger and further apart than in a game on foot.
@@ -7,6 +7,9 @@ import "loki:math";
 import "std:vec3";
 import "std:3d/groundcover";
 import "terrain";
+import "biomes";
+import "std:life/biome";
+import "std:life/flora_genes";
 
 groundcover.Cover cover;
 terrain.TerrainConfig land;
@@ -46,6 +49,18 @@ void add(groundcover.Plant p, float times, float each, groundcover.Field where) 
     cover.add(p with { small = p.small * times, big = p.big * times, each = each, fade = 105.0, sink = 0.15 }, where);
 }
 
+// The small plants of a random biome, larger than they are, as one flies over them
+void sow(terrain.TerrainConfig cfg) {
+    const float M = biomes.METRES;
+    biome.Kit k = biomes.of(cfg.genome);
+    if (k.covers.len == 0) return;
+    cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
+    for (int i, biome.Plant p : k.covers) {
+        groundcover.Plant one = flora_genes.to_cover(p.genome);
+        add(one, 1.5, min(one.each * 0.16, 0.9), (x, z) => k.cover_at(i, x * M, z * M));
+    }
+}
+
 // `name`: the land of sets.loki, or "" for the world's own.
 void plant(string name, terrain.TerrainConfig cfg) {
     if (cover != null) cover.free();
@@ -54,6 +69,7 @@ void plant(string name, terrain.TerrainConfig cfg) {
     land = cfg;
     grown = name;
     dry = name == "scrubland" || name == "desert";
+    if (cfg.theme == .Random) { sow(cfg); return; }
     if (cfg.theme != .Natural) return;
     cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
     switch (name) {
@@ -81,7 +97,7 @@ void plant(string name, terrain.TerrainConfig cfg) {
 }
 
 void update(string name, terrain.TerrainConfig cfg, float x, float y, float z) {
-    if (name != grown || land.seed != cfg.seed || land.theme != cfg.theme || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
+    if (name != grown || !biomes.same(land.genome, cfg.genome) || land.seed != cfg.seed || land.theme != cfg.theme || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
         plant(name, cfg);
         if (cover != null) cover.fill(vec3.of(x, y, z));
     }

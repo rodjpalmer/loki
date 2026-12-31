@@ -1,0 +1,177 @@
+// apps/fly/growth.loki
+// What grows, lives and is built in a random biome, on the graphics card: each species of tree is a few meshes that
+// all chunks share, each animal some poses made ahead, and each material of a house one skin.
+
+import "loki:math";
+import "sdl:g3d";
+import "sdl:textures";
+import "std:life/biome";
+import "std:life/building_genes";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+import "std:life/flora_genes";
+import "std:life/foliage";
+import "terrain";
+import "biomes";
+import "wilds";
+
+const int   STEPS = 8;                  // poses of a step, or a beat of the wings; after them one at rest
+const float LARGER = 1.6;               // than they should be: from up here an animal is a speck
+const float SEEN = 150.0;               // so far
+
+class Tree { g3d.Mesh wood, leaves, far_wood, far_leaves; g3d.Material bark, leaf; }
+class Beast { g3d.Mesh[] poses; float stride; }
+class Grown { int tree; g3d.Copies copies; }            // on a chunk
+struct One { float dx, dz, phase, size, way; }          // of a herd
+class Group { terrain.Herd herd; One[] all; float turn; }
+
+biome.Kit kit;                          // whose they are
+Tree[] trees = [];                      // LOOKS of each species
+Beast[] beasts = [];                    // null: not made yet
+Texture[] painted = [];
+g3d.Material fur;
+map[string]g3d.Material skins = {};     // of houses; they are kept for the next town
+
+g3d.Mesh mesh_of(foliage.MeshData m) { return m.triangle_count > 0 ? g3d.mesh(m.vertices, m.indices) : null; }
+
+void clear() {
+    for (Tree t : trees) for (g3d.Mesh m : [t.wood, t.leaves, t.far_wood, t.far_leaves]) if (m != null) g3d.free_mesh(m);
+    for (Beast b : beasts) if (b != null) for (g3d.Mesh m : b.poses) g3d.free_mesh(m);
+    for (Texture t : painted) if (t != null) free_texture(t);
+    trees = []; beasts = []; painted = []; kit = null;
+}
+
+void! dress(biome.Kit k) {
+    clear();
+    kit = k;
+    fur = g3d.material(255, 255, 255) with { specular = 0.06, bare = 0.8 };
+    for (biome.Plant p : k.trees) {
+        textures.Maps m = try textures.maps(flora_genes.bark(p.genome), 128);
+        for (Texture t : [m.color, m.normal, m.glow]) painted.push(t);
+        for (int look = 0; look < wilds.LOOKS; look++) {
+            foliage.Plant near = flora_genes.build(p.genome, look, 2);
+            foliage.Plant far = flora_genes.build(p.genome, look, 3);
+            trees.push(Tree{
+                .wood = mesh_of(near.wood), .leaves = mesh_of(near.leaves), .far_wood = mesh_of(far.wood), .far_leaves = mesh_of(far.leaves),
+                .bark = g3d.mapped(m.color, m.normal) with { bump = 0.8, specular = 0.05 }, .leaf = g3d.material(255, 255, 255) with { specular = 0.06, glow = flora_genes.glow(p.genome) }
+            });
+        }
+    }
+    for (biome.Animal a : k.animals) beasts.push(null);
+}
+
+// The next animal that isn't there yet; one a frame, as each takes a while
+void work() {
+    for (int i, Beast b : beasts) {
+        biome.Role role = kit.animals[i].role;
+        if (b != null || role == .Swimmer || role == .Crawler) continue;
+        beasts[i] = tame(kit.animals[i]);
+        return;
+    }
+}
+
+Beast tame(biome.Animal kind) {
+    fauna.Animal a = fauna_genes.build(kind.genome, 2);
+    Beast b = Beast{ .poses = [] };
+    float low = 99;
+    float high = -99;
+    for (int i = 0; i <= STEPS; i++) {
+        bool rest = i == STEPS;
+        a.animate(TAU * i / STEPS, rest ? 0.0 : 0.7, 0.0, 0.0, .Walk, rest ? 0.95 : 0.0);
+        fauna.MeshData m = a.pose(["eyes"]);
+        if (i == 0) for (int o = 1; o < m.vertices.len; o += 12) { low = min(low, m.vertices[o]); high = max(high, m.vertices[o]); }
+        if (kind.role != .Bird) for (int o = 1; o < m.vertices.len; o += 12) m.vertices[o] = m.vertices[o] - low;
+        b.poses.push(g3d.mesh(m.vertices, m.indices));
+    }
+    b.stride = max((high - low) * 0.9, 0.2);
+    a.free();
+    return b;
+}
+
+g3d.Material skin(string material) {
+    if (skins.has(material)) return skins[material];
+    textures.Maps m = textures.maps(building_genes.skin(material), 256) catch null;
+    g3d.Material made = m == null ? g3d.material(190, 180, 170) : g3d.mapped(m.color, m.normal) with { bump = 0.8, specular = material == "glass" ? 0.7 : material == "metal" || material == "glazed" ? 0.4 : 0.06 };
+    skins[material] = made;
+    return made;
+}
+// Windows shine at night
+void dusk(float daylight) {
+    for (string n : ["lit", "glow"]) if (skins.has(n)) skins[n].glow = 1.0 - daylight;
+}
+
+// ---------------------------------------------------------------------------
+// Of one chunk
+// ---------------------------------------------------------------------------
+
+Grown[] plant(terrain.Stand[] stands) {
+    return [Grown{ .tree = s.species * wilds.LOOKS + s.look, .copies = g3d.copies(s.places) } for s in stands];
+}
+void fell(Grown[] all) { for (Grown g : all) g3d.free_copies(g.copies); }
+
+void draw(Grown[] all, bool near) {
+    for (Grown g : all) {
+        if (g.tree >= trees.len) continue;                  // of the biome before
+        Tree t = trees[g.tree];
+        g3d.Mesh wood = near ? t.wood : t.far_wood;
+        g3d.Mesh leaves = near ? t.leaves : t.far_leaves;
+        if (wood != null) g3d.draw_copies(wood, g.copies, t.bark, near ? 0.02 : 0.0);
+        if (leaves != null) g3d.draw_copies(leaves, g.copies, t.leaf, near ? 0.05 : 0.0);
+    }
+}
+
+Group[] herds(terrain.Herd[] from) {
+    Group[] out = [];
+    for (terrain.Herd h : from) {
+        math.Rng dice = math.rng(h.seed);
+        Group g = Group{ .herd = h, .all = [], .turn = dice.next_range(0, TAU) };
+        float wide = (2.0 + sqrt(float(h.count)) * 2.2) / biomes.METRES * LARGER;
+        for (int i = 0; i < h.count; i++) g.all.push(One{ .dx = dice.next_range(-wide, wide), .dz = dice.next_range(-wide, wide), .phase = dice.next_range(0, TAU), .size = dice.next_range(0.85, 1.1), .way = dice.next_range(0, TAU) });
+        out.push(g);
+    }
+    return out;
+}
+
+// They graze, and walk on a little now and then; flocks go round. `now`: everything follows from the time
+void draw_herds(Group[] all, float now, float x, float y, float z, float hs) {
+    for (Group g : all) {
+        if (g.herd.species >= beasts.len || beasts[g.herd.species] == null) continue;
+        float ax = g.herd.x - x;
+        float az = g.herd.z - z;
+        if (ax * ax + az * az > SEEN * SEEN) continue;
+        Beast b = beasts[g.herd.species];
+        if (g.herd.flies) { draw_flock(g, b, now, hs); continue; }
+        for (int i, One o : g.all) {
+            // each goes round a small loop of its own, for a third of the time
+            float t = now * 0.05 + o.phase;
+            float turn = floor(t);
+            float part = t - turn;
+            float go = clamp(part * 3.0, 0.0, 1.0);
+            float a = o.way + (turn + go) * 1.1;
+            float r = b.stride * LARGER / biomes.METRES * 2.5;
+            float px = g.herd.x + o.dx + sin(a) * r;
+            float pz = g.herd.z + o.dz + cos(a) * r;
+            float py = biomes.height(px, pz, kit.genome) * hs;
+            if (kit.liquid != null && py < 0.05) continue;
+            bool walks = go < 1.0;
+            int pose = walks ? int((now * 1.1 + o.phase) * STEPS) % STEPS : STEPS;
+            g3d.draw(b.poses[pose], g3d.Transform{ .x = px, .y = py, .z = pz, .yaw = (a - PI * 0.5) * 180.0 / PI, .scale = o.size * LARGER / biomes.METRES }, fur);
+        }
+    }
+}
+
+void draw_flock(Group g, Beast b, float now, float hs) {
+    float turn = g.turn + now * 0.16;
+    float x = g.herd.x + sin(turn) * 16.0;
+    float z = g.herd.z + cos(turn) * 16.0;
+    float y = max(g.herd.y, 0.0) + 7.0 + float(g.herd.seed % 5);
+    for (int i, One o : g.all) {
+        float a = float(i) * 2.4;
+        float r = sqrt(float(i)) * 1.5;
+        bool glides = sin(now * 0.5 + o.phase) > 0.6;
+        int pose = glides ? STEPS : int(now * 9.0 / TAU * STEPS + o.phase * 3.0) % STEPS;
+        g3d.draw(b.poses[pose], g3d.Transform{ .x = x + cos(a) * r, .y = y + sin(now * 0.9 + o.phase) * 0.5, .z = z + sin(a) * r, .yaw = (turn - PI * 0.5) * 180.0 / PI, .roll = 12.0, .scale = o.size * LARGER / biomes.METRES }, fur);
+    }
+}
+
+void shutdown() { clear(); skins = {}; }

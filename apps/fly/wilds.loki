@@ -1,0 +1,175 @@
+// apps/fly/wilds.loki
+// The chunks of a random biome: its land, where its plants and animals stand, and its houses. No graphics here, so
+// that a thread can do it. Trees and animals are only places: growth.loki has their meshes, shared by all chunks.
+
+import "loki:csg";
+import "loki:math";
+import "std:life/biome";
+import "std:life/building_genes";
+import "std:life/flora_genes";
+import "std:life/foliage";
+import "terrain";
+import "biomes";
+
+const int LOOKS = 2;                    // that each species of tree has
+const int NEAR = 240;                   // trees on a chunk close by, and further away
+const int FAR = 110;
+
+// How large one of each species is, in units: to crash into. Only its own thread asks
+class Bulk { float high, wide; }
+Bulk[] bulks = [];
+biome.Kit measured;
+
+Bulk bulk(biome.Kit k, int species) {
+    if (measured != k) {
+        measured = k;
+        bulks = [];
+        for (biome.Plant p : k.trees) {
+            foliage.Plant one = flora_genes.build(p.genome, 0, 3);
+            bulks.push(Bulk{ .high = one.height / biomes.METRES, .wide = one.radius / biomes.METRES });
+        }
+    }
+    return bulks[species];
+}
+
+terrain.Prop prop_of(biome.Plant p) {
+    switch (flora_genes.kind(p.genome)) {
+        case .Conifer:  return .Pine;
+        case .Palm:     return .Palm;
+        case .Cactus:   return .Cactus;
+        case .Mushroom: return .Mushroom;
+        case .Coral:    return .Coral;
+        case .Crystal:  return .Crystal;
+    }
+    return .Tree;
+}
+
+terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConfig cfg) {
+    const float M = biomes.METRES;
+    biome.Kit k = biomes.of(cfg.genome);
+    float size = terrain.TILE * M;
+    float hs = cfg.height_scale;
+    float ox = gx * size;               // its middle, in metres
+    float oz = gz * size;
+    terrain.ChunkData c = terrain.ChunkData{ .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = .Random };
+
+    int[] slots = [terrain.GROUND, terrain.NAT_GRASS, terrain.NAT_SAND, terrain.NAT_SNOW];      // ground, patches, cliff, shore
+    for (int i, biome.Land l : k.land(ox - size * 0.5, oz - size * 0.5, size, lod == 0 ? terrain.RES_HI : terrain.RES_LO, 11.0)) {
+        if (l == null) continue;
+        settle(l.vertices, ox, oz, hs);
+        if (i == 0) { c.verts = l.vertices; c.tris = l.indices; }
+        else c.parts.push(terrain.Part{ .slot = slots[i], .verts = l.vertices, .tris = l.indices });
+    }
+    grow(c, k, lod == 0 ? NEAR : FAR, cfg);
+    people(c, k, ox, oz, hs);
+    return c;
+}
+
+// From metres of the world to units of the chunk
+void settle(float[] v, float ox, float oz, float hs) {
+    const float M = biomes.METRES;
+    for (int o = 0; o < v.len; o += 12) {
+        v[o] = (v[o] - ox) / M;
+        v[o + 1] = v[o + 1] / M * hs;
+        v[o + 2] = (v[o + 2] - oz) / M;
+        if (hs == 1.0) continue;
+        float nx = v[o + 3] * hs; float ny = v[o + 4]; float nz = v[o + 5] * hs;
+        float len = sqrt(nx * nx + ny * ny + nz * nz);
+        v[o + 3] = nx / len; v[o + 4] = ny / len; v[o + 5] = nz / len;
+    }
+}
+
+// Trees and animals of the four squares of a chunk
+void grow(terrain.ChunkData c, biome.Kit k, int most, terrain.TerrainConfig cfg) {
+    const float M = biomes.METRES;
+    const float SQUARE = terrain.TILE * M * 0.5;
+    biome.Spot[] all = [];
+    for (int j = 0; j < 4; j++) for (biome.Spot s : k.trees_in(c.gx * 2 - 1 + j % 2, c.gz * 2 - 1 + j / 2, SQUARE)) all.push(s);
+    float share = all.len == 0 ? 0.0 : min(float(most) / all.len, 1.0) * min(cfg.tree_density, 1.0);
+    float bigger = 1.0 + (1.0 - share) * 0.35;              // fewer trees than there should be, so they are larger
+    terrain.Stand[] stands = make(terrain.Stand[], k.trees.len * LOOKS);
+    for (int i = 0; i < stands.len; i++) stands[i] = terrain.Stand{ .species = i / LOOKS, .look = i % LOOKS, .places = [] };
+    for (int i, biome.Spot s : all) {
+        if (s.yaw * 1.618 - floor(s.yaw * 1.618) >= share) continue;       // always the same ones, near and far
+        float big = s.size * bigger / M;
+        float light = 0.88 + float(i % 7) * 0.035;
+        float y = s.y / M * cfg.height_scale;
+        for (float f : [s.x / M, y, s.z / M, s.yaw, big, light, light, light]) stands[s.species * LOOKS + s.look % LOOKS].places.push(f);
+        if (c.lod != 0) continue;
+        Bulk b = bulk(k, s.species);
+        float high = b.high * s.size * bigger;
+        float r = b.wide * s.size * bigger * 0.55;
+        if (high > 1.0) c.props.push(terrain.PropCol{ .x = s.x / M, .y = y, .z = s.z / M, .hx = r, .hz = r, .h = high, .kind = prop_of(k.trees[s.species]) });
+    }
+    for (terrain.Stand s : stands) if (s.places.len > 0) c.stands.push(s);
+
+    for (int j = 0; j < 4; j++) for (biome.Herd h : k.herds_in(c.gx * 2 - 1 + j % 2, c.gz * 2 - 1 + j / 2, SQUARE)) {
+        biome.Role role = k.animals[h.species].role;
+        if (role == .Swimmer || role == .Crawler) continue;         // nobody sees them from up here
+        if (role != .Bird && h.seed % 5 > 1) continue;              // so many would be a crowd: one sees far
+        c.herds.push(terrain.Herd{ .species = h.species, .count = h.count, .x = h.x / M, .y = h.y / M * cfg.height_scale, .z = h.z / M, .seed = h.seed, .flies = role == .Bird });
+    }
+}
+
+// The houses whose middle is on this chunk, one mesh for each material
+void people(terrain.ChunkData c, biome.Kit k, float ox, float oz, float hs) {
+    const float M = biomes.METRES;
+    if (k.town == null) return;
+    float half = terrain.TILE * M * 0.5;
+    map[string]terrain.Part of = {};
+    for (biome.House h : k.town.houses) {
+        if (h.x < ox - half || h.x >= ox + half || h.z < oz - half || h.z >= oz + half) continue;
+        building_genes.Building b = building_genes.build(h.genome, c.lod == 0 ? 1 : 2);
+        float a = h.yaw * PI / 180.0;
+        float co = cos(a);
+        float si = sin(a);
+        float foot = h.y / M * hs;
+        for (csg.MeshData m : b.parts) {
+            if (!of.has(m.material)) of[m.material] = terrain.Part{ .slot = -1, .skin = m.material, .verts = [], .tris = [] };
+            terrain.Part p = of[m.material];
+            int first = p.verts.len / 12;
+            float[] v = m.vertices;
+            for (int o = 0; o < v.len; o += 12) {
+                float x = v[o]; float z = v[o + 2]; float nx = v[o + 3]; float nz = v[o + 5];
+                for (float f : [(h.x - ox + x * co + z * si) / M, foot + v[o + 1] / M, (h.z - oz - x * si + z * co) / M, nx * co + nz * si, v[o + 4], -nx * si + nz * co]) p.verts.push(f);
+                for (int q = 6; q < 12; q++) p.verts.push(v[o + q]);
+            }
+            for (int i : m.indices) p.tris.push(first + i);
+        }
+        if (c.lod != 0) continue;
+        float r = (b.wide + b.deep) * 0.25 / M;
+        c.props.push(terrain.PropCol{ .x = h.x / M, .y = foot, .z = h.z / M, .hx = r, .hz = r, .h = b.high / M * 0.85, .kind = .House });
+    }
+    for (string n, terrain.Part p : of) c.parts.push(p);
+}
+
+test "the chunks of every preset are sound, and join" {
+    for (string n : biome.preset_names()) {
+        terrain.TerrainConfig cfg = terrain.default_config(.Random) with { genome = biome.preset(n) };
+        terrain.ChunkData a = build(0, 0, 0, 1, cfg);
+        int wide = terrain.RES_HI + 1;
+        assert(a.verts.len == wide * wide * 12 && a.tris.len > 0, n);
+        for (int i = 0; i < a.verts.len; i += 97 * 12) {
+            float y = terrain.terrain_height(a.verts[i], a.verts[i + 2], cfg);
+            assert(abs(y - a.verts[i + 1]) < 0.01, n);
+        }
+        int trees = 0;
+        for (terrain.Stand s : a.stands) {
+            trees += s.places.len / 8;
+            for (int o = 0; o < s.places.len; o += 8) assert(abs(s.places[o]) <= 32.01 && abs(s.places[o + 2]) <= 32.01, n);
+        }
+        assert(trees <= NEAR * 2 && a.props.len <= trees + 30, n);
+        for (terrain.Part p : a.parts) for (int i : p.tris) assert(i >= 0 && i < p.verts.len / 12, n);
+    }
+}
+
+test "a town is somewhere on its chunks" {
+    biome.Genome g = biome.preset("meadow");
+    biome.Kit k = biome.kit(g);
+    terrain.TerrainConfig cfg = terrain.default_config(.Random) with { genome = g };
+    int houses = 0;
+    int cx = int(floor(k.town.x / biomes.METRES / terrain.TILE + 0.5));
+    int cz = int(floor(k.town.z / biomes.METRES / terrain.TILE + 0.5));
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) for (terrain.PropCol p : build(cx + i, cz + j, 0, 1, cfg).props) if (p.kind == .House) houses += 1;
+    assert(houses == k.town.houses.len, format("{} of {}", houses, k.town.houses.len));
+}

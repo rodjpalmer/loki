@@ -6,7 +6,7 @@ Bumpy walls, neon that shines in the dark, wet floors, shadows, rain and bloom. 
 - [`sdl:effects`](../API/sdl/effects.md) has dust, snow, rain and sparks, and what is done to the finished picture.
 - [`textures.maps`](../API/sdl/sdl3.md#generated-textures) paints the maps, so there are still no image files.
 
-`examples/3d/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `apps/speed` (its menu switches them) and `apps/noise_fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:art/shiny`, has its own materials, weather and look.
+`examples/3d/effects/effects.loki` is a street at night with all of them, and keys to switch each on and off. Two games use them, with shadows: `apps/speed` (its menu switches them) and `apps/fly` (`F` switches), where each of four worlds, and a land for each texture set of `std:art/shiny`, has its own materials, weather and look.
 
 ## Bumps and Glow
 
@@ -181,7 +181,7 @@ bool frame(float dt) {
 }
 ```
 
-Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `apps/noise_fly` has lakes like that.
+Give both passes the same camera and targets of the same shape. A normal map on the floor bends the reflection, and `blur` softens it. One mirror target works for one height. What is below that height is cut off, so land that goes under water is no trouble: `apps/fly` has lakes like that.
 
 For **water**, use a normal map and move it: `m.slide_u = now * 0.05;`. Two copies of the map then cross each other, which looks like waves. To make the picture of the water itself move, or lava and neon, see [textures that move](generated-textures.md#textures-that-move). For lakes and seas with waves, shallows and foam there is [`std:3d/water`](water-and-snow.md).
 
@@ -296,7 +296,7 @@ g3d.draw(land, at, picture);
 g3d.draw(land, at, grass with { a = 254, fade_from = 30.0, fade_to = 175.0 });
 ```
 
-It is worked out for each pixel, so no edge shows. Draw it only for pieces of the land that are nearer than `fade_to`. `apps/noise_fly` does this over real places.
+It is worked out for each pixel, so no edge shows. Draw it only for pieces of the land that are nearer than `fade_to`. `apps/fly` does this over real places.
 
 ## Ridges on a Coarse Mesh
 
@@ -307,7 +307,7 @@ texture.Image bumps = texture.relief(heights, 256, 256, 20.0);      // 256 x 256
 g3d.Material land = g3d.mapped(picture, try textures.of(bumps));
 ```
 
-If the mesh follows the large shapes itself, take its own heights away from the fine ones first, or the light counts them twice. `apps/noise_fly/settle.loki` does (`paint`), and adds crowns of forests, plots of fields and crevasses.
+If the mesh follows the large shapes itself, take its own heights away from the fine ones first, or the light counts them twice. `apps/fly/settle.loki` does (`paint`), and adds crowns of forests, plots of fields and crevasses.
 
 ## Fur
 

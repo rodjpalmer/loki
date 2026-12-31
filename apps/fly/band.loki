@@ -1,4 +1,4 @@
-// apps/noise_fly/band.loki
+// apps/fly/band.loki
 // The music of the four worlds, all played by loki:audio:
 //   Old School   jungle, 168 bpm: chopped breaks, a Reese bass, rave stabs and a hoover, a chip arpeggio
 //   Natural      ambient, made up as it goes: pads, a choir, an instrument for each land that has phrases and rests
@@ -553,7 +553,7 @@ void play(terrain.Theme which) {
         case .Oldschool:  hire_jungle();
         case .Industrial: hire_factory();
         case .Cyberpunk:  hire_chrome();
-        case .Natural, .Real: hire_nature(); chord_timer = 0.25; chord_step = 0;
+        case .Natural, .Random, .Real: hire_nature(); chord_timer = 0.25; chord_step = 0;
     }
     start();
 }

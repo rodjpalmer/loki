@@ -105,16 +105,16 @@ for (string s : here.credits()) print(s);                                   // h
 
 Trees of the right sort: look for a model by the `latin` name in the layer `species`, then by `genus`, then `family`, and otherwise take any that suits the kind of the ground, such as `needle forest`.
 
-Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/noise_fly/wildlife.loki` makes herds and flocks of them.
+Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/fly/wildlife.loki` makes herds and flocks of them.
 
 ## Fly over It
 
-[`apps/noise_fly`](../../apps/noise_fly/noise_fly.loki) flies over any region. It comes with the Zugspitze, and finds others in its folder `state/places`:
+[`apps/fly`](../../apps/fly/fly.loki) flies over any region. It comes with the Zugspitze, and finds others in its folder `state/places`:
 
 ```
-loki apps/geofetch -- Sydney --size 20 --name Sydney --out apps/noise_fly/state/places/sydney
-loki apps/noise_fly sydney
-loki apps/noise_fly zugspitze fly 47.459,10.969                           without the title, and begins there
+loki apps/geofetch -- Sydney --size 20 --name Sydney --out apps/fly/state/places/sydney
+loki apps/fly sydney
+loki apps/fly zugspitze fly 47.459,10.969                           without the title, and begins there
 ```
 
 `country.loki` there shows how to read a region into maps that are quick to ask, and `settle.loki` how to build land, trees, houses, roads and lakes from them, near and far.
