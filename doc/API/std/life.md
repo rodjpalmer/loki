@@ -166,7 +166,9 @@ Plants from three `u64`s. The large ones are grown by [`std:life/foliage`](#stdl
 | `foliage.Spec to_spec(g, autumn = 0)` | only the spec, to change it before `foliage.generate` |
 | `tufts.Plant to_cover(g)` | for `groundcover.Cover.add`: grass, reeds and flowers, or a small one of any other kind |
 | `Genome random(rng, kind = -1, strange = 0.2)`, `natural(g, rng)` | `strange` is how often one has colours and shapes from elsewhere. `kind`: `int(Kind.Palm)`, or any |
-| `Genome preset(name)`, `preset_names()` | 30 plain ones: `oak`, `maple`, `pine`, `cactus`, `reeds`... |
+| `Genome preset(name)`, `preset_names()` | 37 plain ones: `oak`, `maple`, `spruce`, `cactus`, `reeds`... |
+| `string preset_for(string taxon)` | the preset that looks most like a latin name, genus or family: `"Picea abies"` is `spruce`; `""` if none does |
+| `float tall(string preset)` | metres that it grows to on Earth. The meshes of `build` are smaller: scale them by `tall(name) / plant.height` |
 | `Genome like(kind, style, leaf, bark, warmth, water, autumn, bloom, bloom_colour)`, `dressed(g, leaf, bark)` | a plain one of your own; one in other colours, `0xRRGGBB`, such as `texture_genes.tone(t)` |
 | `Genome single(g, seed)` | one of the species, a little different, by its gene `vary`. `build` does it itself |
 | `float suits(g, warmth, water, altitude, slope)` | 0 to 1: how well it does at a place. All from 0 to 1; water above 0.95 is under water |
@@ -252,6 +254,23 @@ for (biome.Spot s : k.trees_in(cx, cz)) plant(k.trees[s.species].genome, s.x, s.
 
 `float[] places(spots, species, look)` makes the numbers for `g3d.copies`. `Land land(height, x, z, size, cells, tile, share, lift)` is a mesh of any land.
 
+**Real places:** a `Site` says what is known of a place on Earth. [`std:earth/nature`](earth.md#stdearthnature) fills one in from a region; by hand:
+
+```c
+biome.Site s = biome.Site{ .name = "Lapland", .latitude = 68, .altitude = 300, .relief = 300, .woods = 0.4, .water = 0.05 };
+biome.Kit k = biome.kit_at(s);                  // k.trees: spruce, Scots pine, birch, larch
+```
+
+| API | Notes |
+|---|---|
+| `class Site` | `name, latitude, altitude, relief` (metres), `warm, rain` (12 months: °C, mm a day), `wind, cloud`, the shares `water, woods, fields, towns`, `sea`, `plants` and `animals` by latin names, the most common first. Months that are empty follow from latitude and altitude |
+| `Genome genome_at(Site s)` | of an invented land with this climate and relief; `to_code` works as for any other |
+| `Kit kit_at(Site s)` | the same with the plants and animals of the site, or those usual in its climate. `Plant.tall` is how many metres each grows to |
+| `s.mean()`, `swing()`, `rainfall()`, `heat()`, `wet()` | the year in short, and the genes that follow |
+| `s.warmth(up)`, `s.snow_line(season = 0)` | how warm it is `up` metres above the sea, 0 to 1 as `flora_genes.suits` has it; and from where snow lies, `season` from -1 (winter) to 1 |
+
+A code only has the genome: the species of a real place aren't in it.
+
 A kit is only a class: change what you like. `k.town = null; k.animals.push(...); k.liquid.waves = 2;`
 
 **Several at once:** `Atlas atlas(Genome[] all, float size = 700, int seed = 1)` lays them over an endless land, each where it is as warm and wet as it likes. `shares(x, z)` says how much of each there is, `at(x, z)` which has most, and `height`, `trees_in` and `cover_at` go over softly from one to the next. Towns are left out.
@@ -296,7 +315,7 @@ Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z n
 
 ### `LeafStyle` & Procedural Texture Recipes
 
-`enum LeafStyle`: `None`, `Clump` (low-poly puff clusters), `Cards` (double-sided crossed quads), `Fronds` (arching V-folded ribbons), `Nodes` (geometric crystal/energy tips), `Caps` (domed mushroom caps with underside gills).
+`enum LeafStyle`: `None`, `Clump` (low-poly puff clusters), `Cards` (double-sided crossed quads), `Fronds` (arching V-folded ribbons), `Nodes` (geometric crystal/energy tips), `Caps` (domed mushroom caps with underside gills), `Boughs` (a tier of boughs that hang down around the stem, `leaf_size` times as wide as a step is long there: spruce and fir).
 
 | Signature | Notes |
 |---|---|

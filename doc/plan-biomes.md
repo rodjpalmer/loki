@@ -96,7 +96,7 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 5. **`std:life/biome`**: done.
 6. **`examples/3d/biome`**: done.
 7. **`apps/fly`** (it was `noise_fly`): random biomes as a world, done.
-8. **Real places:** the regions of `apps/geofetch` have climate, plants and animals. A kit from those is the natural biome that `fly` shows over them, and its genome a biome *like* the Zugspitze anywhere.
+8. **Real places:** done, as `std:earth/nature` with `biome.Site`. A kit from the climate, plants and animals of a region is the natural biome that `fly` shows over it, and its genome a biome *like* the Zugspitze anywhere.
 
 After 3, 4 and 5 there is something to look at and judge.
 

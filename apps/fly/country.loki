@@ -38,6 +38,7 @@ const int HOUSE   = 24;
 const int RIVER   = 25;
 const int[] COLORS = [0x74805a, 0x334c2e, 0x2b432b, 0x486233, 0x395431, 0x3d5c44, 0x68764a, 0x687f43, 0x737f56, 0x63795a,
     0x9a9058, 0x647c42, 0x7b7e48, 0x9b8f7a, 0x8d8880, 0xa59f94, 0xd8c794, 0x24485c, 0xe6eef4, 0x7a776a, 0x65813f, 0x97928a, 0x8a7c60, 0x5e5a58, 0x7a5444, 0x33606e];
+int[] colors = COLORS;                 // the same in the climate of this place: see dye()
 const string[] LABELS = ["Open Land", "Forest", "Pine Forest", "Leaf Forest", "Mixed Forest", "Mangroves", "Scrub", "Meadows", "Moss", "Wetland",
     "Fields", "Orchards", "Vineyards", "Bare Ground", "Rock", "Scree", "Sand", "Open Water", "Ice", "Town", "Park", "Road", "Track", "Railway", "Houses", "River"];
 bool wooded(int kind) { return kind >= 1 && kind <= MANGROVE; }
@@ -105,6 +106,19 @@ bool enter(string folder) {
     load() catch (e) { here.problem = e.message; return false; };
     return true;
 }
+// Green is another one where it is dry or cold. `golden` and `pale` go from 0 to 1
+void dye(float golden, float pale) {
+    colors = [c for c in COLORS];
+    for (int k = 0; k < COLORS.len; k++) {
+        float much = k == 0 || k >= SCRUB && k <= 8 ? 1.0 : k == PARK || k == ORCHARD ? 0.4 : k == CROPS ? 0.3 : wooded(k) ? 0.25 : k >= 13 && k <= SCREE ? 0.5 : 0.0;
+        colors[k] = mixed(mixed(COLORS[k], k >= 13 ? 0xA8825C : 0x94855C, golden * much), 0x837C58, pale * much * 0.6);
+    }
+}
+int mixed(int a, int b, float t) {
+    int out = 0;
+    for (int at : [16, 8, 0]) out = out * 256 + int(lerp(float(a >> at & 255), float(b >> at & 255), t) + 0.5);
+    return out;
+}
 void leave() { here = Country{ .problem = "nowhere" }; }
 
 region.Key key_at(int i) {
@@ -163,7 +177,7 @@ void! load() {
     c.top = high;
     if (c.sea) c.base = 0;
     for (int i = 0; i < c.there.len; i++) if (!c.there[i]) fill_heights(i % c.cols * STEPS, i / c.cols * STEPS, f32(c.base));
-    c.credits = r.credits(["heights", "cover", "water", "streams", "roads", "buildings", "places", "animals"]);
+    c.credits = r.credits(["heights", "cover", "water", "streams", "roads", "buildings", "places", "species", "animals", "climate"]);
 }
 
 void copy_heights(region.Grid g, int x0, int y0) {

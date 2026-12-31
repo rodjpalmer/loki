@@ -44,7 +44,9 @@ class TuningState {
 
 font.Face       small;          // the dials
 font.Face       middle;         // the menus
-font.Face       large;          // and the title
+font.Face       large;          // and the title: only its letters
+font.Face       place;          // the name of a real place: only its letters, too
+string          placed = "";
 Texture         map_tex;
 float           map_timer = 0.0;
 ui.Context      ui_ctx;
@@ -403,6 +405,16 @@ void draw_textures(float age, int seed) {
 }
 
 // After a change: which random biome this is
+void draw_place(string name, float y) {
+    if (name == "") return;
+    if (place == null || placed != name) {
+        if (place != null) place.free();
+        place = font.face(60, middle.look with { weight = 0.14, outline = 3, shadow = 4, shadow_color = 0x0A0E18 }, name);
+        placed = name;
+    }
+    place.center(name, window_width() / 2, y, 0xFFE08A);
+}
+
 void draw_biome(float age, string title, string code) {
     if (age > 8.0) return;
     float cx = float(window_width()) * 0.5;

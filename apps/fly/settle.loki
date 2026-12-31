@@ -8,6 +8,9 @@ import "terrain";
 import "country";
 import "wilds";
 import "wildlife";
+import "biomes";
+import "std:life/biome";
+import "std:life/flora_genes";
 import "std:earth/region";
 import "std:earth/geo";
 import "loki:texture";
@@ -168,7 +171,7 @@ int[] wall_tris(int houses) {
 // ---------------------------------------------------------------------------
 
 Far build_far(int tx, int tz, int gen_id, terrain.TerrainConfig cfg) {
-    country.enter(cfg.place);
+    if (country.enter(cfg.place)) biomes.natural();        // its colours, too
     float x0 = corner(tx); float z0 = corner(tz);
     country.survey(x0 - STEP, z0 - STEP, x0 + WIDE + STEP, z0 + WIDE + STEP, false);
     Lay l = lay(x0, z0, STEP, CELLS, cfg.height_scale, 0.0, 1.5);
@@ -232,7 +235,7 @@ void paint(Far f, Lay l, float[] up, float scale) {
         high[j * (FINE + 1) + i] = y;
         more[j * (FINE + 1) + i] = clamp(y - l.on(x, z), -12.0, 12.0);
     }
-    int[] colors = country.COLORS;
+    int[] colors = country.colors;
     u8[] out = make(u8[], PIXELS * PIXELS * 4);
     float[] shape = make(float[], PIXELS * PIXELS);
     float each = WIDE / PIXELS;
@@ -337,7 +340,7 @@ Sheet block_part(float[] verts, int[] where, int each, int tx, int tz, int bx, i
 terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConfig cfg) {
     if (cfg.theme == .Random) return wilds.build(gx, gz, lod, gen_id, cfg);
     if (cfg.theme != .Real) return terrain.build_chunk(gx, gz, lod, gen_id, cfg);
-    country.enter(cfg.place);
+    if (country.enter(cfg.place)) biomes.natural();
     if (lod == 2) return stand(gx, gz, gen_id, cfg);
     int   n    = (lod == 0) ? terrain.RES_HI : 16;
     float step = terrain.TILE / float(n);
@@ -374,7 +377,7 @@ terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConf
         float x = l.x0 + i * step; float z = l.z0 + j * step;
         int kind = int(l.kinds[k]);
         if (kind > country.PARK && kind != country.RIVER) kind = soil(x, z);
-        int c = country.COLORS[kind];
+        int c = country.colors[kind];
         int field = field_tint(kind, x, z);
         float steep = clamp((0.77 - ny * len) * 5.0, 0.0, 1.0);
         if (kind == country.WATER) steep = 0.0;
@@ -409,9 +412,7 @@ terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConf
         int key = country.square_key(gx, gz);
         if (country.here.near.has(key)) build_up(grove, country.here.near[key], l, lod, hs);
     }
-    if (cfg.tree_density > 0.02) plant(grove, l, lod, cfg);
-
-    wildlife.graze(grove, gx, gz, hs, l.on);
+    terrain.Stand[] stands = cfg.tree_density > 0.02 ? plant(grove, l, lod, cfg) : [];
 
     Sheet lakes = water(l, -half);
     terrain.Part[] parts = grove.pile.parts();
@@ -420,6 +421,7 @@ terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConf
     return terrain.ChunkData{
         .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = .Real,
         .verts = land.verts, .tris = land.tris, .parts = parts, .props = (lod == 0) ? grove.props : [], .kinds = l.kinds,
+        .stands = stands, .herds = wildlife.graze(gx, gz, hs, l.on),
     };
 }
 
@@ -480,13 +482,17 @@ void small_house(terrain.MeshAcc a, country.House h, float x, float z, float y) 
     for (int k : [4, 5, 6, 4, 6, 7]) a.tris.push(base + k);
 }
 
-// The same trees whatever the `lod`, so that none jumps when a better one takes its place
-void plant(terrain.Grove grove, Lay l, int lod, terrain.TerrainConfig cfg) {
+// Trees of the species that grow here, as many metres high as they are. The same ones whatever the `lod`, so that none
+// jumps when a better one takes its place. Near, they are places for the meshes of growth.loki; far, a tip each
+terrain.Stand[] plant(terrain.Grove grove, Lay l, int lod, terrain.TerrainConfig cfg) {
     int   rows  = 20;
     float each  = terrain.TILE / rows;
     float hs    = cfg.height_scale;
     int   gx    = int(round(grove.ox / terrain.TILE)) * rows; int gz = int(round(grove.oz / terrain.TILE)) * rows;
     int   often = int(clamp(cfg.tree_density, 0.0, 1.0) * 65535.0);
+    biome.Kit k = biomes.natural();
+    terrain.Stand[] stands = [];
+    for (int i = 0; i < k.trees.len * wilds.LOOKS; i++) stands.push(terrain.Stand{ .species = i / wilds.LOOKS, .look = i % wilds.LOOKS, .places = [] });
     for (int j = 0; j < rows; j++) for (int i = 0; i < rows; i++) {
         int hash = terrain.cell_hash(gx + i, gz + j, 404);
         if (hash > often || lod == 2 && (i + j * 2) % 3 != 0) continue;
@@ -496,34 +502,31 @@ void plant(terrain.Grove grove, Lay l, int lod, terrain.TerrainConfig cfg) {
         float some = terrain.chance(hash, 13, 0.0, 1.0);
         if (!country.wooded(kind)) {
             // single ones, that no map knows
-            float few = kind == country.SCRUB ? 0.2 : kind == country.PARK ? 0.25 : kind == country.ORCHARD ? 0.5 : kind == country.URBAN ? 0.12 : kind == country.GRASS ? 0.012 : 0.0;
+            float few = kind == country.SCRUB ? 0.2 : kind == country.PARK ? 0.25 : kind == country.ORCHARD ? 0.5 : kind == country.URBAN ? 0.12 : kind == country.GRASS ? (k.genes.climate.heat > 9 ? 0.03 : 0.012) : 0.0;      // savannas have more of them
             if (some > few) continue;
+            some /= few;
         }
         float y = l.on(x, z);
         float slope = max(abs(l.on(x + 1.0, z) - y), abs(l.on(x, z + 1.0) - y));
         if (slope > 1.5) continue;
-        float up = country.altitude(y / hs);
-        // no map says which trees: up here and in the north they have needles
-        float cold = clamp((up + max(abs(country.here.latitude) - 45.0, 0.0) * 90.0 - 700.0) / 700.0, 0.15, 0.97);
-        bool needles = kind == country.NEEDLES || kind != country.LEAVES && kind != country.MANGROVE && some < (kind > country.MANGROVE ? cold * 0.2 : cold);
-        float size = terrain.chance(hash, 14, 0.75, 1.15) * (kind == country.SCRUB ? 0.4 : kind == country.ORCHARD || kind == country.URBAN ? 0.55 : 1.0);
-        float shade = terrain.chance(hash, 15, 0.78, 1.12);
-        float px = x - grove.ox; float pz = z - grove.oz;
+        int species = biomes.tree_at(kind, country.altitude(y / hs), x, z, some, terrain.chance(hash, 16, 0.0, 1.0));
+        if (species < 0) continue;
+        biome.Plant p = k.trees[species];
+        float high = p.tall / country.metres * terrain.chance(hash, 14, 0.72, 1.12) * (kind == country.SCRUB && p.tall > 4.0 ? 0.35 : kind == country.ORCHARD ? 0.4 : kind == country.URBAN ? 0.6 : 1.0);
+        high = max(high, 0.5);
+        float shade = terrain.chance(hash, 15, 0.82, 1.1);
+        wilds.Bulk b = wilds.bulk(k, species);
+        float wide = high * b.wide / b.high;
         if (lod == 2) {
-            size *= 1.25;
-            if (needles) small_tree(grove.pile.of(0), px, y, pz, 1.6 * size, 4.6 * size, 0.13 * shade, 0.23 * shade, 0.12 * shade);
-            else small_tree(grove.pile.of(0), px, y, pz, 2.1 * size, 3.9 * size, 0.20 * shade, 0.32 * shade, 0.13 * shade);
+            int c = flora_genes.tone(p.genome);
+            small_tree(grove.pile.of(0), x - grove.ox, y, z - grove.oz, wide * 0.95, high * 1.15, float(c >> 16) / 255.0 * shade * 0.8, float(c >> 8 & 255) / 255.0 * shade * 0.8, float(c & 255) / 255.0 * shade * 0.8);
             continue;
         }
-        if (lod != 0) {
-            terrain.MeshAcc a = grove.pile.of(terrain.NAT_LEAVES);
-            if (needles) a.add_cone4(px, y - 0.3, pz, 1.7 * size, 5.0 * size, 0.62 * shade, 0.80 * shade, 0.80 * shade);
-            else a.add_octahedron(px, y + 2.5 * size, pz, 2.1 * size, 2.3 * size, 0.8 * shade, 0.85 * shade, 0.75 * shade);
-            continue;
-        }
-        if (needles) { terrain.add_pine(grove.pile, px, y - 0.15, pz, size, shade * 1.35, 0.0, false); grove.hit(.Pine, px, y, pz, 1.35 * size, 4.65 * size); }
-        else { grove.hash = hash; grove.shade = shade * 0.9; grove.woods(px, y - 0.15, pz, size * 0.85); }
+        terrain.Stand s = stands[species * wilds.LOOKS + hash % wilds.LOOKS];
+        for (float f : [x, y - 0.1, z, terrain.chance(hash, 17, 0.0, 360.0), high / b.high, shade, shade, shade]) s.places.push(f);
+        if (lod == 0) grove.hit(wilds.prop_of(p), x - grove.ox, y, z - grove.oz, wide * 0.6, high * 0.95);
     }
+    return [s for s in stands if s.places.len > 0];
 }
 
 const int[] WALLS = [0xd8d4ca, 0xd2cab8, 0xccc0a8, 0xdad8d2, 0xbeb6aa, 0xcab89c, 0xb8a68c, 0xaaa69f];

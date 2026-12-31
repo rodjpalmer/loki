@@ -80,7 +80,7 @@ Reference documentation for the Loki language, runtime, standard library, and bu
 | [life.md](std/life.md) | `std:life/fauna`, `genes`, `fauna_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage` |
 | [art.md](std/art.md) | `std:art/shiny`, `sprites`, `font` |
 | [game.md](std/game.md) | `std:game/actions`, `scene`, `saves`, `procgen`, `nav`, `weather` |
-| [earth.md](std/earth.md) | `std:earth/geo`, `tiles`, `terrain`, `places`, `slippy` |
+| [earth.md](std/earth.md) | `std:earth/geo`, `tiles`, `terrain`, `places`, `slippy`, `nature` |
 | [ui.md](std/ui.md) | `std:ui/forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui` |
 | [2d.md](std/2d.md) | `std:2d/physics2d`, `camera2d`, `particles2d`, `popups` |
 | [3d.md](std/3d.md) | `std:3d/camera3d`, `player3d`, `grid3d`, `shooter3d`, `weapons`, `groundcover`, `water`, `sky`, `world`, `rig` |

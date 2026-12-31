@@ -15,7 +15,7 @@ const int LOOKS = 2;                    // that each species of tree has
 const int NEAR = 240;                   // trees on a chunk close by, and further away
 const int FAR = 110;
 
-// How large one of each species is, in units: to crash into. Only its own thread asks
+// How large one of each species is, in metres: to crash into. Only its own thread asks
 class Bulk { float high, wide; }
 Bulk[] bulks = [];
 biome.Kit measured;
@@ -25,8 +25,8 @@ Bulk bulk(biome.Kit k, int species) {
         measured = k;
         bulks = [];
         for (biome.Plant p : k.trees) {
-            foliage.Plant one = flora_genes.build(p.genome, 0, 3);
-            bulks.push(Bulk{ .high = one.height / biomes.METRES, .wide = one.radius / biomes.METRES });
+            foliage.Plant one = flora_genes.build(p.genome, 0, 2);
+            bulks.push(Bulk{ .high = one.height, .wide = one.radius });
         }
     }
     return bulks[species];
@@ -97,8 +97,8 @@ void grow(terrain.ChunkData c, biome.Kit k, int most, terrain.TerrainConfig cfg)
         for (float f : [s.x / M, y, s.z / M, s.yaw, big, light, light, light]) stands[s.species * LOOKS + s.look % LOOKS].places.push(f);
         if (c.lod != 0) continue;
         Bulk b = bulk(k, s.species);
-        float high = b.high * s.size * bigger;
-        float r = b.wide * s.size * bigger * 0.55;
+        float high = b.high * big;
+        float r = b.wide * big * 0.55;
         if (high > 1.0) c.props.push(terrain.PropCol{ .x = s.x / M, .y = y, .z = s.z / M, .hx = r, .hz = r, .h = high, .kind = prop_of(k.trees[s.species]) });
     }
     for (terrain.Stand s : stands) if (s.places.len > 0) c.stands.push(s);

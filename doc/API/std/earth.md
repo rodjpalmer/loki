@@ -14,6 +14,7 @@ See also: [Core (`std:*`)](core.md), [Life (`std:life/*`)](life.md), [Art (`std:
 | [`std:earth/places`](#stdearthplaces) | finds places by their names |
 | [`std:earth/slippy`](#stdearthslippy) | a map of the world to drag and zoom, with pins and tracks |
 | [`std:earth/region`](../media/regions.md) | pieces of the real world for games, from files that `apps/geofetch` makes |
+| [`std:earth/nature`](#stdearthnature) | what grows and lives in such a piece, as a biome |
 
 ## `std:earth/geo`
 
@@ -114,3 +115,22 @@ In a window call `feed(Event e)` for each event and `show(x, y, w, h, dt, covere
 What was seen works without a network later. Two threads fetch the tiles, the middle of the map first; until one is there, a part of a coarser one fills its place. The credit and a scale are always drawn: the maps are free on the condition that the credit is seen.
 
 A [bundle](../runtime/fenrir.md) has to ask for the hosts in its `meta.toml`, for example `net = ["tile.openstreetmap.org:443"]`.
+
+## `std:earth/nature`
+
+What grows and lives in a region of [`std:earth/region`](../media/regions.md), as a biome of [`std:life/biome`](life.md#stdlifebiome). Needs no window and no network.
+
+```c
+region.Region r = try region.open("zugspitze");
+biome.Kit k = nature.kit(r);
+for (biome.Plant p : k.trees) print(p.name, p.tall);        // Picea abies 27, Fagus sylvatica 25...
+biome.Kit like = biome.kit(biome.genome_at(nature.site(r)));     // an invented land with this climate, to walk in
+```
+
+| Signature | Notes |
+|---|---|
+| `biome.Kit kit(region.Region r)` | climate, trees and shrubs by their species, animals, weather. The land of the kit is invented: that of the region comes from the region |
+| `biome.Site site(region.Region r)` | what the kit follows from, to change something first |
+| `LAYERS` | the layers it reads besides `heights`, `cover` and `water`, for `r.credits()`: `climate`, `species`, `animals` |
+
+Heights and land cover come from the chunk where the region starts, the other layers from all chunks. What a region doesn't have is guessed from latitude, height and climate, so it works with a simple region too; `--layer species=gbif` of `apps/geofetch` adds the real species. It takes about 0.3 s for 24 chunks.

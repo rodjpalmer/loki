@@ -1,5 +1,5 @@
 // apps/fly/growth.loki
-// What grows, lives and is built in a random biome, on the graphics card: each species of tree is a few meshes that
+// What grows and lives in a biome, random or real, on the graphics card, and the houses of random ones: each species of tree is a few meshes that
 // all chunks share, each animal some poses made ahead, and each material of a house one skin.
 
 import "loki:math";
@@ -26,6 +26,10 @@ struct One { float dx, dz, phase, size, way; }          // of a herd
 class Group { terrain.Herd herd; One[] all; float turn; }
 
 biome.Kit kit;                          // whose they are
+float metres = biomes.METRES;           // in a unit
+// How high the land is where an animal stands, as it is drawn, and whether it goes there at all
+float(float, float) ground;
+bool(float, float) firm;
 Tree[] trees = [];                      // LOOKS of each species
 Beast[] beasts = [];                    // null: not made yet
 Texture[] painted = [];
@@ -34,16 +38,17 @@ map[string]g3d.Material skins = {};     // of houses; they are kept for the next
 
 g3d.Mesh mesh_of(foliage.MeshData m) { return m.triangle_count > 0 ? g3d.mesh(m.vertices, m.indices) : null; }
 
-void clear() {
+void undress() {
     for (Tree t : trees) for (g3d.Mesh m : [t.wood, t.leaves, t.far_wood, t.far_leaves]) if (m != null) g3d.free_mesh(m);
     for (Beast b : beasts) if (b != null) for (g3d.Mesh m : b.poses) g3d.free_mesh(m);
     for (Texture t : painted) if (t != null) free_texture(t);
     trees = []; beasts = []; painted = []; kit = null;
 }
 
-void! dress(biome.Kit k) {
-    clear();
+void! dress(biome.Kit k, float unit) {
+    undress();
     kit = k;
+    metres = unit;
     fur = g3d.material(255, 255, 255) with { specular = 0.06, bare = 0.8 };
     for (biome.Plant p : k.trees) {
         textures.Maps m = try textures.maps(flora_genes.bark(p.genome), 128);
@@ -51,6 +56,7 @@ void! dress(biome.Kit k) {
         for (int look = 0; look < wilds.LOOKS; look++) {
             foliage.Plant near = flora_genes.build(p.genome, look, 2);
             foliage.Plant far = flora_genes.build(p.genome, look, 3);
+            if (far.height > 0.0) for (foliage.MeshData m : [far.wood, far.leaves]) stretch(m, near.height / far.height);
             trees.push(Tree{
                 .wood = mesh_of(near.wood), .leaves = mesh_of(near.leaves), .far_wood = mesh_of(far.wood), .far_leaves = mesh_of(far.leaves),
                 .bark = g3d.mapped(m.color, m.normal) with { bump = 0.8, specular = 0.05 }, .leaf = g3d.material(255, 255, 255) with { specular = 0.06, glow = flora_genes.glow(p.genome) }
@@ -58,6 +64,11 @@ void! dress(biome.Kit k) {
         }
     }
     for (biome.Animal a : k.animals) beasts.push(null);
+}
+
+// Fewer branches are lower: a tree mustn't shrink as one leaves
+void stretch(foliage.MeshData m, float by) {
+    for (int o = 0; o < m.vertices.len; o += 12) for (int k = 0; k < 3; k++) m.vertices[o + k] = m.vertices[o + k] * by;
 }
 
 // The next animal that isn't there yet; one a frame, as each takes a while
@@ -109,6 +120,18 @@ Grown[] plant(terrain.Stand[] stands) {
 }
 void fell(Grown[] all) { for (Grown g : all) g3d.free_copies(g.copies); }
 
+// Could something of a round place `r` wide be in the picture? One that looks steeply up or down sees all around
+bool in_view(g3d.Camera cam, float x, float z, float r) {
+    if (cam == null) return true;
+    float fx = cam.tx - cam.x; float fz = cam.tz - cam.z;
+    float flat = sqrt(fx * fx + fz * fz);
+    if (flat < abs(cam.ty - cam.y)) return true;
+    fx /= flat; fz /= flat;
+    float ahead = (x - cam.x) * fx + (z - cam.z) * fz;
+    float aside = abs((x - cam.x) * fz - (z - cam.z) * fx);
+    return ahead > -r && aside < max(ahead, 0.0) * 1.7 + r * 2.0;
+}
+
 void draw(Grown[] all, bool near) {
     for (Grown g : all) {
         if (g.tree >= trees.len) continue;                  // of the biome before
@@ -125,7 +148,7 @@ Group[] herds(terrain.Herd[] from) {
     for (terrain.Herd h : from) {
         math.Rng dice = math.rng(h.seed);
         Group g = Group{ .herd = h, .all = [], .turn = dice.next_range(0, TAU) };
-        float wide = (2.0 + sqrt(float(h.count)) * 2.2) / biomes.METRES * LARGER;
+        float wide = (2.0 + sqrt(float(h.count)) * 2.2) / metres * LARGER;
         for (int i = 0; i < h.count; i++) g.all.push(One{ .dx = dice.next_range(-wide, wide), .dz = dice.next_range(-wide, wide), .phase = dice.next_range(0, TAU), .size = dice.next_range(0.85, 1.1), .way = dice.next_range(0, TAU) });
         out.push(g);
     }
@@ -133,14 +156,14 @@ Group[] herds(terrain.Herd[] from) {
 }
 
 // They graze, and walk on a little now and then; flocks go round. `now`: everything follows from the time
-void draw_herds(Group[] all, float now, float x, float y, float z, float hs) {
+void draw_herds(Group[] all, float now, float x, float y, float z) {
     for (Group g : all) {
         if (g.herd.species >= beasts.len || beasts[g.herd.species] == null) continue;
         float ax = g.herd.x - x;
         float az = g.herd.z - z;
         if (ax * ax + az * az > SEEN * SEEN) continue;
         Beast b = beasts[g.herd.species];
-        if (g.herd.flies) { draw_flock(g, b, now, hs); continue; }
+        if (g.herd.flies) { draw_flock(g, b, now); continue; }
         for (int i, One o : g.all) {
             // each goes round a small loop of its own, for a third of the time
             float t = now * 0.05 + o.phase;
@@ -148,19 +171,19 @@ void draw_herds(Group[] all, float now, float x, float y, float z, float hs) {
             float part = t - turn;
             float go = clamp(part * 3.0, 0.0, 1.0);
             float a = o.way + (turn + go) * 1.1;
-            float r = b.stride * LARGER / biomes.METRES * 2.5;
+            float r = b.stride * LARGER / metres * 2.5;
             float px = g.herd.x + o.dx + sin(a) * r;
             float pz = g.herd.z + o.dz + cos(a) * r;
-            float py = biomes.height(px, pz, kit.genome) * hs;
-            if (kit.liquid != null && py < 0.05) continue;
+            if (!firm(px, pz)) continue;
+            float py = ground(px, pz);
             bool walks = go < 1.0;
             int pose = walks ? int((now * 1.1 + o.phase) * STEPS) % STEPS : STEPS;
-            g3d.draw(b.poses[pose], g3d.Transform{ .x = px, .y = py, .z = pz, .yaw = (a - PI * 0.5) * 180.0 / PI, .scale = o.size * LARGER / biomes.METRES }, fur);
+            g3d.draw(b.poses[pose], g3d.Transform{ .x = px, .y = py, .z = pz, .yaw = (a - PI * 0.5) * 180.0 / PI, .scale = o.size * LARGER / metres }, fur);
         }
     }
 }
 
-void draw_flock(Group g, Beast b, float now, float hs) {
+void draw_flock(Group g, Beast b, float now) {
     float turn = g.turn + now * 0.16;
     float x = g.herd.x + sin(turn) * 16.0;
     float z = g.herd.z + cos(turn) * 16.0;
@@ -170,8 +193,16 @@ void draw_flock(Group g, Beast b, float now, float hs) {
         float r = sqrt(float(i)) * 1.5;
         bool glides = sin(now * 0.5 + o.phase) > 0.6;
         int pose = glides ? STEPS : int(now * 9.0 / TAU * STEPS + o.phase * 3.0) % STEPS;
-        g3d.draw(b.poses[pose], g3d.Transform{ .x = x + cos(a) * r, .y = y + sin(now * 0.9 + o.phase) * 0.5, .z = z + sin(a) * r, .yaw = (turn - PI * 0.5) * 180.0 / PI, .roll = 12.0, .scale = o.size * LARGER / biomes.METRES }, fur);
+        g3d.draw(b.poses[pose], g3d.Transform{ .x = x + cos(a) * r, .y = y + sin(now * 0.9 + o.phase) * 0.5, .z = z + sin(a) * r, .yaw = (turn - PI * 0.5) * 180.0 / PI, .roll = 12.0, .scale = o.size * LARGER / metres }, fur);
     }
 }
 
-void shutdown() { clear(); skins = {}; }
+test "what is behind isn't in view" {
+    g3d.Camera cam = g3d.Camera{ .x = 10, .y = 50, .z = 0, .tx = 10, .ty = 45, .tz = -20 };
+    assert(in_view(cam, 10, -100, 30) && in_view(cam, 60, -100, 30) && in_view(cam, 20, 10, 30));
+    assert(!in_view(cam, 10, 100, 30) && !in_view(cam, 300, -20, 30));
+    cam.ty = -100;
+    assert(in_view(cam, 10, 100, 30));
+}
+
+void shutdown() { undress(); skins = {}; }

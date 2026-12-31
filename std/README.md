@@ -73,6 +73,7 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 | `earth/tiles`   | squares of web maps, fetched politely and kept: `store`, `fetch` a region, `read`; needs no window |
 | `earth/terrain` | how high the ground is anywhere: `height`, `profile` of a way, `climb`, a `grid` for a game |
 | `earth/places`  | finds places by their names |
+| `earth/nature`  | what grows and lives in a region, as a biome: `kit`, `site` |
 | `earth/region`  | pieces of the real world for games, from files: heights, land cover, water, roads, buildings, names and more |
 | `earth/slippy`  | a map of the world from web tiles, to drag and zoom: `Pin`s, `Track`s, `read_gpx`; a view for a window or `loki:ui` |
 

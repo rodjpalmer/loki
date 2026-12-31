@@ -1,6 +1,6 @@
 // apps/fly/wildlife.loki
 // What lives in a real place: which animals people have seen there (the layer `animals` of its region), and
-// herds that stand on its meadows and high slopes. No graphics: settle.loki puts the herds into its chunks, and
+// herds that stand on its meadows and high slopes. No graphics: growth.loki draws the herds, and
 // birds.loki has those that fly.
 
 import "loki:math";
@@ -11,9 +11,7 @@ import "std:strings";
 import "std:vec3";
 import "terrain";
 import "country";
-
-// A cow is half a unit long at the scale of the land, a speck. So all are a little bigger than they should be
-const float SIZE = 1.7;
+import "biomes";
 
 // How often an animal of each preset of std:life/fauna was reported in the whole region. Empty: nobody asked
 map[string]int seen = {};
@@ -58,79 +56,23 @@ Herd herd_at(int gx, int gz, float scale) {
         h.name = which < 0.22 && (lives("ibex") || lives("chamois")) ? "ibex" : lives("chamois") ? "chamois" : "goat";
         h.count = 4 + (hash & 3);
     } else if (kind == country.GRASS && up < 2200.0) {
-        h.name = often < 0.05 && lives("deer") ? "deer" : which < 0.62 ? "cow" : which < 0.88 ? "sheep" : "horse";
+        // where it is warm and nobody farms, wild ones
+        bool wild = biomes.natural().genes.climate.heat > 9 && biomes.site.fields < 0.15;
+        if (wild) h.name = which < 0.35 ? "cow" : which < 0.65 ? "horse" : lives("boar") && which > 0.9 ? "boar" : "deer";
+        else h.name = often < 0.05 && lives("deer") ? "deer" : which < 0.62 ? "cow" : which < 0.88 ? "sheep" : "horse";
         h.count = h.name == "sheep" ? 14 : h.name == "cow" ? 9 : 4;
     }
     return h;
 }
 
-// A standing animal as one mesh, in the colours of its corners, by name and pose. Each thread makes its own
-class Body { float[] verts; int[] tris; }
-map[string]Body bodies = {};
-Body body(string name, int pose) {
-    string key = name + string(pose);
-    if (bodies.has(key)) return bodies[key];
-    fauna.Animal a = fauna.from_name(name, 3 + pose * 7, 2);
-    a.animate(pose * 1.7, 0.0, pose * 2.0);
-    Body b = melt(a, ["eyes"]);
-    a.free();
-    float low = 9.0;                // coarse feet are thick, and would go into the ground
-    for (int o = 0; o < b.verts.len; o += 12) low = min(low, b.verts[o + 1]);
-    for (int o = 0; o < b.verts.len; o += 12) b.verts[o + 1] = b.verts[o + 1] - low;
-    bodies[key] = b;
-    return b;
-}
-// An animal as it stands or flies now, as one mesh without the parts in `but`
-Body melt(fauna.Animal a, string[] but) {
-    Body b = Body{};
-    for (int i, fauna.Part p : a.parts) {
-        if (slices.any(but, x => x == p.name)) continue;
-        float[] v = p.skinned ? a.deform_part(i) : p.mesh.vertices;
-        float[] m = a.sk.matrix(p.bone);
-        int first = b.verts.len / 12;
-        for (int o = 0; o < v.len; o += 12) {
-            float x = v[o]; float y = v[o + 1]; float z = v[o + 2]; float nx = v[o + 3]; float ny = v[o + 4]; float nz = v[o + 5];
-            if (!p.skinned) {
-                float x1 = m[0] * x + m[4] * y + m[8] * z + m[12]; float y1 = m[1] * x + m[5] * y + m[9] * z + m[13]; z = m[2] * x + m[6] * y + m[10] * z + m[14];
-                x = x1; y = y1;
-                float nx1 = m[0] * nx + m[4] * ny + m[8] * nz; float ny1 = m[1] * nx + m[5] * ny + m[9] * nz; nz = m[2] * nx + m[6] * ny + m[10] * nz;
-                nx = nx1; ny = ny1;
-            }
-            for (float f : [x, y, z, nx, ny, nz, 0.0, 0.0, v[o + 8], v[o + 9], v[o + 10], 1.0]) b.verts.push(f);
-        }
-        for (int t : p.mesh.indices) b.tris.push(first + t);
-    }
-    return b;
-}
-
-// Puts the herd of a chunk into its mesh. `on` gives the height of its ground
-void graze(terrain.Grove grove, int gx, int gz, float scale, float(float, float) on) {
+// The herd of a chunk, for growth.loki. `on` gives the height of its ground
+terrain.Herd[] graze(int gx, int gz, float scale, float(float, float) on) {
     Herd h = herd_at(gx, gz, scale);
-    float half = terrain.TILE * 0.5 - 1.0;
-    float size = SIZE / country.metres;
-    for (int i = 0; i < h.count; i++) {
-        int hash = terrain.cell_hash(gx * 32 + i, gz, 812);
-        float wide = sqrt(float(h.count)) * 2.2;
-        float x = h.x + terrain.chance(hash, 1, -wide, wide); float z = h.z + terrain.chance(hash, 2, -wide, wide);
-        if (abs(x - grove.ox) > half || abs(z - grove.oz) > half) continue;
-        int kind = country.kind_at(x, z);
-        if (kind != country.GRASS && kind != country.SCRUB && kind != country.ROCK && kind != country.SCREE) continue;
-        float y = on(x, z);
-        if (abs(on(x + 1.0, z) - y) + abs(on(x, z + 1.0) - y) > 1.4) continue;     // it would hang in the air
-        // most of a herd look the same way
-        float turn = terrain.chance(terrain.cell_hash(gx, gz, 813), 1, 0.0, TAU) + terrain.chance(hash, 3, -0.9, 0.9);
-        Body b = body(h.name, hash % 3);
-        terrain.MeshAcc to = grove.pile.of(terrain.REAL_ANIMAL);
-        float c = cos(turn) * size; float s = sin(turn) * size;
-        int base = to.vcount;
-        float[] v = b.verts;
-        for (int o = 0; o < v.len; o += 12) {
-            to.push_vert(x - grove.ox + v[o] * c + v[o + 2] * s, y - 0.02 + v[o + 1] * size, z - grove.oz - v[o] * s + v[o + 2] * c,
-                         (v[o + 3] * c + v[o + 5] * s) / size, v[o + 4], (-v[o + 3] * s + v[o + 5] * c) / size, 0.0, 0.0, v[o + 8], v[o + 9], v[o + 10]);
-        }
-        for (int t : b.tris) to.tris.push(base + t);
-    }
+    if (h.count == 0 || biomes.herd_of(h.name) < 0) return [];
+    return [terrain.Herd{ .species = biomes.herd_of(h.name), .count = h.count, .x = h.x, .y = on(h.x, h.z), .z = h.z, .seed = terrain.cell_hash(gx, gz, 812) }];
 }
+// Would an animal stand on this kind of ground?
+bool grazes(int kind) { return kind == country.GRASS || kind == country.SCRUB || kind == country.ROCK || kind == country.SCREE; }
 
 // The bird that flies at a place: big ones circle over the heights, gulls keep to the water
 struct Flock { string name; int count; float wide; bool circles; }
@@ -144,13 +86,13 @@ Flock flock_at(float x, float z, int kind, int hash) {
     return which < 0.65 && lives("eagle") ? Flock{ "eagle", 1, 14.0, true } : Flock{ "robin", 11, 5.0, false };
 }
 
-test "every animal of a herd is one closed body on its feet" {
-    for (string name : ["cow", "sheep", "horse", "goat", "chamois", "ibex", "deer"]) {
-        Body b = body(name, 1);
-        assert(b.tris.len > 300 && b.tris.len < 9000, format("{} {}", name, b.tris.len / 3));
-        float low = 9.0; float high = -9.0;
-        for (int o = 0; o < b.verts.len; o += 12) { low = min(low, b.verts[o + 1]); high = max(high, b.verts[o + 1]); }
-        assert(abs(low) < 0.2 && high > 0.6 && high < 3.0, format("{} {:.2f} {:.2f}", name, low, high));
-        for (int t : b.tris) assert(t >= 0 && t < b.verts.len / 12);
+test "herds stand on meadows and rocks, and are animals that the kit has" {
+    assert(country.enter("assets/places/zugspitze"), country.here.problem);
+    country.survey(-1200, -1200, 1200, 1200, true);
+    int herds = 0;
+    for (int j = -18; j <= 18; j++) for (int i = -18; i <= 18; i++) for (terrain.Herd h : graze(i, j, 1.0, (x, z) => country.height(x, z))) {
+        herds += 1;
+        assert(grazes(country.kind_at(h.x, h.z)) && h.species < biomes.natural().animals.len && h.count > 1);
     }
+    assert(herds > 3, format("{}", herds));
 }

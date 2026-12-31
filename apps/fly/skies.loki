@@ -27,7 +27,7 @@ void! init() {
 }
 
 weather.Climate climate_of(sets.Set s) {
-    if (s.theme == .Random) return biomes.kit.weather;
+    if (s.theme == .Random || s.theme == .Real) return biomes.kit.weather;
     if (s.haze != 0) return weather.haze(s.name, s.haze);
     weather.Climate c = weather.temperate();
     switch (s.name) {

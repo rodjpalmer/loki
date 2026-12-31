@@ -1,0 +1,74 @@
+// std:earth/nature and biome.Site: what grows and lives in a real place
+import "std:earth/geo";
+import "std:earth/nature";
+import "std:earth/region";
+import "std:life/biome";
+import "std:life/flora_genes";
+
+region.Origin[] us() { return [region.Origin{.credit = "us", .licence = "CC0", .link = "", .source = "", .taken = "2026-12-31"}]; }
+
+// One chunk in the Alps. `full`: with its climate and its species
+region.Region! place(bool full) {
+    region.Chunk c = region.create(region.Key{474, 109}, "2026-12-31", "test");
+    f32[] h = [];
+    for (int i : 0..25) h.push(f32(800 + i * 50));
+    try c.put_grid("heights", region.grid_of(h, 5, 5), us(), "test 1");
+    region.Things ground = region.things_of("areas", ["curve"], ["species"]);
+    int F = region.FULL;
+    ground.add("needle forest", 0, [[0, 0, F, 0, F, F, 0, F]]);
+    ground.add("crops", 0, [[0, 0, F / 2, 0, F / 2, F, 0, F]]);
+    try c.put_things("cover", ground, us(), "test 1");
+    if (full) {
+        region.Things year = region.things_of("table", ["warm", "rain", "wind", "cloud"], []);
+        for (int m, float t : [-4, -3, 1, 5, 10, 14, 16, 15, 11, 7, 2, -3]) year.add(format("month {}", m), 0, [], {"warm": float(t), "rain": 3.0, "wind": 2.5, "cloud": 70.0});
+        try c.put_things("climate", year, us(), "test 1");
+        region.Things plants = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
+        plants.add("leaf", 0, [], {"seen": 40.0}, {"latin": "Fagus sylvatica", "genus": "Fagus", "family": "Fagaceae"});
+        plants.add("needle", 0, [], {"seen": 90.0}, {"latin": "Picea abies", "genus": "Picea", "family": "Pinaceae"});
+        plants.add("herb", 0, [], {"seen": 900.0}, {"latin": "Gentiana clusii", "genus": "Gentiana", "family": "Gentianaceae"});
+        try c.put_things("species", plants, us(), "test 1");
+        region.Things animals = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
+        animals.add("mammal", 0, [], {"seen": 5.0}, {"latin": "Rupicapra rupicapra", "genus": "Rupicapra", "family": "Bovidae"});
+        animals.add("bird", 0, [], {"seen": 50.0}, {"latin": "Aquila chrysaetos", "genus": "Aquila", "family": "Accipitridae"});
+        try c.put_things("animals", animals, us(), "test 1");
+    }
+    binary file = c.write();
+    return try region.open_from(binary!(string name) => name == "region.toml" ? binary("name = \"Here\"\nstart = [47.45, 10.95]\ndetail = \"simple\"\nchunks = [\"474_109\"]\n") : file);
+}
+
+test "a region says what grows and lives in it" {
+    biome.Site s = nature.site(try place(true));
+    assert(s.name == "Here" && s.relief == 1200.0 && abs(s.altitude - 1400.0) < 1.0);
+    assert(abs(s.woods - 0.5) < 0.05 && abs(s.fields - 0.5) < 0.05 && s.water == 0.0 && !s.sea);
+    assert(format("{}", s.plants) == format("{}", ["Picea abies", "Fagus sylvatica"]));
+    assert(format("{}", s.animals) == format("{}", ["eagle", "chamois"]));
+    assert(abs(s.mean() - 5.9) < 0.1 && s.swing() == 10.0 && s.rainfall() == 3.0 && s.cloud == 70.0);
+
+    biome.Kit k = biome.kit_at(s);
+    assert(k.name == "Here" && k.trees[0].name == "Picea abies" && k.trees[0].tall == 27.0 && k.animals.len == 2);
+    assert(flora_genes.kind(k.trees[0].genome) == .Conifer && flora_genes.kind(k.trees[1].genome) == .Broadleaf);
+    assert(k.weather.latitude == 47.45 && k.liquid != null && k.strange == 0.0);
+    assert(biome.to_code(biome.kit_at(nature.site(try place(true))).genome) == biome.to_code(k.genome));       // always the same
+}
+
+test "without these layers latitude and height say it" {
+    biome.Site s = nature.site(try place(false));
+    assert(s.warm.len == 0 && s.plants.len == 0 && s.mean() > 0.0 && s.mean() < 8.0);
+    biome.Kit k = biome.kit_at(s);
+    assert(k.trees.len > 2 && k.animals.len > 0);
+}
+
+test "climates of the Earth" {
+    biome.Site north = biome.Site{ .name = "north", .latitude = 68, .altitude = 200, .relief = 200, .woods = 0.4 };
+    biome.Site desert = biome.Site{ .name = "desert", .latitude = 23, .altitude = 300, .relief = 100, .rain = [0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1] };
+    biome.Site jungle = biome.Site{ .name = "jungle", .latitude = -3, .altitude = 60, .relief = 60, .woods = 0.9 };
+    assert(north.heat() < 5 && desert.heat() > 10 && jungle.heat() > 11 && desert.wet() == 0 && jungle.wet() > 9);
+    assert(north.snow_line() < 500.0 && jungle.snow_line() > 4000.0 && north.snow_line(-1) < north.snow_line(1));
+    assert(jungle.months()[0] >= jungle.months()[6] && north.months()[0] < north.months()[6]);         // south and north
+    assert(biome.kit_at(desert).liquid == null && biome.kit_at(desert).name == "desert");
+    assert(jungle.warmth(3000.0) < jungle.warmth(0.0));
+    bool palms = false;
+    for (biome.Plant p : biome.kit_at(jungle).trees) if (flora_genes.kind(p.genome) == .Palm) palms = true;
+    assert(palms);
+    for (biome.Plant p : biome.kit_at(north).trees) assert(flora_genes.kind(p.genome) != .Palm);
+}

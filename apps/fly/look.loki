@@ -16,6 +16,7 @@ import "terrain";
 import "sets";
 import "skies";
 import "biomes";
+import "country";
 import "growth";
 import "std:game/weather";
 import "std:life/biome";
@@ -84,7 +85,6 @@ Spec[] specs(terrain.Theme theme, int seed) {
             if (theme == .Real) {
                 s[terrain.REAL_WALL] = Spec{ .recipe = house_front(), .size = 256, .specular = 0.1 };
                 s[terrain.REAL_ROOF] = Spec{ .recipe = house_roof(), .size = 256, .specular = 0.1 };
-                s[terrain.REAL_ANIMAL] = Spec{ .recipe = shiny.fur(seed, 0xF4F2EE), .size = 64, .specular = 0.05 };
                 s[terrain.REAL_ROAD] = Spec{ .recipe = shiny.concrete(seed), .size = 256, .specular = 0.1 };
             }
         case .Random:
@@ -344,12 +344,13 @@ void! dress(terrain.Theme theme, int seed) {
         if (s.size > 0) w.of.push(try make_skin(s));
         skins.push(w);
     }
-    if (theme == .Random) {
-        try growth.dress(biomes.kit);
+    if (theme == .Real) try growth.dress(biomes.natural(), country.metres);
+    else if (theme == .Random) {
+        try growth.dress(biomes.kit, biomes.METRES);
         biome.Colours c = biomes.kit.colours;
         int pool = biomes.kit.liquid == null ? c.shallow : biomes.kit.liquid.shallow;
         for (int one : [c.rock, c.ground, texture_genes.tone(biomes.kit.shore), pool, c.leaf]) map_colors.push(Tint{ float(one >> 16 & 255), float(one >> 8 & 255), float(one & 255) });
-    } else growth.clear();
+    } else growth.undress();
     if (has_mirror()) skin(mirror_slot()).rich.mirror = below.texture;
     // nothing settles on lava or ice, and snow needs no more of it
     for (Skin s : skins[terrain.LIQUID].of) s.rich.bare = 1.0;

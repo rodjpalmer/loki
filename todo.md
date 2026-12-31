@@ -260,7 +260,8 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **`std:life/biome`**: a kit of land, water, plants, animals, weather and a town; nineteen presets, `Atlas`, and a code to share. See [the page](doc/API/std/life.md#stdlifebiome).
 - [x] **`examples/3d/biome`**: a world to walk through; keys for a new one, mutate, breed, copy and paste the code.
 - [x] **`apps/fly`** (it was `noise_fly`): random biomes as a world. `B` a new one, `K` copies its code, `L` goes to a copied one, `loki apps/fly biome savanna`.
-- [ ] **Real places** (M): a kit from a region of `apps/geofetch` (its climate, woods, land cover and animals), for `apps/fly` and for a biome *like* the Zugspitze anywhere.
+- [x] **Real places**: `std:earth/nature` makes a kit from a region of `apps/geofetch` (climate, woods, land cover, species and animals). `apps/fly` shows it over real land, and `K` copies the code of a random biome *like* the Zugspitze.
+- [ ] **Houses of the place** (S to M): walls and roofs of real houses in the style of their country. A region doesn't say which of the 32 cultures of `std:life/building_genes` built there; latitude and longitude could.
 
 Meshes and textures cost, not genes: make them when they are needed, in spawned functions, with a coarse stand-in first, shared by key, and with poses made ahead (moving the bones of every bird took 15 ms a frame).
 
@@ -374,7 +375,7 @@ The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has 
 
 Real places as game worlds that work offline, from open data. Done: `std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/places` and `std:earth/slippy`, with `apps/atlas`; the files of [`std:earth/region`](doc/API/media/regions.md) with heights, land cover, water, streams, roads, buildings, places, trees, hedges, plants, climate, rock and a picture from space, and `apps/geofetch`, which makes them. Next, in this order:
 
-1. [ ] **More for real land in `apps/fly`,** which flies over any region of `std:earth/region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), herds that walk, a page to choose and fetch a place in the game itself, `lights` in towns at night.
+1. [ ] **More for real land in `apps/fly`,** which flies over any region of `std:earth/region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), a page to choose and fetch a place in the game itself, `lights` in towns at night.
 2. [ ] **Roads, houses and water as meshes, for every game:** `apps/fly/settle.loki` builds them for its own chunks. What a second game needs too goes into a module of `std`.
 3. [ ] **From plants to models:** families choose presets of `std:life/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:art/shiny`. Birds, frogs and insects by region for the sounds: the layer `animals` has them.
 4. [ ] **More builders in `apps/geofetch`:**

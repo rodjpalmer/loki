@@ -44,7 +44,8 @@ enum LeafStyle {
     Cards,      // double-sided crossed leaf cards (great with alpha-cutout textures)
     Fronds,     // arching V-folded segmented frond ribbons (palms, ferns, willows)
     Nodes,      // glowing geometric crystal/energy tip nodes (cyberpunk, berries)
-    Caps        // smooth organic mushroom caps with underside gills
+    Caps,       // smooth organic mushroom caps with underside gills
+    Boughs      // a skirt of hanging boughs around the stem, as wide as the steps are long there (spruce, fir)
 }
 
 struct Rule {
@@ -679,6 +680,39 @@ void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, v
     }
 }
 
+// --- Foliage style 6: a tier of boughs that hang down all around, dark below ---
+void _emit_boughs(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side, float r, float h, bool plain,
+                  RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+    RGB col = _jitter_rgb(_lerp_rgb(c_base, c_alt, rng.next_float()), jitter, rng);
+    RGB deep = RGB{col.r * 0.62, col.g * 0.62, col.b * 0.62};
+    RGB below = RGB{col.r * 0.34, col.g * 0.34, col.b * 0.34};
+    int sides = plain ? 6 : 12;                 // near, every second corner is the tip of a bough
+    float phase = rng.next_range(0.0, TAU);
+    vec3.Vec3 top = center.along(fwd, h);
+    vec3.Vec3[] rim = [];
+    vec3.Vec3[] out = [];
+    for (int i = 0; i <= sides; i++) {
+        float a = TAU * float(i % sides) / float(sides) + phase;
+        bool gap = !plain && i % 2 == 1;
+        vec3.Vec3 radial = right.scale(cos(a)).add(side.scale(sin(a)));
+        rim.push(center.along(radial, r * (gap ? 0.70 : 1.0)).along(fwd, gap ? h * 0.10 : 0.0));
+        out.push(radial.scale(h).along(fwd, r).normalized());
+    }
+    vec3.Vec3 under = center.along(fwd, h * 0.28);
+    int mid = acc.add_vert(under, fwd.negated(), 0.5, 0.5, below);
+    for (int i = 0; i < sides; i++) {
+        float u = float(i) / float(sides);
+        float v = float(i + 1) / float(sides);
+        int a = acc.add_vert(rim[i], out[i], u, 0.0, col);
+        int b = acc.add_vert(rim[i + 1], out[i + 1], v, 0.0, col);
+        int t = acc.add_vert(top, out[i].add(out[i + 1]).normalized(), (u + v) * 0.5, 1.0, deep);
+        acc.add_tri(a, b, t);
+        int c = acc.add_vert(rim[i], fwd.negated(), u, 0.0, below);
+        int d = acc.add_vert(rim[i + 1], fwd.negated(), v, 0.0, below);
+        acc.add_tri(d, c, mid);
+    }
+}
+
 // Emit foliage at a turtle pose (single L or whorl W).
 int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
                   RGB c_base, RGB c_alt, math.Rng rng) {
@@ -756,6 +790,11 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
         case .Caps:
             _emit_cap(acc, t.pos, t.fwd, t.right, t.side, size, spec.cap_height, spec.cap_skirt,
                       detail, c_base, c_alt, spec.color_jitter, rng);
+            emitted++;
+
+        case .Boughs:
+            float r = t.step_len * size / lod_scale * rng.next_range(0.88, 1.12);
+            _emit_boughs(acc, t.pos, t.fwd, t.right, t.side, r, r * (spec.cap_height > 0.0 ? spec.cap_height : 1.2), lod >= 2, c_base, c_alt, spec.color_jitter, rng);
             emitted++;
     }
     return emitted;

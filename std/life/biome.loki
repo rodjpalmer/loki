@@ -159,6 +159,7 @@ class Plant {
     string name;
     float share;                    // how common it is next to the others
     float size;
+    float tall;                     // metres that it grows to on Earth; 0: nobody knows
 }
 
 class Animal {
@@ -763,6 +764,159 @@ building_genes.Culture people(Kit k, math.Rng rng) {
         if (at < 0.0) return building_genes.Culture(i);
     }
     return .English;
+}
+
+// ---------------------------------------------------------------------------
+// Real places
+// ---------------------------------------------------------------------------
+
+// What is known of a place on Earth. What isn't, follows from its latitude and its height: leave lists empty,
+// and shares below 0. std:earth/nature fills one in from a region
+class Site {
+    string name;
+    float latitude;
+    float altitude;                 // metres above the sea, as high as its climate was measured
+    float relief;                   // metres from its lowest to its highest land
+    float[] warm, rain;             // of each month from January on: degrees Celsius, millimetres a day
+    float wind, cloud;              // metres a second and percent; 0: not known
+    float water, woods, fields, towns;      // shares of the ground, 0 to 1
+    bool sea;
+    string[] plants;                // latin names or genera, the most common first
+    string[] animals;               // the same, or presets of std:life/fauna
+
+    // Degrees in the middle of the year, and how much warmer it is in summer
+    float mean() { return average(months()); }
+    float swing() {
+        float low = 99.0;
+        float high = -99.0;
+        for (float t : months()) { low = min(low, t); high = max(high, t); }
+        return (high - low) * 0.5;
+    }
+    float[] months() {
+        if (warm.len == 12) return warm;
+        float far_off = abs(latitude);
+        float middle = 27.0 - 0.0066 * latitude * latitude - altitude * LAPSE;
+        float up = far_off * 0.2 * (latitude < 0.0 ? -1.0 : 1.0);
+        float[] out = [];
+        for (int m = 0; m < 12; m++) out.push(middle - up * cos(TAU * float(m) / 12.0));
+        return out;
+    }
+    float rainfall() {
+        if (rain.len == 12) return average(rain);
+        float a = abs(latitude);        // wet at the equator, dry at the tropics, wet again, dry at the poles
+        return a < 25.0 ? lerp(7.0, 0.9, a / 25.0) : a < 50.0 ? lerp(0.9, 2.4, (a - 25.0) / 25.0) : lerp(2.4, 0.6, min((a - 50.0) / 30.0, 1.0));
+    }
+    // The genes `heat` and `wet` of its climate: what counts is the rain that doesn't dry up at once
+    int heat() { return genes.clampi(int((mean() + 18.0) / 52.0 * 15.0 + 0.5), 0, 15); }
+    int wet() { return genes.clampi(int(0.48 * pow(rainfall() * 365.0 / max(mean() + 10.0, 12.0), 0.75) + 0.5), 0, 12); }     // rain alone makes no swamp
+    // Metres above the sea from which snow lies: all year in the mean, lower in winter. season: -1 winter, 1 summer
+    float snow_line(float season = 0.0) { return altitude + (mean() + 2.0 + season * swing() * 0.4) / LAPSE; }
+    // 0 to 1 as flora_genes.suits has it, at a height above the sea
+    float warmth(float up) { return clamp((mean() - (up - altitude) * LAPSE + 18.0) / 52.0, 0.0, 1.0); }
+}
+const float LAPSE = 0.0060;         // degrees that a metre up costs
+
+float average(float[] all) {
+    float sum = 0.0;
+    int n = 0;
+    for (float f : all) if (f == f) { sum += f; n += 1; }
+    return n == 0 ? 0.0 : sum / n;
+}
+
+// The genome of a biome like this place
+Genome genome_at(Site s) {
+    int heat = s.heat();
+    int wet = s.wet();
+    int seed = int(abs(s.latitude * 7919.0) + s.altitude * 31.0 + s.relief) & 63;
+    Shape shape = s.sea && s.relief < 400.0 ? .Islands : s.relief > 600.0 ? .Ridges : s.relief < 50.0 ? .Flats : wet < 2 ? .Dunes : wet < 4 && heat > 9 ? .Mesas : .Hills;
+    ClimateGenes c = ClimateGenes{
+        .heat = heat, .wet = wet, .high = genes.clampi(int(s.altitude / 200.0), 0, 15), .rough = genes.clampi(int(2.0 + s.relief / 90.0), 1, 15), .shape = int(shape), .scale = s.relief > 600.0 ? 3 : s.relief > 200.0 ? 2 : 1,
+        .water = s.sea ? 10 : s.water < 0.002 ? (wet < 4 ? 0 : 3) : genes.clampi(4 + int(s.water * 30.0), 4, 12), .waves = s.sea ? 5 : 2, .wind = s.wind > 0.0 ? genes.clampi(int(s.wind), 0, 7) : 3,
+        .clouds = s.cloud > 0.0 ? genes.clampi(int(s.cloud / 100.0 * 7.0 + 0.5), 0, 7) : genes.clampi(wet / 2, 0, 7), .seasons = genes.clampi(int(s.swing() / 2.2 + 0.5), 0, 7), .seed = seed
+    };
+    LifeGenes l = LifeGenes{
+        .rich = heat > 10 && wet > 8 ? 6 : heat < 4 || wet < 3 ? 2 : 4, .trees = genes.clampi(int(s.woods * 9.0 + 0.5), wet < 2 ? 0 : 1, 7), .cover = genes.clampi(imin(wet, heat * 2), 1, 6), .giant = 3,
+        .beasts = 4, .size = 3, .hunters = 3, .birds = 4, .swimmers = 4, .insects = genes.clampi(heat / 2, 0, 7), .herd = 3, .hidden = 1,
+        .people = s.towns > 0.10 ? 6 : s.towns > 0.02 ? 5 : s.towns > 0.0 || s.fields > 0.02 ? 4 : 0, .culture = seed / 2, .seed = seed
+    };
+    return natural(encode(Decoded{ .climate = c, .palette = PaletteGenes{}, .life = l }), math.rng(seed + 11));
+}
+
+// A biome like this place: its climate, the species that grow there and the animals that were seen there
+Kit kit_at(Site s) {
+    Kit k = kit(genome_at(s));
+    if (s.name != "") k.name = s.name;
+    k.weather = k.weather with { name = k.name, warm = s.mean(), seasons = s.swing(), latitude = s.latitude };
+    math.Rng rng = math.rng(k.genes.climate.seed + 21);
+
+    Plant[] trees = [];
+    string[] had = [];
+    bool needles = false;
+    bool leaves = false;
+    bool shrubs = false;
+    for (string one : s.plants) {
+        string preset = flora_genes.preset_for(one);
+        if (trees.len == 6 || is_in(had, preset) || !flora_genes.TALL.has(preset)) continue;
+        had.push(preset);
+        trees.push(species(one, preset, trees.len, rng));
+        if (flora_genes.tall(preset) < 4.0) shrubs = true; else if (is_conifer(preset)) needles = true; else leaves = true;
+    }
+    bool known = trees.len > 0;
+    for (string one : typical(s.heat(), s.wet(), s.swing() < 6.0)) {     // of each sort, as far as they grow here
+        if (is_in(had, one) || (known && (flora_genes.tall(one) < 4.0 ? shrubs : is_conifer(one) ? needles : leaves))) continue;
+        trees.push(species(one, one, trees.len, rng));
+    }
+    k.trees = trees;
+
+    bool grassy = s.heat() < 3 || s.wet() < 2;
+    for (Plant p : k.covers) {
+        flora_genes.Kind kind = flora_genes.kind(p.genome);
+        if (kind == .Grass) grassy = true;
+        else p.share *= kind == .Mushroom ? 0.15 : kind == .Reed ? 1.0 : 0.6;
+    }
+    if (!grassy) {                                      // there is hardly a place without
+        flora_genes.Decoded d = flora_genes.decode(flora_genes.dressed(flora_genes.preset("grass"), k.colours.ground));
+        d.habit = d.habit with { warmth = s.heat(), water = imin(s.wet(), 12), altitude = k.genes.climate.high, tolerance = 7, slope = 6 };
+        Plant[] covers = [Plant{ .genome = flora_genes.encode(d), .name = "grass", .share = 1.0, .size = 1.0 }];
+        for (Plant p : k.covers) covers.push(p);
+        k.covers = covers;
+    }
+
+    Animal[] beasts = [];
+    had = [];
+    for (string one : s.animals) {
+        string name = fauna.preset_for(one);
+        if (name == "" || is_in(had, name)) continue;
+        had.push(name);
+        for (Native n : NATIVES) if (n.name == name) beasts.push(Animal{ .genome = fauna_genes.preset(name), .name = name, .role = n.role, .herd = n.herd, .share = n.role == .Hunter ? 0.22 : n.role == .Grazer ? 0.5 : 0.4 });
+    }
+    if (beasts.len > 0) k.animals = beasts;
+    return k;
+}
+
+bool is_in(string[] all, string one) {
+    for (string s : all) if (s == one) return true;
+    return false;
+}
+bool is_conifer(string preset) { return flora_genes.kind(flora_genes.preset(preset)) == .Conifer; }
+
+Plant species(string name, string preset, int nth, math.Rng rng) {
+    flora_genes.Decoded d = flora_genes.decode(flora_genes.preset(preset));
+    d.leaf.hue = (d.leaf.hue + rng.next_int(-1, 1)) & 31;
+    return Plant{ .genome = flora_genes.encode(d), .name = name, .share = pow(0.75, nth), .size = 1.0, .tall = flora_genes.tall(preset) };
+}
+
+// The trees of a climate, for places whose species nobody has listed
+// even: summer and winter are alike, as in the tropics
+string[] typical(int heat, int wet, bool even = false) {
+    if (heat < 4) return ["birch", "spruce", "heather"];
+    if (heat < 6) return wet < 4 ? ["birch", "larch", "bush"] : ["spruce", "scots_pine", "birch", "larch"];
+    if (heat < 7) return wet < 4 ? ["birch", "larch", "bush"] : ["spruce", "beech", "larch", "birch", "scots_pine"];
+    if (heat < 10) return wet < 4 ? ["poplar", "bush", "scots_pine"] : ["beech", "oak", "maple", "spruce", "scots_pine"];
+    if (heat < 12 && !even) return wet < 7 ? ["olive", "stone_pine", "cypress", "broom"] : ["oak", "olive", "stone_pine", "willow"];
+    if (wet < 2) return ["palm", "bush", "acacia"];
+    if (wet < 8) return ["acacia", "bush", "palm", "eucalyptus"];
+    return ["oak", "palm", "fern", "beech"];
 }
 
 // ---------------------------------------------------------------------------

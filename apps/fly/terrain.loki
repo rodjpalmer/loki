@@ -56,7 +56,6 @@ const int NAT_ROCK     = 7;
 const int REAL_WALL    = 8;     // the first ones are the NAT_ of above
 const int REAL_ROOF    = 9;
 const int REAL_ROAD    = 10;
-const int REAL_ANIMAL  = 11;    // in the colours of its corners
 
 const int IND_CRUST    = 2;     // over the ground, where the lava has been
 const int IND_HALL     = 3;
@@ -280,7 +279,7 @@ class ChunkData {
     Lamp[]    lamps;
     PropCol[] props;
     u8[]      kinds;         // of .Real: what the ground is at each corner, see country.KINDS
-    Stand[]   stands;        // of .Random: growth.loki has the meshes
+    Stand[]   stands;        // of .Random and .Real: growth.loki has the meshes
     Herd[]    herds;
 }
 

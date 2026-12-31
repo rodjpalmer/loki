@@ -10,6 +10,7 @@ import "terrain";
 import "look";
 import "skies";
 import "biomes";
+import "country";
 import "std:life/biome";
 import "std:game/weather";
 
@@ -80,6 +81,12 @@ void on_land() {
     if (look.worn.theme == .Random) {
         float from = biomes.kit.snow_from;
         if (from < 9000.0 && from > -9000.0) g3d.coat(g3d.snow(0.9) with { from = from / biomes.METRES, over = 5.0 });
+        return;
+    }
+    if (look.worn.theme == .Real) {             // all year on the highest mountains, and lower in winter
+        weather.Clock c = skies.w.above.now.clock;
+        float line = biomes.site.snow_line(sin((c.exact() / c.year - 0.07) * TAU));
+        if (line < country.here.top) g3d.coat(g3d.snow(0.85) with { from = (line - country.here.base) / country.metres, over = 60.0 });
         return;
     }
     switch (look.worn.name) {

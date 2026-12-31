@@ -34,8 +34,8 @@ Look look(string name) {
     Look l = Look{};
     for (int i = 0; i <= BEATS; i++) {
         a.animate(TAU * i / BEATS, 1.0, 0.0, 0.0, .Walk, i == BEATS ? 0.95 : 0.0);
-        wildlife.Body b = wildlife.melt(a, ["eyes", "l_leg", "r_leg"]);     // nobody sees them from here
-        l.poses.push(g3d.mesh(b.verts, b.tris));
+        fauna.MeshData m = a.pose(["eyes", "l_leg", "r_leg"]);      // nobody sees them from here
+        l.poses.push(g3d.mesh(m.vertices, m.indices));
     }
     a.free();
     looks[name] = l;

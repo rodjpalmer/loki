@@ -242,7 +242,13 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
         case .Conifer:
             s = foliage.pine_spec();
             s.leaf_min_depth = 0;               // the top has some, too
-            switch (f.style % 3) {
+            switch (f.style == 3 ? 3 : f.style % 3) {
+                case 3:                         // a spire with tiers of boughs that hang, as a spruce
+                    s.axiom = repeat("F", 1 + extra / 2) + "L" + repeat("F\"L", 7);
+                    s.rules = [];
+                    more = 0;
+                    s.leaf_style = .Boughs;
+                    s = s with { step_len = 0.95, len_decay = 0.80, step_decay = 1.0, taper = 0.84, radius = 0.16, tropism = 0.0, gravity = 0.0, len_jitter = 0.10, leaf_size = 1.45, cap_height = 1.15 };
                 case 1:                         // a flame, as a cypress
                     s.angle = 26.0;
                     s.len_decay = 0.62;
@@ -428,7 +434,7 @@ foliage.Spec to_spec(Genome g, float autumn = 0.0) {
 
     foliage.LeafStyle own = s.leaf_style;
     s.leaf_style = leaf_style(k, l.shape, own);
-    float size = knob(l.size, 7, 0.65, 1.45) * pow(height, 0.7);
+    float size = knob(l.size, 7, 0.65, 1.45) * (s.leaf_style == .Boughs ? 1.0 : pow(height, 0.7));     // boughs are as wide as the steps are long
     s.leaf_size *= size;
     s.leaf_count = own == .Fronds && k != .Willow && k != .Vine ? genes.clampi(s.leaf_count + (l.count - 1) * 2, 5, 14) : genes.clampi(s.leaf_count + (l.count + 1) / 2 - 1, 1, 3);
     if (f.levels == 3 && s.leaf_style == .Clump) s.leaf_count = 1;        // more branches, not more triangles
@@ -807,8 +813,42 @@ Genome! from_hex(string s) {
 
 string[] preset_names() {
     return ["oak", "birch", "maple", "poplar", "acacia", "pine", "cypress", "stone_pine", "palm", "willow", "bush", "broom", "fern", "agave", "tree_aloe",
-            "cactus", "barrel_cactus", "organ_pipe", "mushroom", "toadstool", "coral", "sea_fan", "vine", "crystal", "crystal_tree", "grass", "wheat", "reeds", "flowers", "dead_tree"];
+            "cactus", "barrel_cactus", "organ_pipe", "mushroom", "toadstool", "coral", "sea_fan", "vine", "crystal", "crystal_tree", "grass", "wheat", "reeds", "flowers", "dead_tree",
+            "spruce", "larch", "scots_pine", "beech", "eucalyptus", "olive", "heather"];
 }
+
+// Latin names of genera, families and orders, for the preset that looks most like them
+const map[string]string TAXA = {
+    "picea": "spruce", "abies": "spruce", "pseudotsuga": "spruce", "tsuga": "spruce", "cedrus": "spruce", "larix": "larch", "taxodium": "larch", "metasequoia": "larch",
+    "pinus": "scots_pine", "pinus pinea": "stone_pine", "pinus halepensis": "stone_pine", "pinus pinaster": "stone_pine", "araucaria": "stone_pine", "podocarpus": "stone_pine",
+    "cupressus": "cypress", "juniperus": "cypress", "thuja": "cypress", "chamaecyparis": "cypress", "taxus": "cypress", "cupressaceae": "cypress", "pinaceae": "spruce", "pinales": "spruce",
+    "quercus": "oak", "castanea": "oak", "juglans": "oak", "ulmus": "oak", "tilia": "oak", "ficus": "oak", "mangifera": "oak", "platanus": "oak", "ceiba": "oak", "shorea": "oak", "fagaceae": "oak",
+    "fagus": "beech", "carpinus": "beech", "nothofagus": "beech", "magnolia": "beech", "acer": "maple", "aesculus": "maple", "liquidambar": "maple", "fraxinus": "maple", "sorbus": "maple", "prunus": "maple", "malus": "maple",
+    "betula": "birch", "alnus": "birch", "populus tremula": "birch", "populus": "poplar", "betulaceae": "birch",
+    "acacia": "acacia", "vachellia": "acacia", "senegalia": "acacia", "albizia": "acacia", "delonix": "acacia", "terminalia": "acacia", "prosopis": "acacia", "robinia": "acacia",
+    "eucalyptus": "eucalyptus", "corymbia": "eucalyptus", "melaleuca": "eucalyptus", "casuarina": "eucalyptus", "olea": "olive", "laurus": "olive", "citrus": "olive", "pistacia": "olive", "arbutus": "olive", "avicennia": "olive", "rhizophora": "olive",
+    "salix": "willow", "salicaceae": "willow", "arecaceae": "palm", "arecales": "palm",
+    "calluna": "heather", "erica": "heather", "empetrum": "heather", "vaccinium": "heather", "ericaceae": "heather", "cytisus": "broom", "genista": "broom", "ulex": "broom", "spartium": "broom",
+    "corylus": "bush", "crataegus": "bush", "sambucus": "bush", "rosa": "bush", "rubus": "bush", "rhododendron": "bush", "cornus": "bush", "viburnum": "bush", "lonicera": "bush", "cistus": "bush", "artemisia": "bush", "larrea": "bush", "pinus mugo": "bush", "juniperus communis": "bush",
+    "agave": "agave", "yucca": "agave", "asparagaceae": "agave", "aloe": "tree_aloe", "aloidendron": "tree_aloe", "dracaena": "tree_aloe", "euphorbia": "organ_pipe", "carnegiea": "cactus", "opuntia": "barrel_cactus", "cactaceae": "cactus",
+    "polypodiales": "fern", "polypodiopsida": "fern", "poaceae": "grass", "phragmites": "reeds", "typha": "reeds", "juncus": "reeds"
+};
+// Metres that trees and shrubs grow to on Earth. The others are as high as their genes say
+const map[string]float TALL = {
+    "oak": 22.0, "birch": 18.0, "maple": 19.0, "poplar": 24.0, "acacia": 9.0, "pine": 22.0, "scots_pine": 24.0, "cypress": 15.0, "stone_pine": 16.0, "palm": 13.0, "willow": 13.0, "bush": 2.6, "broom": 2.0, "agave": 1.4, "tree_aloe": 5.0,
+    "cactus": 8.0, "barrel_cactus": 1.0, "organ_pipe": 5.0, "fern": 1.0, "dead_tree": 12.0, "spruce": 27.0, "larch": 25.0, "beech": 25.0, "eucalyptus": 28.0, "olive": 8.0, "heather": 0.8
+};
+
+// The preset for a latin name, a genus, a family or an order, or for the name of a preset. "": none looks like it
+string preset_for(string taxon) {
+    string k = lower(taxon);
+    if (TAXA.has(k)) return TAXA[k];
+    for (string name : preset_names()) if (name == k) return name;
+    int space = str_find(k, " ");
+    return space > 0 && TAXA.has(k[:space]) ? TAXA[k[:space]] : "";
+}
+// Metres that the plant of a preset grows to
+float tall(string name) { return TALL.has(name) ? TALL[name] : build(preset(name), 0, 2).height; }
 
 // The oak for a name that it doesn't know
 Genome preset(string name) {
@@ -841,6 +881,17 @@ Genome preset(string name) {
         case "wheat":         return like(.Grass, 0, 0xC09848, 0x8A6A3A, 9, 5, 0, 7, 0xE8C070);
         case "reeds":         return like(.Reed, 0, 0x7C8C48, 0x6A4428, 7, 15, 0);
         case "flowers":       return like(.Flower, 3, 0x4E8038, 0x5A4A30, 7, 7, 0, 5, 0xF4F0F8);
+        case "spruce":        return like(.Conifer, 3, 0x2A5236, 0x54402E, 4, 8, 0);
+        case "larch":         return like(.Conifer, 3, 0x5C8A3C, 0x6A5040, 4, 7, 3);
+        case "scots_pine":                      // most of its trunk is bare, below a wide crown
+            Decoded pine = decode(like(.Conifer, 2, 0x3E6A40, 0xA0623C, 5, 6, 0));
+            pine.form = pine.form with { bare = 0, spread = 6, height = 7 };
+            pine.leaf = pine.leaf with { size = 7, flat = 1, count = 2 };
+            return encode(pine);
+        case "beech":         return like(.Broadleaf, 0, 0x4A8A32, 0x8A867C, 7, 9, 4);
+        case "eucalyptus":    return like(.Broadleaf, 1, 0x7C9A78, 0xCFC2B0, 11, 5, 0);
+        case "olive":         return like(.Broadleaf, 0, 0x7E9270, 0x6E6254, 11, 5, 0);
+        case "heather":       return like(.Bush, 2, 0x5E7040, 0x5A4636, 5, 8, 0, 6, 0xC070B0);
         case "dead_tree":     return like(.Snag, 0, 0x7A7060, 0x5E544A, 6, 3, 0);
         default:              return like(.Broadleaf, 0, 0x3E7E2E, 0x5A3D28, 7, 8, 6);
     }
@@ -862,7 +913,7 @@ Genome like(Kind k, int style, int leaf, int bark, int warmth = 8, int water = 8
 // ---------------------------------------------------------------------------
 
 const string[][] NAMES = [
-    ["tree", "slender tree", "umbrella tree", "column tree"], ["conifer", "cypress", "stone pine"], ["palm", "clump of palms", "low palm"], ["willow"],
+    ["tree", "slender tree", "umbrella tree", "column tree"], ["conifer", "cypress", "stone pine", "spruce"], ["palm", "clump of palms", "low palm"], ["willow"],
     ["bush", "broom", "cushion"], ["fern", "tree fern"], ["agave", "tree aloe", "rosette"], ["cactus", "barrel cactus", "organ pipe cactus"],
     ["cluster of mushrooms", "mushroom", "troop of mushrooms"], ["coral", "sea fan", "tube coral"], ["vine", "hanging vine"], ["crystal cluster", "crystal tree", "crystal spire"],
     ["grass"], ["reeds"], ["flowers"], ["dead tree"]];
@@ -883,7 +934,7 @@ string describe(Genome g) {
     string s = d.leaf.glow > 5 ? "glowing " : "";
     s += d.form.height <= 3 ? "small " : d.form.height >= 12 ? "tall " : "";
     if (k != .Snag) s += hue_name(float(d.leaf.hue) * 11.25, d.leaf.sat, d.leaf.val) + " ";
-    s += names[d.form.style % names.len];
+    s += names[k == .Conifer && d.form.style != 3 ? d.form.style % 3 : d.form.style % names.len];
     if (k == .Flower || (d.leaf.bloom > 4 && can_bloom(k) && k != .Reed)) {
         string colour = d.leaf.bloom_pale == 3 ? "white" : hue_name(float(d.leaf.bloom_hue) * 22.5, 3, 6);
         s += k == .Flower ? " in " + colour : " with " + colour + (d.leaf.bloom_size % 2 == 1 && k != .Cactus ? " fruit" : " flowers");

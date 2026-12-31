@@ -33,7 +33,7 @@
 // or straight to a world, or to a sub-category of std:art/shiny:
 //     loki apps/fly cyberpunk
 //     loki apps/fly desert
-//     loki apps/fly zugspitze
+//     loki apps/fly zugspitze             a real place, with the trees and animals of its region
 //     loki apps/fly biome                 the last random biome; or: biome savanna, or a code
 // `fly` after that: without the title. 47.4926,11.0855: begin there, if that is on this land.
 
@@ -70,6 +70,7 @@ import "glider";
 import "hud";
 import "biomes";
 import "growth";
+import "wildlife";
 import "std:life/biome";
 import "sdl:desktop";
 
@@ -159,6 +160,7 @@ class Chunk {
     Built[]           built;        // of a random biome: its houses, trees and animals
     growth.Grown[]    grown;
     growth.Group[]    herds;
+    f32[]             heights;           // of real land, as its mesh has them, at the corners of `kinds`
 }
 
 struct CloudPuff {
@@ -238,6 +240,20 @@ int kind_below(float x, float z) {
     int i = int((x / terrain.TILE + 0.5 - gx) * n + 0.5); int j = int((z / terrain.TILE + 0.5 - gz) * n + 0.5);
     return int(c.kinds[imax(0, imin(j, n)) * (n + 1) + imax(0, imin(i, n))]);
 }
+// How high real land is, on the two triangles of a square of its mesh: for what stands on it
+float height_below(float x, float z) {
+    Chunk c = chunks[chunk_slot(country.square_of(x), country.square_of(z))];
+    if (!c.has_mesh || c.gx != country.square_of(x) || c.gz != country.square_of(z) || c.heights.len == 0) return terrain.terrain_height(x, z, st.cfg);
+    int n = int(sqrt(float(c.heights.len)) + 0.5) - 1;
+    float gx = clamp((x / terrain.TILE + 0.5 - c.gx) * n, 0.0, n - 0.001); float gz = clamp((z / terrain.TILE + 0.5 - c.gz) * n, 0.0, n - 0.001);
+    int i = int(gx); int j = int(gz);
+    float fx = gx - i; float fz = gz - j;
+    int at = j * (n + 1) + i;
+    float a = float(c.heights[at]); float d = float(c.heights[at + n + 2]);
+    if (fx >= fz) { float b = float(c.heights[at + 1]); return a + (b - a) * fx + (d - b) * fz; }
+    float b = float(c.heights[at + n + 1]);
+    return a + (b - a) * fz + (d - b) * fx;
+}
 bool over_water(float x, float z) {
     if (st.cfg.theme == .Real) return kind_below(x, z) == country.WATER;
     return terrain.has_water(st.cfg.theme) && terrain.terrain_height(x, z, st.cfg) < st.cfg.water_level;
@@ -258,6 +274,8 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     c.props    = cd.props;
     c.lamps    = cd.lamps;
     c.kinds    = cd.kinds;
+    c.heights  = [];
+    for (int i = 0; i < cd.kinds.len; i++) c.heights.push(f32(cd.verts[i * 12 + 1]));
     if (cd.tris.len > 0) {
         c.mesh = g3d.mesh(cd.verts, cd.tris);
     } else if (cd.lod == 0) {
@@ -265,7 +283,7 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     } else {
         c.mesh = g3d.mesh(cd.verts, shared_tris_lo);
     }
-    if (cd.theme == .Random) {
+    if (cd.theme == .Random || cd.theme == .Real) {
         c.grown = growth.plant(cd.stands);
         c.herds = growth.herds(cd.herds);
     }
@@ -579,6 +597,12 @@ void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
 
     if (reset_pos && theme == .Cyberpunk) find_avenue();
 
+    // Where its animals stand, and its grass
+    growth.ground = (x, z) => st.cfg.theme == .Real ? height_below(x, z) : terrain.terrain_height(x, z, st.cfg);
+    growth.firm = (x, z) => st.cfg.theme == .Real ? wildlife.grazes(kind_below(x, z)) : biomes.kit.liquid == null || terrain.terrain_height(x, z, st.cfg) > 0.05;
+    meadow.kind_of = (x, z) => kind_below(x, z);
+    meadow.land_at = (x, z) => height_below(x, z);
+
     // Paint this world's materials
     try look.dress(theme, st.cfg.seed);
     look.heal();
@@ -823,7 +847,10 @@ void draw_flat() {
         set_color(10, 14, 26, 255);
         fill_rect(0, 0, w, h);
         if (st.cfg.theme == .Random) hud.middle.center(biomes.text(biomes.kit), w / 2, h * 0.38 + 40, 0xFFE08A);
-        else hud.large.center(country.here.name, w / 2, h * 0.38, 0xFFE08A);
+        else {
+            hud.draw_place(country.here.name, h * 0.38 - 24);
+            hud.middle.center("with " + biomes.text(biomes.kit), w / 2, h * 0.38 + 48, 0xC8D8A0);
+        }
         hud.middle.center("the land is on its way" + "..."[:int(clock_real * 2.0) % 4], w / 2, h * 0.38 + 96, 0xB0E0FF);
         hud.draw_credits(h - 8);
     }
@@ -870,12 +897,13 @@ void draw_solid() {
         if (real) ground = horizon.paint_of(c.gx, c.gz);
         if (c.mesh != null && ground != null) g3d.draw(c.mesh, ct, ground);
         for (Piece p : c.pieces) if (!look.is_cover(p.slot) && !(real && p.slot == terrain.GROUND)) g3d.draw(p.mesh, ct, look.skin(p.slot, c.gx, c.gz).get());
-        if (st.cfg.theme != .Random) continue;
+        if (!real && st.cfg.theme != .Random) continue;
         for (Built b : c.built) g3d.draw(b.mesh, ct, growth.skin(b.skin));
         // shadows only fall near by, and what lies in the water is seen dimly
         if (skies.w.pass == .Shadow && c.lod != 0) continue;
+        if (skies.w.pass != .Shadow && !growth.in_view(seen_from, ct.x, ct.z, terrain.TILE * 0.75)) continue;
         growth.draw(c.grown, c.lod == 0 && skies.w.pass != .Mirror);
-        if (skies.w.pass != .Mirror) growth.draw_herds(c.herds, clock, seen_from.x, seen_from.y, seen_from.z, st.cfg.height_scale);
+        if (skies.w.pass != .Mirror) growth.draw_herds(c.herds, clock, seen_from.x, seen_from.y, seen_from.z);
     }
     if (real) birds.draw();
     if (!crashed && st.chase_cam) {
@@ -1053,7 +1081,7 @@ bool frame(float dt) {
             case .PageUp:       st.want_set = sets.next_main(look.chosen, -1);
             case .PageDown:     st.want_set = sets.next_main(look.chosen, 1);
             case .B:      to_biome(any_biome());
-            case .K:      if (st.cfg.theme == .Random) { desktop.set_clipboard(biome.to_code(st.cfg.genome)); set_shown = clock; }
+            case .K:      if (st.cfg.theme == .Random || st.cfg.theme == .Real) { desktop.set_clipboard(biome.to_code(biomes.kit.genome)); set_shown = clock; }
             case .L:
                 string code = strings.trim(desktop.clipboard());
                 if (biomes.known(code)) to_biome(biomes.named(code));
@@ -1284,7 +1312,7 @@ bool frame(float dt) {
 
     request_missing_chunks(false);
     poll_ready_chunks();
-    if (st.cfg.theme == .Random) { growth.work(); growth.dusk(skies.w.above.now.air.daylight); }
+    if (st.cfg.theme == .Random || st.cfg.theme == .Real) { growth.work(); growth.dusk(skies.w.above.now.air.daylight); }
     if (st.cfg.theme == .Real) {
         horizon.update(px, pz, st.fog_far, step_dt, gen_id, st.cfg);
         if (loading == 0) horizon.update_stands(px, pz, step_dt, worker_io, st.cfg);
@@ -1359,7 +1387,8 @@ bool frame(float dt) {
         if (!paused) hud.draw_tuning_drawer(step_dt, st);
     }
     if (!crashed && !paused) {
-        if (st.cfg.theme == .Random) hud.draw_biome(clock - set_shown, biomes.text(biomes.kit), biome.to_code(st.cfg.genome));
+        // of a real place: what grows there, and the code of an invented land like it
+        if (st.cfg.theme == .Random || st.cfg.theme == .Real && look.chosen < 0) hud.draw_biome(clock - set_shown, biomes.text(biomes.kit), biome.to_code(biomes.kit.genome));
         else hud.draw_textures(clock - set_shown, st.cfg.seed);
     }
     draw_flat();

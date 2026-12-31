@@ -67,6 +67,18 @@ test "small ones for the ground" {
     assert(groundcover.places(grass, (x, z) => 0.0, null, 0, 0, 12).len > 0);
 }
 
+test "latin names find a preset" {
+    assert(f.preset_for("Picea abies") == "spruce" && f.preset_for("picea") == "spruce" && f.preset_for("Pinaceae") == "spruce");
+    assert(f.preset_for("Pinus sylvestris") == "scots_pine" && f.preset_for("Pinus mugo") == "bush" && f.preset_for("willow") == "willow" && f.preset_for("Gentiana clusii") == "");
+    for (string latin, string name : f.TAXA) assert(f.preset_names().len > 0 && lower(latin) == latin && f.build(f.preset(name), 0, 2).height > 0.1, latin);
+    assert(f.tall("spruce") > f.tall("olive") && f.tall("mushroom") > 0.0);
+    // a spruce is as high from afar as it is near, and narrow
+    foliage.Plant near = f.build(f.preset("spruce"), 0, 0);
+    foliage.Plant away = f.build(f.preset("spruce"), 0, 2);
+    assert(abs(near.height - away.height) < near.height * 0.05 && near.radius * 2.0 < near.height && away.leaves.triangle_count < near.leaves.triangle_count);
+    assert(f.describe(f.preset("spruce")) == "dark jade spruce");
+}
+
 test "presets are what they are called" {
     for (string n : f.preset_names()) assert(f.build(f.preset(n)).height > 0.1, n);
     assert(f.kind(f.preset("palm")) == .Palm && f.kind(f.preset("nothing like it")) == .Broadleaf);

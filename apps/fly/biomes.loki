@@ -1,20 +1,71 @@
 // apps/fly/biomes.loki
-// The random biome that is flown over: a kit of std:life/biome, made from three numbers. No graphics. Each thread
-// has a kit of its own, made again when another genome is asked for; they are all the same.
+// The biome that is flown over, a kit of std:life/biome: a random one is made from three numbers, that of a real
+// place follows from its region (std:earth/nature). No graphics. Each thread has a kit of its own, made again when
+// another one is asked for; they are all the same.
 
 import "loki:math";
+import "std:earth/nature";
 import "std:life/biome";
+import "std:life/fauna_genes";
+import "std:life/flora_genes";
 import "std:strings";
+import "country";
 
 const float METRES = 2.0;               // of the kit, in a unit of the game
 
-biome.Kit kit;                          // of the last genome asked for
+biome.Kit kit;                          // the last one asked for
+biome.Site site;                        // of a real place
+string folder = "";                     // of the real place that the kit is of; "": it is a random one
 
 bool same(biome.Genome a, biome.Genome b) { return a.climate == b.climate && a.palette == b.palette && a.life == b.life; }
 
 biome.Kit of(biome.Genome g) {
-    if (kit == null || !same(kit.genome, g)) kit = biome.kit(g);
+    if (kit == null || folder != "" || !same(kit.genome, g)) kit = biome.kit(g);
+    folder = "";
     return kit;
+}
+
+// The animals that stand on real land; wildlife.loki says where. In a kit of a real place there are no others
+const string[] HERDS = ["cow", "sheep", "horse", "goat", "deer", "chamois", "ibex", "boar"];
+int herd_of(string name) { for (int i, string h : HERDS) if (h == name) return i; return -1; }
+
+// The kit of the real place that one is in: country.enter() comes before it
+biome.Kit natural() {
+    if (kit != null && folder != "" && folder == country.here.folder) return kit;
+    site = nature.site(country.here.source);
+    kit = biome.kit_at(site);
+    folder = country.here.folder;
+    kit.animals = [biome.Animal{ .genome = fauna_genes.preset(n), .name = n, .role = .Grazer, .herd = 6, .share = 1.0 } for n in HERDS];
+    float heat = float(site.heat());
+    country.dye(clamp((10.0 - float(site.wet())) / 4.5, 0.0, 1.0) * clamp((heat - 7.0) / 3.5, 0.0, 1.0), clamp((5.0 - heat) / 3.0, 0.0, 1.0));
+    return kit;
+}
+
+// Which tree stands at a place: `kind` of the ground, metres above the sea, and two numbers from 0 to 1. -1: none
+int tree_at(int kind, float up, float x, float z, float some, float which) {
+    biome.Kit k = natural();
+    float heat = site.warmth(up) * 15.0;
+    // no map says which trees: up here and in the north they have needles
+    float cold = heat > 9.0 ? 0.35 : clamp((8.2 - heat) / 1.8, 0.12, 0.96);
+    bool needles = kind == country.NEEDLES || kind != country.LEAVES && kind != country.MANGROVE && kind != country.ORCHARD && some < (kind > country.MANGROVE ? cold * 0.3 : cold);
+    bool low = kind == country.SCRUB;
+    float sum = 0.0;
+    float[] odds = [];
+    for (int round = 0; round < 2 && sum <= 0.0; round++) {             // what isn't there can't be chosen
+        odds = [];
+        for (int i, biome.Plant p : k.trees) {
+            bool shrub = p.tall < 4.0;
+            float o = p.share * max(1.0 - abs(float(flora_genes.decode(p.genome).habit.warmth) - heat) / 6.0, 0.04);
+            if ((flora_genes.kind(p.genome) == .Conifer) != needles && round == 0) o = 0.0;
+            if (shrub != low) o *= low ? 0.15 : 0.0;
+            o *= 0.25 + math.smoothstep(-0.3, 0.4, math.noise2(x * 0.02, z * 0.02, 40 + i)) * 1.5;        // each has its woods
+            odds.push(o);
+            sum += o;
+        }
+    }
+    float at = which * sum;
+    for (int i, float o : odds) { at -= o; if (at <= 0.0 && o > 0.0) return i; }
+    return -1;
 }
 
 float height(float x, float z, biome.Genome g) { return of(g).height(x * METRES, z * METRES) / METRES; }
@@ -41,7 +92,29 @@ string like(biome.Kit k) {
 }
 
 // "forest with ponds and a hamlet, Nordic"
-string text(biome.Kit k) { return biome.describe(k.genome) + (k.town == null ? "" : ", " + string(k.town.culture)); }
+string text(biome.Kit k) {
+    if (folder != "") return strings.join([p.name for p in k.trees], ", ");
+    return biome.describe(k.genome) + (k.town == null ? "" : ", " + string(k.town.culture));
+}
+
+test "a real place has the trees of its region, with needles higher up" {
+    assert(country.enter("assets/places/zugspitze"), country.here.problem);
+    biome.Kit k = natural();
+    assert(k == natural() && k.trees.len >= 3 && k.animals.len == HERDS.len);
+    int[] conifers = [0, 0, 0];
+    for (int n = 0; n < 300; n++) {
+        float x = n * 7.0;
+        float a = float(n * 37 % 100) / 100.0; float b = float(n * 61 % 100) / 100.0;
+        int wood = tree_at(country.NEEDLES, 1200, x, 0, a, b);
+        assert(wood >= 0 && flora_genes.kind(k.trees[wood].genome) == .Conifer);
+        wood = tree_at(country.LEAVES, 1200, x, 0, a, b);
+        assert(wood >= 0 && flora_genes.kind(k.trees[wood].genome) != .Conifer);
+        for (int i, float up : [600.0, 1100.0, 1700.0]) if (flora_genes.kind(k.trees[tree_at(1, up, x, 0, a, b)].genome) == .Conifer) conifers[i] += 1;
+    }
+    assert(conifers[0] < conifers[1] && conifers[1] < conifers[2] && conifers[2] > 250, format("{}", conifers));
+    of(biome.preset("forest"));
+    assert(folder == "" && natural() != null && folder != "");
+}
 
 test "a kit is found by code and by name, and kept" {
     biome.Genome g = biome.random(math.rng(4));

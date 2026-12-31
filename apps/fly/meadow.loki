@@ -8,6 +8,7 @@ import "std:vec3";
 import "std:3d/groundcover";
 import "terrain";
 import "biomes";
+import "country";
 import "std:life/biome";
 import "std:life/flora_genes";
 
@@ -61,6 +62,43 @@ void sow(terrain.TerrainConfig cfg) {
     }
 }
 
+// Those of a real place, where its map says that something grows. `kind_of`: what the ground is there
+int(float, float) kind_of;
+float(float, float) land_at;            // how high it is, as it is drawn
+void grow(terrain.TerrainConfig cfg) {
+    biome.Kit k = biomes.natural();
+    if (k.covers.len == 0 || kind_of == null) return;
+    cover = groundcover.cover((x, z) => land_at(x, z), 18.0, 90, cfg.seed);
+    for (int i, biome.Plant p : k.covers) {
+        groundcover.Plant one = flora_genes.to_cover(p.genome);
+        flora_genes.Kind what = flora_genes.kind(p.genome);
+        groundcover.Field patch = what == .Grass ? groundcover.patches(60.0, 0.9, 3) : groundcover.patches(26.0, 0.45, 5 + i);
+        add(one, what == .Grass ? 1.1 : 1.4, min(one.each * 0.14, 0.9), (x, z) => {
+            float much = share(what, kind_of(x, z));
+            if (much <= 0.0) return 0.0;
+            float y = land_at(x, z);
+            if (what == .Reed && kind_of(x + 2.5, z) != country.WATER && kind_of(x - 2.5, z) != country.WATER && kind_of(x, z + 2.5) != country.WATER && kind_of(x, z - 2.5) != country.WATER) return 0.0;
+            float up = country.altitude(y / cfg.height_scale);
+            float cold = clamp((biomes.site.warmth(up) * 15.0 - 2.5) / 2.0, 0.0, 1.0);          // nothing grows on the peaks
+            return much * cold * p.share * patch(x, z) * (1.0 - math.smoothstep(1.2, 2.4, abs(land_at(x + 1.5, z) - y) + abs(land_at(x, z + 1.5) - y)));
+        });
+    }
+}
+// How much of a small plant there is on a kind of ground
+float share(flora_genes.Kind what, int kind) {
+    if (what == .Reed) return kind == country.WATER || kind >= country.ROCK && kind != country.PARK ? 0.0 : 1.0;
+    bool wood = country.wooded(kind);
+    if (what == .Fern || what == .Mushroom) return wood ? 0.8 : 0.0;
+    if (wood) return what == .Grass ? 0.25 : 0.15;
+    switch (kind) {
+        case country.GRASS, 8, 9:            return 1.0;         // moss and wetland, too
+        case country.SCRUB, 0:               return 0.7;
+        case country.PARK, country.ORCHARD:  return 0.5;
+        case country.CROPS:                  return what == .Grass ? 0.35 : 0.0;
+    }
+    return 0.0;
+}
+
 // `name`: the land of sets.loki, or "" for the world's own.
 void plant(string name, terrain.TerrainConfig cfg) {
     if (cover != null) cover.free();
@@ -70,6 +108,7 @@ void plant(string name, terrain.TerrainConfig cfg) {
     grown = name;
     dry = name == "scrubland" || name == "desert";
     if (cfg.theme == .Random) { sow(cfg); return; }
+    if (cfg.theme == .Real) { grow(cfg); return; }
     if (cfg.theme != .Natural) return;
     cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
     switch (name) {
@@ -104,6 +143,19 @@ void update(string name, terrain.TerrainConfig cfg, float x, float y, float z) {
     if (cover != null) cover.update(vec3.of(x, y, z));
 }
 void draw() { if (cover != null) cover.draw(); }
+
+test "on real land grass keeps to the meadows" {
+    assert(country.enter("assets/places/zugspitze"), country.here.problem);
+    terrain.TerrainConfig cfg = terrain.default_config(.Real) with { place = "assets/places/zugspitze", height_scale = 1.0 };
+    land_at = (x, z) => 60.0;
+    kind_of = (x, z) => x < 0.0 ? country.GRASS : country.ROCK;
+    update("", cfg, 60.0, 70.0, 0.0);
+    int few = cover.count();
+    plant("none", cfg);
+    update("", cfg, -60.0, 70.0, 0.0);
+    assert(cover.count() > few * 2 && share(.Reed, country.WATER) == 0.0 && share(.Fern, country.NEEDLES) > 0.0, format("{} {}", few, cover.count()));
+    kind_of = null;
+}
 
 test "every natural land has its plants, and the others none" {
     terrain.TerrainConfig cfg = terrain.default_config(.Natural);
