@@ -30,6 +30,7 @@ import "sdl:effects";
 import "sdl:g3d";
 import "std:audio/mixer";
 import "std:vec3";
+import "std:art/color";
 import "grid3d";
 
 const float _DEG2RAD = 0.017453292519943295;
@@ -410,10 +411,6 @@ struct FireResult {
 // ---------------------------------------------------------------------------
 // Color & math helpers
 // ---------------------------------------------------------------------------
-
-int _red(int hex)   { return (hex >> 16) & 255; }
-int _green(int hex) { return (hex >> 8) & 255; }
-int _blue(int hex)  { return hex & 255; }
 
 vec3.Vec3 _perp(vec3.Vec3 n) {
     vec3.Vec3 ref = abs(n.y) < 0.9 ? vec3.up() : vec3.right();
@@ -1379,7 +1376,7 @@ class System {
     }
 
     void _add_burst(vec3.Vec3 pos, vec3.Vec3 dir, int count, float size, float speed, float life,
-                    int color, float gravity = 11.0, bool light = true) {
+                    int paint, float gravity = 11.0, bool light = true) {
         if (count <= 0) return;
         effects.Burst b = effects.Burst{
             .x       = pos.x, .y = pos.y, .z = pos.z,
@@ -1393,9 +1390,9 @@ class System {
             .count   = count,
             .size    = max(size, 0.015),
             .stretch = 0.025,
-            .r       = _red(color),
-            .g       = _green(color),
-            .b       = _blue(color),
+            .r       = color.red(paint),
+            .g       = color.green(paint),
+            .b       = color.blue(paint),
             .a       = 255,
             .light   = light,
             .seed    = rng.next_int(1, 999999),
@@ -1999,7 +1996,7 @@ class Renderer {
             FlashLight fl = sys.lights[i];
             float fade = 1.0 - clamp(fl.age / fl.life, 0.0, 1.0);
             g3d.point_light(fl.pos.x, fl.pos.y, fl.pos.z,
-                            _red(fl.color), _green(fl.color), _blue(fl.color),
+                            color.red(fl.color), color.green(fl.color), color.blue(fl.color),
                             fl.power * fade, fl.range);
             used++;
         }
@@ -2009,7 +2006,7 @@ class Renderer {
             if (pr.weapon.light_power <= 0.0) continue;
             float p = pr.stuck ? pr.weapon.light_power * 0.55 : pr.weapon.light_power;
             g3d.point_light(pr.pos.x, pr.pos.y, pr.pos.z,
-                            _red(pr.weapon.color_outer), _green(pr.weapon.color_outer), _blue(pr.weapon.color_outer),
+                            color.red(pr.weapon.color_outer), color.green(pr.weapon.color_outer), color.blue(pr.weapon.color_outer),
                             p, pr.weapon.light_range);
             used++;
         }
@@ -2038,14 +2035,14 @@ class Renderer {
                     g3d.draw(cone_m, _segment_transform(tip, tip.along(dir, len * 0.38), r * 0.85), nose_m);
 
                     // Glowing exhaust thruster
-                    g3d.Material ex_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    g3d.Material ex_m = g3d.material(color.red(w.color_outer), color.green(w.color_outer), color.blue(w.color_outer));
                     ex_m.unlit = true; ex_m.glow = w.glow;
                     float flicker = 0.85 + 0.30 * sin(time * 42.0 + float(i) * 3.1);
                     g3d.draw(sphere_m, g3d.Transform{.x = back.x, .y = back.y, .z = back.z, .scale = r * 2.1 * flicker}, ex_m);
                 case .Glob:
                     float pulse = 1.0 + 0.12 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 7.0) + float(i) * 2.3);
                     float r = (w.size > 0.0 ? w.size : 0.18) * 2.0;
-                    g3d.Material gm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    g3d.Material gm = g3d.material(color.red(w.color_core), color.green(w.color_core), color.blue(w.color_core));
                     gm.specular = 0.85; gm.shininess = 96.0; gm.glow = w.glow * 0.7;
 
                     if (pr.stuck) {
@@ -2062,7 +2059,7 @@ class Renderer {
                         g3d.draw(sphere_m, tr, gm);
                     }
                 case .Shard:
-                    g3d.Material sm = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    g3d.Material sm = g3d.material(color.red(w.color_core), color.green(w.color_core), color.blue(w.color_core));
                     sm.specular = 0.7;
                     float s = (w.size > 0.0 ? w.size : 0.08) * 2.0;
                     g3d.draw(cube_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
@@ -2087,22 +2084,22 @@ class Renderer {
                     vec3.Vec3 a = pr.pos.along(dir, -len * 0.5);
                     vec3.Vec3 b = pr.pos.along(dir,  len * 0.5);
 
-                    g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    g3d.Material core_m = g3d.material(color.red(w.color_core), color.green(w.color_core), color.blue(w.color_core));
                     core_m.unlit = true; core_m.glow = w.glow;
                     g3d.draw(cyl_m, _segment_transform(a, b, r * 0.6), core_m);
 
-                    g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    g3d.Material halo_m = g3d.material(color.red(w.color_outer), color.green(w.color_outer), color.blue(w.color_outer));
                     halo_m.unlit = true; halo_m.glow = w.glow * 0.8; halo_m.a = 120;
                     g3d.draw(cyl_m, _segment_transform(a.along(dir, -r), b.along(dir, r), r * 1.45), halo_m);
                 case .Sphere:
                     float pulse = 1.0 + 0.16 * sin(time * (w.pulse_speed > 0.0 ? w.pulse_speed : 16.0) + float(i) * 1.7);
                     float r = (w.size > 0.0 ? w.size : 0.14) * 2.0;
 
-                    g3d.Material core_m = g3d.material(_red(w.color_core), _green(w.color_core), _blue(w.color_core));
+                    g3d.Material core_m = g3d.material(color.red(w.color_core), color.green(w.color_core), color.blue(w.color_core));
                     core_m.unlit = true; core_m.glow = w.glow;
                     g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 0.72 * pulse}, core_m);
 
-                    g3d.Material halo_m = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    g3d.Material halo_m = g3d.material(color.red(w.color_outer), color.green(w.color_outer), color.blue(w.color_outer));
                     halo_m.unlit = true; halo_m.glow = w.glow * 0.9; halo_m.a = 115;
                     g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = r * 1.45 * pulse}, halo_m);
                 case .Ring:
@@ -2110,7 +2107,7 @@ class Renderer {
                     vec3.Vec3 fwd = _perp(dir);
                     g3d.Transform tr = g3d.facing(pr.pos.x, pr.pos.y, pr.pos.z, fwd.x, fwd.y, fwd.z, dir.x, dir.y, dir.z);
                     tr.scale = (w.size > 0.0 ? w.size : 0.25) * 2.0;
-                    g3d.Material rm = g3d.material(_red(w.color_outer), _green(w.color_outer), _blue(w.color_outer));
+                    g3d.Material rm = g3d.material(color.red(w.color_outer), color.green(w.color_outer), color.blue(w.color_outer));
                     rm.unlit = true; rm.glow = w.glow;
                     g3d.draw(ring_m, tr, rm);
                 case .None, .Rocket, .Glob, .Shard: ;
@@ -2124,18 +2121,18 @@ class Renderer {
 
             switch! (tr.kind) {
                 case .Line:
-                    g3d.Material m = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                    g3d.Material m = g3d.material(color.red(tr.color_core), color.green(tr.color_core), color.blue(tr.color_core));
                     m.unlit = true; m.glow = tr.glow * fade; m.a = int(220.0 * fade);
                     g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * (0.4 + 0.6 * fade)), m);
                 case .Beam:
                     float w_core = tr.width * 0.52 * (0.6 + 0.4 * fade);
                     float w_out  = tr.width * 1.45 * (0.6 + 0.4 * fade);
 
-                    g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                    g3d.Material cm = g3d.material(color.red(tr.color_core), color.green(tr.color_core), color.blue(tr.color_core));
                     cm.unlit = true; cm.glow = tr.glow;
                     g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_core), cm);
 
-                    g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                    g3d.Material om = g3d.material(color.red(tr.color_outer), color.green(tr.color_outer), color.blue(tr.color_outer));
                     om.unlit = true; om.glow = tr.glow * 0.9; om.a = int(125.0 * fade);
                     g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, w_out), om);
 
@@ -2143,7 +2140,7 @@ class Renderer {
                     g3d.draw(sphere_m, g3d.Transform{.x = tr.b.x, .y = tr.b.y, .z = tr.b.z, .scale = tr.width * 4.5 * fade}, om);
                 case .Spiral:
                     // Classic Quake Railgun: straight inner core + coiled outer helix rings!
-                    g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                    g3d.Material cm = g3d.material(color.red(tr.color_core), color.green(tr.color_core), color.blue(tr.color_core));
                     cm.unlit = true; cm.glow = tr.glow * fade; cm.a = int(240.0 * fade);
                     g3d.draw(cyl_m, _segment_transform(tr.a, tr.b, tr.width * 0.55 * fade), cm);
 
@@ -2157,7 +2154,7 @@ class Renderer {
                         float rad = tr.spiral_radius * (1.0 + (1.0 - fade) * 0.85);
                         float spin = time * 5.0;
 
-                        g3d.Material sm = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                        g3d.Material sm = g3d.material(color.red(tr.color_outer), color.green(tr.color_outer), color.blue(tr.color_outer));
                         sm.unlit = true; sm.glow = tr.glow * fade; sm.a = int(195.0 * fade);
 
                         vec3.Vec3 prev = tr.a;
@@ -2182,9 +2179,9 @@ class Renderer {
                         int tick_seed = tr.seed + int(time * 30.0) * 997;
                         math.Rng lr = math.rng(tick_seed);
 
-                        g3d.Material cm = g3d.material(_red(tr.color_core), _green(tr.color_core), _blue(tr.color_core));
+                        g3d.Material cm = g3d.material(color.red(tr.color_core), color.green(tr.color_core), color.blue(tr.color_core));
                         cm.unlit = true; cm.glow = tr.glow;
-                        g3d.Material om = g3d.material(_red(tr.color_outer), _green(tr.color_outer), _blue(tr.color_outer));
+                        g3d.Material om = g3d.material(color.red(tr.color_outer), color.green(tr.color_outer), color.blue(tr.color_outer));
                         om.unlit = true; om.glow = tr.glow * 0.85; om.a = int(145.0 * fade);
 
                         vec3.Vec3 prev = tr.a;
@@ -2213,7 +2210,7 @@ class Renderer {
             int alpha = int(180.0 * (1.0 - t));
             if (alpha <= 4) continue;
 
-            g3d.Material sm = g3d.material(_red(sw.color_outer), _green(sw.color_outer), _blue(sw.color_outer));
+            g3d.Material sm = g3d.material(color.red(sw.color_outer), color.green(sw.color_outer), color.blue(sw.color_outer));
             sm.unlit = true; sm.glow = sw.glow * (1.0 - t); sm.a = alpha;
             g3d.draw(sphere_m, g3d.Transform{.x = sw.pos.x, .y = sw.pos.y, .z = sw.pos.z, .scale = rad * 2.0}, sm);
         }

@@ -15,6 +15,7 @@ import "sdl:textures";
 import "std:game/actions";
 import "std:coro";
 import "std:art/font";
+import "std:art/color";
 import "std:art/sprites";
 import "std:vec2";
 import "std:2d/camera2d";
@@ -68,7 +69,7 @@ bool! init() {
     sprites.Sprite[] all = [];
     for (int[] c : [[0x2a2f4a, 0x343b63, 0x1c2038], [0x6b4a2a, 0x7a5a34, 0x3a2c1e], [0x1d3b66, 0x3f7fc4, 0x24344f]])
         for (int pose : 0..3) all.push(person(c[0], c[1], c[2], pose));
-    all.push(sprites.item(.Gem, 4, 14).recolored(c => sprites.hsv(0.98, 0.85, sprites.to_hsv(c)[2])));
+    all.push(sprites.item(.Gem, 4, 14).recolored(c => color.hsv(353, 0.85, color.hex(c).light()).packed()));
     sheet = sprites.sheet(all);
     tex = try textures.of(sheet.image);
     smooth_texture(tex, false);
@@ -119,6 +120,8 @@ bool frame(float dt) {
     return true;
 }
 
+// The colour to draw with
+void ink(int c, int alpha = 255) { set_color(color.red(c), color.green(c), color.blue(c), alpha); }
 void sound(night.News what) {
     switch! (what) {
         case .Letter:  sfx.play(.Blip, 0.18, 0, n.speaker == "Mole" ? -9 : n.speaker == "Guard" ? -14 : -3);
@@ -133,22 +136,21 @@ void sound(night.News what) {
 
 // --- drawing ------------------------------------------------------------------------------------
 
-void color(int c, int alpha = 255) { set_color(c >> 16 & 255, c >> 8 & 255, c & 255, alpha); }
 void fill(physics2d.Box b) { physics2d.Box s = v.box(b); fill_rect(s.x, s.y, s.w, s.h); }
 
 void draw_museum() {
-    color(0x07070d); clear();
+    ink(0x07070d); clear();
     float s = night.SIZE;
     for (int y : 0..n.ground.h) for (int x : 0..n.ground.w) {
         physics2d.Box b = physics2d.box(x * s, y * s, s, s);
         if (!v.sees(b)) continue;
-        if (n.ground.open(x, y)) { color((x + y) % 2 == 0 ? 0x1b1d33 : 0x20223b); fill(b); continue; }
-        color(0x3d3a5c); fill(b);
-        if (n.ground.open(x, y + 1)) { color(0x2a2742); fill(physics2d.box(b.x, b.y + s * 0.45, s, s * 0.55)); }     // its front
-        else { color(0x4a4770); fill(physics2d.box(b.x, b.y, s, 1)); }
+        if (n.ground.open(x, y)) { ink((x + y) % 2 == 0 ? 0x1b1d33 : 0x20223b); fill(b); continue; }
+        ink(0x3d3a5c); fill(b);
+        if (n.ground.open(x, y + 1)) { ink(0x2a2742); fill(physics2d.box(b.x, b.y + s * 0.45, s, s * 0.55)); }     // its front
+        else { ink(0x4a4770); fill(physics2d.box(b.x, b.y, s, 1)); }
     }
     // the stone, on its stand
-    color(0x5a5578); fill(physics2d.box(n.stone.x - 6, n.stone.y + 2, 12, 5));
+    ink(0x5a5578); fill(physics2d.box(n.stone.x - 6, n.stone.y + 2, 12, 5));
     if (!n.has_stone) picture(GEM, n.stone.x, n.stone.y + 3 + sin(time() * 2), false);
 }
 
@@ -160,7 +162,7 @@ void picture(int i, float x, float foot, bool left) {
 }
 void somebody(Who who, vec2.Vec2 at, float beat, bool left) {
     int pose = beat == 0 ? 0 : [1, 0, 2, 0][int(beat / 5) % 4];
-    color(0x000000, 90);
+    ink(0x000000, 90);
     vec2.Vec2 p = v.to_screen(at.add(vec2.of(0, 4)));
     fill_circle(p.x, p.y, 4 * v.scale);
     picture(int(who) * 3 + pose, at.x, at.y + 5, left);
@@ -182,7 +184,7 @@ void draw_light() {
         int c = g.mood == .Alarmed ? 0xff3a20 : g.mood == .Puzzled ? 0xe0a020 : 0x8a8450;
         vec2.Vec2 from = v.to_screen(g.pos);
         for (int ring : 1..4) {
-            color(c, 30);
+            ink(c, 30);
             vec2.Vec2 last;
             for (int i : 0..25) {
                 vec2.Vec2 way = vec2.from_angle(g.look + (i / 12.0 - 1) * night.WIDE).scale(night.FAR * ring / 3);
@@ -202,10 +204,10 @@ void draw_light() {
 }
 
 void draw_words() {
-    color(0x000000, int(255 * clamp(n.dark, 0, 1)));
+    ink(0x000000, int(255 * clamp(n.dark, 0, 1)));
     fill_rect(0, 0, v.w, v.h);
     float bar = v.h * 0.12 * n.bars;
-    color(0x000000);
+    ink(0x000000);
     fill_rect(0, 0, v.w, bar);
     fill_rect(0, v.h - bar, v.w, bar);
     if (n.title != "") large.center(n.title, v.w / 2, v.h * 0.42 - 19, 0xffd9a0);
@@ -214,8 +216,8 @@ void draw_words() {
         float wide = min(v.w * 0.7, 820);
         float left = (v.w - wide) / 2;
         float top = v.h * 0.12 + 40;             // the two stand at the bottom
-        color(0x0b0a14, 225); fill_rect(left - 24, top - 20, wide + 48, 134);
-        color(0x8a84b0); draw_rect(left - 24, top - 20, wide + 48, 134);
+        ink(0x0b0a14, 225); fill_rect(left - 24, top - 20, wide + 48, 134);
+        ink(0x8a84b0); draw_rect(left - 24, top - 20, wide + 48, 134);
         small.draw(n.speaker, left, top - 8, n.speaker == "Mole" ? 0xe0b070 : n.speaker == "Guard" ? 0x80b8ff : 0x9aa4ff);
         // broken before it is cut, so that no word jumps to the next line while it is written
         small.draw(substr(small.wrap(n.line, wide), 0, n.letters), left, top + 26);

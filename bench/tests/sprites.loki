@@ -1,6 +1,7 @@
 // std:art/sprites
 //   loki -test bench/tests/sprites.loki
 import "std:art/sprites";
+import "std:art/color";
 import "loki:texture";
 
 bool equal(string[] a, string[] b) {
@@ -62,16 +63,16 @@ test "an outline goes all around, and no further" {
     sprites.Sprite s = sprites.text(["8"]).outlined();
     assert(s.w == 3 && filled(s) == 5 && s.color_at(1, 0) == sprites.INK && s.color_at(1, 1) == 0xff004d);
     int own = sprites.text(["8"]).outlined(sprites.CLEAR).color_at(1, 0);
-    assert(own != sprites.INK && own != 0xff004d && sprites.to_hsv(own)[2] < 0.7);
+    assert(own != sprites.INK && own != 0xff004d && color.hex(own).light() < 0.7);
 }
 
 test "shading: light above, dark below, the same shape" {
     sprites.Sprite s = sprites.blank(8, 8);
     s.box(0, 0, 8, 8, 0x808080);
     sprites.Sprite t = s.shaded();
-    float up = sprites.to_hsv(t.color_at(3, 0))[2];
-    float mid = sprites.to_hsv(t.color_at(3, 4))[2];
-    float low = sprites.to_hsv(t.color_at(3, 7))[2];
+    float up = color.hex(t.color_at(3, 0)).light();
+    float mid = color.hex(t.color_at(3, 4)).light();
+    float low = color.hex(t.color_at(3, 7)).light();
     assert(up > mid && mid > low && t.color_at(3, 4) == 0x808080 && filled(t) == 64);
     s.flat = [0x808080];
     assert(same(s, s.shaded()), "what is flat stays");
@@ -83,12 +84,6 @@ test "other colours" {
     assert(s.silhouette().color_at(1, 0) == 0xffffff && s.silhouette().clear_at(1, 1));
     sprites.Sprite p = sprites.monster(5).limited(sprites.POCKET);
     for (int c : p.colors) assert(sprites.has(sprites.POCKET, c));
-    assert(sprites.hue_turned(0xff0000, 1.0 / 3) == 0x00ff00 && sprites.hsv(2.0 / 3, 1, 1) == 0x0000ff);
-    for (int c : sprites.SWEETIE) {
-        float[] v = sprites.to_hsv(c);
-        assert(sprites.hsv(v[0], v[1], v[2]) == c);
-    }
-    assert(sprites.tone(0x808080, 0) == 0x808080 && sprites.tone(0x808080, 1) == 0xfff6d0);
 }
 
 test "a sheet: apart from each other, and all there" {

@@ -76,7 +76,7 @@ test "latin names find a preset" {
     foliage.Plant near = f.build(f.preset("spruce"), 0, 0);
     foliage.Plant away = f.build(f.preset("spruce"), 0, 2);
     assert(abs(near.height - away.height) < near.height * 0.05 && near.radius * 2.0 < near.height && away.leaves.triangle_count < near.leaves.triangle_count);
-    assert(f.describe(f.preset("spruce")) == "dark jade spruce");
+    assert(f.describe(f.preset("spruce")) == "dark green spruce");
 }
 
 test "presets are what they are called" {

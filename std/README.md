@@ -39,6 +39,8 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 | `life/fauna`       | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
 | `life/genes`       | how genes work for any kind of life: a struct with tags (`@bits`, `@choice`, `@wheel`...) is a chromosome of 64 bits; `cross`, `mutate`, `evolve`, `likeness`, hex and ACGT |
 | `life/fauna_genes` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:life/fauna` & `std:art/shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
+| `life/humanoid` | people from a `Spec` or 10 presets, with faces, hair, beards, clothes and what they carry; `animate`, wandering `Agent`s |
+| `life/humanoid_genes` | those people from three `u64`s: breeding, mutation, `describe` |
 | `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `preset`, `breed`, `mutate`, `describe` |
 | `life/flora_genes` | plants from three `u64`s for `life/foliage` and `3d/groundcover`: sixteen kinds, `random`, `preset`, `breed`, `suits` |
 | `life/building_genes` | buildings from three `u64`s: sixteen uses, 32 cultures; `random`, `preset`, `moved`, `neighbour`, `breed` |
@@ -51,6 +53,7 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 | module        | what's in it |
 |---------------|--------------|
 | `art/shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
+| `art/color`   | mix, lighten, turn and name colours, as `0xRRGGBB` or three floats |
 | `art/sprites` | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
 | `art/font`    | letters made by code: a `face(size, look)` with `draw`, `center`, `right`, `width`, `wrap`; weight, width, slant, outline and shadow |
 

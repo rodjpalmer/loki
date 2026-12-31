@@ -31,6 +31,7 @@ import "loki:math";
 import "sdl:g3d";
 import "shooter3d";
 import "std:vec3";
+import "std:art/color";
 
 const float _DEG2RAD = 0.017453292519943295;
 
@@ -196,10 +197,6 @@ AnimConfig default_anim() {
         .ads_recoil_scale  = 0.55,
     };
 }
-
-int _red(int hex)   { return (hex >> 16) & 255; }
-int _green(int hex) { return (hex >> 8) & 255; }
-int _blue(int hex)  { return hex & 255; }
 
 float _hand_sign(Hand h) {
     switch! (h) {
@@ -1211,7 +1208,7 @@ class Renderer {
                 tr.sz = (pt.sz > 0.0 ? pt.sz : pt.sx) * scale_pulse;
             }
 
-            g3d.Material mat = g3d.material(_red(pt.color), _green(pt.color), _blue(pt.color));
+            g3d.Material mat = g3d.material(color.red(pt.color), color.green(pt.color), color.blue(pt.color));
             mat.specular  = pt.specular > 0.0 ? pt.specular : 0.35;
             mat.shininess = pt.shininess > 0.0 ? pt.shininess : 36.0;
             if (pt.alpha > 0 && pt.alpha < 255) mat.a = pt.alpha;
@@ -1237,7 +1234,7 @@ class Renderer {
         if (pose.flash_alpha <= 0.02 || pose.flash_size <= 0.0) return;
         _ensure();
         float r = pose.flash_size * (0.65 + 0.55 * pose.flash_alpha);
-        g3d.Material fm = g3d.material(_red(pose.flash_color), _green(pose.flash_color), _blue(pose.flash_color));
+        g3d.Material fm = g3d.material(color.red(pose.flash_color), color.green(pose.flash_color), color.blue(pose.flash_color));
         fm.unlit = true;
         fm.glow  = 2.6 * pose.flash_alpha;
         fm.a     = int(210.0 * pose.flash_alpha);

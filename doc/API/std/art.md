@@ -7,6 +7,7 @@ See also: [Core (`std:*`)](core.md), [Life (`std:life/*`)](life.md), [Game (`std
 | Module | Description |
 |---|---|
 | [`std:art/shiny`](#stdartshiny) | recipes for generated textures: stone, bricks, rust, neon |
+| [`std:art/color`](#stdartcolor) | mixing, lightening, turning and naming colours, as `0xRRGGBB` or three floats |
 | [`std:art/sprites`](#stdartsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
 | [`std:art/font`](#stdartfont) | letters made by code, in any size and weight, with outline and shadow |
 
@@ -72,6 +73,44 @@ These return a `texture.Layer`, for recipes of your own:
 | `cracked(int across, int color, float amount = 1)` | thin lines, cut into the surface |
 | `grimy(int across, float amount)` | dirt and age |
 
+## `std:art/color`
+
+```c
+import "std:art/color";
+```
+
+A colour is an `int`, `0xRRGGBB`, to keep and to draw with: recipes, themes, sprites and materials take it. To reckon with there is `color.Color`, three floats from 0 to 1: genes and the corners of a mesh have those.
+
+```c
+int dusk = color.mix(0xFF8040, 0x203060, 0.4);
+set_color(color.red(dusk), color.green(dusk), color.blue(dusk), 255);
+color.Color c = color.hsv(210, 0.6, 0.8).scaled(0.7);
+print(c.name(), c.packed());                            // blue 3761295
+```
+
+A parameter called `color` hides the module in its function. Call it `c` or `paint` there.
+
+| With `0xRRGGBB` | Notes |
+|---|---|
+| `int mix(int a, int b, float t)` | from `a` (0) to `b` (1) |
+| `int scaled(int c, float k)` | every part times `k`: darker or lighter |
+| `int bright(int c, float k)` | below 1 darker, over 1 towards white |
+| `int tone(int c, float by)` | lighter and a little yellower (up to 1), or darker and bluer (down to -1) |
+| `int turned(int c, float degrees)` | another hue: 180 is the opposite |
+| `int grey(int c)`, `int times(int a, int b)` | without colour; `a` in the light `b` |
+| `int nearest(int[] palette, int c)` | the one of a palette that looks most like it |
+| `int red(int c)`, `green(c)`, `blue(c)` | its parts, 0 to 255 |
+| `string name_of(int c)` | `"dark green"`, `"brown"`, `"pale grey"` |
+
+| `struct Color { float r, g, b; }` | Notes |
+|---|---|
+| `Color rgb(int r, int g, int b)`, `hex(int c)`, `hsv(float degrees, float s, float v)` | make one: from parts of 0 to 255, from `0xRRGGBB`, or from a hue that goes round and `s` and `v` from 0 to 1 |
+| `c.packed()`, `c.red()`, `c.green()`, `c.blue()` | as `0xRRGGBB`; its parts, 0 to 255 |
+| `c.mix(to, t)`, `c.scaled(k)` | as above |
+| `c.hsv()` | an `Hsv` with `h` in degrees, `s` and `v` |
+| `c.light()`, `c.vivid()`, `c.luma()` | its strongest part; how much colour is in it, 0 for a grey; how bright it is to the eye |
+| `c.distance(other)`, `c.name()` | how different two are; in plain words |
+
 ## `std:art/sprites`
 
 ```c
@@ -111,7 +150,7 @@ Pixel art without image files. How to use it: [HOWTO — sprites](../../HOWTO/sp
 | `Sprite swapped(int from, int to)`, `with_palette(int[] palette)`, `limited(int[] palette)` | one colour; all, place by place; each to the nearest one |
 | `Sprite dyed(float turn)`, `silhouette(int color = 0xffffff)`, `recolored(ColorMap f)` | all hues turned, 0 to 1; one colour; your own |
 
-`PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. `hsv(h, s, v)`, `to_hsv(color)`, `hue_turned(color, turn)`, `tone(color, by)` (lighter up to 1, darker down to -1) and `nearest(palette, color)` are for colours.
+`PICO8`, `SWEETIE` (16 colours each) and `POCKET` (4) are palettes. What one does with colours is in [`std:art/color`](#stdartcolor).
 
 ## `std:art/font`
 

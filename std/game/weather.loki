@@ -13,6 +13,7 @@
 // The same seed gives the same weather. +x is east and -z is north, so the sun is in the south at noon.
 
 import "loki:math";
+import "std:art/color";
 import "std:vec3";
 
 // --- time -----------------------------------------------------------------------------------
@@ -203,10 +204,10 @@ Climate alien() {
 }
 
 // Air of one colour, in a cave or under water. It has day and night, but they are only lighter and darker.
-Climate haze(string name, int color) {
-    Palette p = Palette{shaded(color, 0.72), color, shaded(color, 0.45), mix(color, 0xFFFFFF, 0.6), mix(color, 0x9098A8, 0.45), color, shaded(color, 0.7), 0.8, 0.95};
-    Palette low = p with { zenith = shaded(color, 0.5), horizon = shaded(color, 0.72), ground = shaded(color, 0.3) };
-    Palette night = p with { zenith = shaded(color, 0.3), horizon = shaded(color, 0.5), ground = shaded(color, 0.2), sun_power = 0.5 };
+Climate haze(string name, int air) {
+    Palette p = Palette{color.scaled(air, 0.72), air, color.scaled(air, 0.45), color.mix(air, 0xFFFFFF, 0.6), color.mix(air, 0x9098A8, 0.45), air, color.scaled(air, 0.7), 0.8, 0.95};
+    Palette low = p with { zenith = color.scaled(air, 0.5), horizon = color.scaled(air, 0.72), ground = color.scaled(air, 0.3) };
+    Palette night = p with { zenith = color.scaled(air, 0.3), horizon = color.scaled(air, 0.5), ground = color.scaled(air, 0.2), sun_power = 0.5 };
     return Climate{.name = name, .warm = 15, .latitude = 30, .odds = [1, 0, 0, 0, 0, 0, 0, 0, 0], .day = p, .dusk = low, .night = night, .closed = true};
 }
 
@@ -234,19 +235,6 @@ struct Atmosphere {
     vec3.Vec3 flash_dir;                // where it is
 }
 
-int mix(int a, int b, float k) {
-    if (k <= 0) return a;
-    if (k >= 1) return b;
-    int r = int(lerp(float(a >> 16 & 255), float(b >> 16 & 255), k) + 0.5);
-    int g = int(lerp(float(a >> 8 & 255), float(b >> 8 & 255), k) + 0.5);
-    return (r << 16) | (g << 8) | int(lerp(float(a & 255), float(b & 255), k) + 0.5);
-}
-int shaded(int c, float k) { return mix(0, c, k); }
-int grey_of(int c) {
-    int g = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 5 + (c & 255) * 2) / 10;
-    return (g << 16) | (g << 8) | g;
-}
-
 Atmosphere atmosphere(Clock c, Climate k, Mood m) {
     Atmosphere a = Atmosphere{};
     vec3.Vec3 sun = sun_at(c);
@@ -271,27 +259,27 @@ Atmosphere atmosphere(Clock c, Climate k, Mood m) {
     float up = max(from.y, 0.22);
     float squeeze = along > 0.0001 ? sqrt(1 - up * up) / along : 0.0;
     a.light_dir = from.y >= up ? from.scale(-1) : vec3.of(-from.x * squeeze, -up, -from.z * squeeze);
-    a.light = sun.y > -0.05 ? mix(k.dusk.sun, k.day.sun, day) : k.night.sun;
+    a.light = sun.y > -0.05 ? color.mix(k.dusk.sun, k.day.sun, day) : k.night.sun;
     a.light_power = max(of_sun * lerp(k.dusk.sun_power, k.day.sun_power, day), of_moon * k.night.sun_power) * (1 - 0.82 * dull);
-    a.sun = mix(k.dusk.sun, k.day.sun, day);
+    a.sun = color.mix(k.dusk.sun, k.day.sun, day);
 
     // clouds take the colour out of things, and dust and ash give them theirs
     float grey = dull * 0.75;
     float dim = 1 - dull * 0.42;
-    a.zenith = shaded(mix(p.zenith, grey_of(p.horizon), grey), dim);
-    a.horizon = shaded(mix(p.horizon, grey_of(p.horizon), grey), 1 - dull * 0.3);
-    a.ground = shaded(p.ground, dim);
-    a.cloud = shaded(mix(p.cloud, grey_of(p.cloud), grey), 1 - dull * 0.35);
-    a.shade = shaded(mix(p.shade, grey_of(p.shade), grey), 1 - dull * 0.45);
-    a.ambient = mix(p.ambient, grey_of(p.ambient), grey * 0.8);
+    a.zenith = color.scaled(color.mix(p.zenith, color.grey(p.horizon), grey), dim);
+    a.horizon = color.scaled(color.mix(p.horizon, color.grey(p.horizon), grey), 1 - dull * 0.3);
+    a.ground = color.scaled(p.ground, dim);
+    a.cloud = color.scaled(color.mix(p.cloud, color.grey(p.cloud), grey), 1 - dull * 0.35);
+    a.shade = color.scaled(color.mix(p.shade, color.grey(p.shade), grey), 1 - dull * 0.45);
+    a.ambient = color.mix(p.ambient, color.grey(p.ambient), grey * 0.8);
     a.ambient_power = p.ambient_power * (1 - dull * 0.12);
     float lit = 0.18 + 0.82 * a.daylight;
     if (m.dust > 0) {
-        a.horizon = mix(a.horizon, shaded(0xD0A060, lit), m.dust * 0.8);
-        a.zenith = mix(a.zenith, shaded(0xB08850, lit), m.dust * 0.6);
-        a.cloud = mix(a.cloud, shaded(0xD8AC70, lit), m.dust * 0.6);
+        a.horizon = color.mix(a.horizon, color.scaled(0xD0A060, lit), m.dust * 0.8);
+        a.zenith = color.mix(a.zenith, color.scaled(0xB08850, lit), m.dust * 0.6);
+        a.cloud = color.mix(a.cloud, color.scaled(0xD8AC70, lit), m.dust * 0.6);
     }
-    if (m.ash > 0) a.horizon = mix(a.horizon, shaded(0x6C4C40, 0.4 + 0.6 * lit), m.ash * 0.5);
+    if (m.ash > 0) a.horizon = color.mix(a.horizon, color.scaled(0x6C4C40, 0.4 + 0.6 * lit), m.ash * 0.5);
     a.fog = a.horizon;
 
     a.stars = k.stars * max(1 - math.smoothstep(-0.2, 0.02, sun.y), k.starry ? 0.6 * (1 - day * 0.7) : 0.0);
@@ -301,8 +289,8 @@ Atmosphere atmosphere(Clock c, Climate k, Mood m) {
     return a;
 }
 Palette blend(Palette a, Palette b, float k) {
-    return Palette{mix(a.zenith, b.zenith, k), mix(a.horizon, b.horizon, k), mix(a.ground, b.ground, k), mix(a.sun, b.sun, k), mix(a.ambient, b.ambient, k),
-                   mix(a.cloud, b.cloud, k), mix(a.shade, b.shade, k), lerp(a.sun_power, b.sun_power, k), lerp(a.ambient_power, b.ambient_power, k)};
+    return Palette{color.mix(a.zenith, b.zenith, k), color.mix(a.horizon, b.horizon, k), color.mix(a.ground, b.ground, k), color.mix(a.sun, b.sun, k), color.mix(a.ambient, b.ambient, k),
+                   color.mix(a.cloud, b.cloud, k), color.mix(a.shade, b.shade, k), lerp(a.sun_power, b.sun_power, k), lerp(a.ambient_power, b.ambient_power, k)};
 }
 
 // --- weather ----------------------------------------------------------------------------------

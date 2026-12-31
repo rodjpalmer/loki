@@ -6,6 +6,7 @@
 import "sdl:g3d";
 import "std:3d/water";
 import "std:vec3";
+import "std:art/color";
 import "terrain";
 import "look";
 import "skies";
@@ -54,11 +55,11 @@ void draw(float now) {
     if (land.theme == .Random) {
         biome.Pool p = biomes.kit.liquid;
         float light = max(lerp(0.18, 1.0, skies.w.above.now.air.daylight), p.glow);
-        surface.water.deep    = weather.shaded(p.deep, light);
-        surface.water.shallow = weather.shaded(p.shallow, light);
+        surface.water.deep    = color.scaled(p.deep, light);
+        surface.water.shallow = color.scaled(p.shallow, light);
     } else {
-        surface.water.deep    = weather.shaded(skies.water_color(), 0.42);
-        surface.water.shallow = weather.mix(skies.water_color(), 0xFFFFFF, 0.06);
+        surface.water.deep    = color.scaled(skies.water_color(), 0.42);
+        surface.water.shallow = color.mix(skies.water_color(), 0xFFFFFF, 0.06);
     }
     surface.water.mirror = look.below.texture;
     surface.draw(now);

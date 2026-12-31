@@ -1,0 +1,68 @@
+// bench/tests/color.loki
+// std:art/color: colours as 0xRRGGBB and as three floats
+import "std:art/color";
+import "loki:math";
+
+// Each part on its own, slowly
+int plain_mix(int a, int b, float t) {
+    int c = 0;
+    for (int shift : [0, 8, 16]) {
+        float from = float((a >> shift) & 255);
+        c += int(from + (float((b >> shift) & 255) - from) * t + 0.5) << shift;
+    }
+    return c;
+}
+
+test "mixing" {
+    math.Rng r = math.rng(3);
+    int bad = 0;
+    for (int i = 0; i < 20000; i++) {
+        int a = r.next_int(0, 0xFFFFFF); int b = r.next_int(0, 0xFFFFFF); float t = r.next_float();
+        if (color.mix(a, b, t) != plain_mix(a, b, t)) bad += 1;
+    }
+    assert(bad == 0, string(bad));
+    assert(color.mix(0x123456, 0xFFFFFF, 0) == 0x123456 && color.mix(0x123456, 0xABCDEF, 1) == 0xABCDEF);
+    assert(color.mix(0x000000, 0xFFFFFF, -3) == 0 && color.mix(0x000000, 0xFFFFFF, 7) == 0xFFFFFF);
+    color.Color c = color.rgb(255, 0, 0).mix(color.rgb(0, 0, 255), 0.5);
+    assert(c.r == 0.5 && c.g == 0.0 && c.b == 0.5);
+}
+
+test "from one form to the other" {
+    for (int c : [0x000000, 0xFFFFFF, 0x123456, 0xFE01A0, 0x808080]) {
+        assert(color.hex(c).packed() == c);
+        assert(color.rgb(color.red(c), color.green(c), color.blue(c)).packed() == c);
+        color.Color x = color.hex(c);
+        assert(x.red() == color.red(c) && x.green() == color.green(c) && x.blue() == color.blue(c));
+        color.Hsv h = x.hsv();
+        assert(color.hsv(h.h, h.s, h.v).packed() == c);
+    }
+    assert(color.rgb(300, -5, 0).packed() == 0xFF0000);
+}
+
+test "hues go round" {
+    assert(color.hsv(120, 1, 1).packed() == 0x00FF00 && color.hsv(-60, 1, 1).packed() == 0xFF00FF && color.hsv(600, 1, 1).packed() == 0x0000FF);
+    assert(color.turned(0xFF0000, 120) == 0x00FF00 && color.turned(0xFF0000, -120) == 0x0000FF && color.turned(0x808080, 77) == 0x808080);
+    assert(color.hex(0x00FF00).hsv().h == 120.0 && color.hex(0).hsv().s == 0.0);
+}
+
+test "lighter and darker" {
+    assert(color.scaled(0x204060, 2) == 0x4080C0 && color.scaled(0x808080, 5) == 0xFFFFFF && color.scaled(0x808080, -1) == 0);
+    assert(color.bright(0x808080, 1) == 0x808080 && color.bright(0x808080, 2) == 0xFFFFFF && color.bright(0x808080, 0) == 0);
+    assert(color.tone(0x808080, 0) == 0x808080 && color.tone(0x808080, 1) == 0xFFF6D0 && color.tone(0x808080, -1) == 0x14102E);
+    assert(color.times(0xFFFFFF, 0x123456) == 0x123456 && color.times(0x808080, 0) == 0);
+    assert(color.hex(0xFF8000).scaled(2).packed() == 0xFFFF00);
+    assert(color.red(color.grey(0x00FF00)) == color.blue(color.grey(0x00FF00)));
+}
+
+test "the nearest" {
+    int[] some = [0x000000, 0xFF0000, 0x00FF00, 0xFFFFFF];
+    assert(color.nearest(some, 0xE02010) == 0xFF0000 && color.nearest(some, 0xF0F0E0) == 0xFFFFFF && color.nearest(some, 0x101010) == 0);
+    assert(color.hex(0).distance(color.hex(0xFFFFFF)) > 1.73 && color.hex(0x123456).distance(color.hex(0x123456)) == 0.0);
+}
+
+test "in words" {
+    map[int]string names = { 0x000000: "black", 0xFFFFFF: "white", 0x808080: "grey", 0x404040: "dark grey", 0xC0C0C4: "pale grey", 0xE02020: "red", 0xF08020: "orange",
+        0xF0E020: "yellow", 0x30B030: "green", 0x104010: "dark green", 0x20C0C0: "turquoise", 0x3060E0: "blue", 0x101848: "dark blue", 0x8030D0: "purple", 0xF070C0: "pink", 0xC02090: "magenta",
+        0x6B4226: "brown", 0xE0C8A0: "beige", 0x707020: "olive", 0xA0D8A8: "pale green" };
+    for (int c, string n : names) assert(color.name_of(c) == n, format("{:06X} {} {}", c, color.name_of(c), n));
+}

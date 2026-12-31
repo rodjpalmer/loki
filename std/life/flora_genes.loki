@@ -18,6 +18,7 @@
 
 import "loki:math";
 import "loki:texture";
+import "std:art/color";
 import "std:life/foliage";
 import "std:life/genes";
 import "std:life/tufts";
@@ -131,19 +132,6 @@ struct Palette {
     int bloom, heart;
 }
 
-int shaded(genes.Rgb c, float light) {
-    return genes.packed(genes.Rgb{ c.r * light, c.g * light, c.b * light });
-}
-
-int mix(int a, int b, float t) {
-    int c = 0;
-    for (int shift = 0; shift < 24; shift += 8) {
-        float from = float((a >> shift) & 255);
-        c += genes.clampi(int(from + (float((b >> shift) & 255) - from) * t + 0.5), 0, 255) << shift;
-    }
-    return c;
-}
-
 const int[] AUTUMN = [0, 0, 0, 0xE0B030, 0xD8742A, 0xB03426, 0x8A5C34, 0x7C3A5C];
 
 // autumn: 0 is summer, 1 when the leaves have turned. Evergreens stay as they are
@@ -152,19 +140,19 @@ Palette palette(LeafGenes l, float autumn = 0.0) {
     float sat = genes.span(l.sat, 3, 0.10, 0.80);
     float val = genes.span(l.val, 7, 0.22, 0.92);
     float turn = (float(l.second) - 3.5) * 9.0;
-    int leaf = genes.packed(genes.hsv(hue, sat, val));
-    int second = genes.packed(genes.hsv(hue + turn, sat, clamp(val * genes.span(l.second_val, 3, 0.75, 1.6), 0.1, 0.96)));
+    int leaf = color.hsv(hue, sat, val).packed();
+    int second = color.hsv(hue + turn, sat, clamp(val * genes.span(l.second_val, 3, 0.75, 1.6), 0.1, 0.96)).packed();
     if (l.autumn > 2 && autumn > 0.0) {
-        leaf = mix(leaf, AUTUMN[l.autumn], clamp(autumn, 0.0, 1.0));
-        second = mix(second, mix(AUTUMN[l.autumn], 0xE8C050, 0.3), clamp(autumn, 0.0, 1.0));
+        leaf = color.mix(leaf, AUTUMN[l.autumn], clamp(autumn, 0.0, 1.0));
+        second = color.mix(second, color.mix(AUTUMN[l.autumn], 0xE8C050, 0.3), clamp(autumn, 0.0, 1.0));
     }
-    genes.Rgb bark = genes.colour(l.bark_hue, 15, l.bark_sat, l.bark_val);
+    color.Color bark = genes.colour(l.bark_hue, 15, l.bark_sat, l.bark_val);
     float bloom = float(l.bloom_hue) * 22.5;
     return Palette{
         .leaf = leaf, .leaf_second = second,
-        .bark = genes.packed(bark), .bark_tip = mix(shaded(bark, 1.0), leaf, 0.18),
-        .bloom = genes.packed(genes.hsv(bloom, genes.span(l.bloom_pale, 3, 0.88, 0.15), 0.95)),
-        .heart = genes.packed(genes.hsv(bloom + 150.0 > 360.0 ? 45.0 : 50.0, 0.75, 0.9))
+        .bark = bark.packed(), .bark_tip = color.mix(bark.packed(), leaf, 0.18),
+        .bloom = color.hsv(bloom, genes.span(l.bloom_pale, 3, 0.88, 0.15), 0.95).packed(),
+        .heart = color.hsv(bloom + 150.0 > 360.0 ? 45.0 : 50.0, 0.75, 0.9).packed()
     };
 }
 
@@ -173,14 +161,14 @@ int tone(Genome g) {
     Decoded d = decode(g);
     Palette p = palette(d.leaf);
     Kind k = Kind(d.form.kind);
-    return k == .Snag || k == .Coral || k == .Cactus ? stem(k, p) : mix(p.leaf, p.leaf_second, 0.5);
+    return k == .Snag || k == .Coral || k == .Cactus ? stem(k, p) : color.mix(p.leaf, p.leaf_second, 0.5);
 }
 
 // The colour of the wood. What has no bark is green, or whatever its leaves are
 int stem(Kind k, Palette p) {
     switch (k) {
         case .Cactus, .Coral, .Fern, .Grass, .Reed, .Flower, .Succulent: return p.leaf;
-        case .Vine: return mix(p.bark, p.leaf, 0.6);
+        case .Vine: return color.mix(p.bark, p.leaf, 0.6);
         default:    return p.bark;
     }
 }
@@ -507,8 +495,8 @@ void bloom(foliage.Plant p, Decoded d, int lod) {
         float out = k == .Cactus ? t.radius * 0.9 : k == .Flower ? 0.0 : s.any(0.4, 0.9) * leaf_reach(p, d);
         vec3.Vec3 way = k == .Flower || k == .Cactus ? up : vec3.from_angles(s.any(0, TAU), 0).along(vec3.up(), s.any(-0.2, 0.9)).normalized();
         vec3.Vec3 at = t.pos.along(way, out);
-        if (fruit) ball(s, at, size * 0.8, vec(c.bloom), lod);
-        else star(s, at, k == .Flower || k == .Cactus ? up : way, size, 5 + d.leaf.count, vec(c.bloom), vec(c.heart), k == .Flower ? 0.55 : 0.35);
+        if (fruit) ball(s, at, size * 0.8, color.hex(c.bloom), lod);
+        else star(s, at, k == .Flower || k == .Cactus ? up : way, size, 5 + d.leaf.count, color.hex(c.bloom), color.hex(c.heart), k == .Flower ? 0.55 : 0.35);
     }
     join(p.leaves, s);
 }
@@ -521,12 +509,8 @@ float leaf_reach(foliage.Plant p, Decoded d) {
     return size;
 }
 
-vec3.Vec3 vec(int c) {
-    return tufts.rgb((c >> 16) & 255, (c >> 8) & 255, c & 255);
-}
-
 // A flower that looks along `up`. cup: how far its petals stand up
-void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, vec3.Vec3 colour, vec3.Vec3 heart, float cup) {
+void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, color.Color colour, color.Color heart, float cup) {
     vec3.Vec3 x = up.cross(abs(up.y) < 0.9 ? vec3.up() : vec3.right()).normalized();
     vec3.Vec3 y = up.cross(x).normalized();
     for (int i = 0; i < petals; i++) {
@@ -536,7 +520,7 @@ void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, vec
         vec3.Vec3 left = x.scale(cos(a - half)).along(y, sin(a - half));
         vec3.Vec3 right = x.scale(cos(a + half)).along(y, sin(a + half));
         vec3.Vec3 n = up.along(tip, -0.3).normalized();
-        int m = s.corner(at, n, colour.scale(0.7), 0.5, 0.5);
+        int m = s.corner(at, n, colour.scaled(0.7), 0.5, 0.5);
         s.corner(at.along(left, size * 0.62).along(up, size * cup * 0.5), n, colour, 0.5, 0.5);
         s.corner(at.along(right, size * 0.62).along(up, size * cup * 0.5), n, colour, 0.5, 0.5);
         s.corner(at.along(tip, size).along(up, size * cup), n, colour, 0.5, 0.5);
@@ -547,12 +531,12 @@ void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, vec
 }
 
 // Eight sides are round enough for a fruit
-void ball(tufts.Shape s, vec3.Vec3 at, float r, vec3.Vec3 colour, int lod) {
+void ball(tufts.Shape s, vec3.Vec3 at, float r, color.Color colour, int lod) {
     int sides = lod == 0 ? 6 : 4;
-    int low = s.corner(at.along(vec3.up(), -r), vec3.up().negated(), colour.scale(0.6), 0.5, 0.5);
+    int low = s.corner(at.along(vec3.up(), -r), vec3.up().negated(), colour.scaled(0.6), 0.5, 0.5);
     for (int ring = 0; ring < 2; ring++) for (int i = 0; i < sides; i++) {
         vec3.Vec3 n = vec3.from_angles(TAU * (float(i) + float(ring) * 0.5) / sides, 0).scale(0.88).along(vec3.up(), ring == 0 ? -0.45 : 0.45).normalized();
-        s.corner(at.along(n, r), n, colour.scale(ring == 0 ? 0.8 : 1.0), 0.5, 0.5);
+        s.corner(at.along(n, r), n, colour.scaled(ring == 0 ? 0.8 : 1.0), 0.5, 0.5);
     }
     int top = s.corner(at.along(vec3.up(), r), vec3.up(), colour, 0.5, 0.5);
     for (int i = 0; i < sides; i++) {
@@ -586,8 +570,8 @@ tufts.Plant to_cover(Genome g) {
         .each = knob(d.habit.density, 7, 0.4, 2.2), .small = 0.7 - float(d.habit.vary) * 0.03, .big = 1.1 + float(d.habit.vary) * 0.06, .fade = 45,
         .sway = float(d.habit.sway) / 7.0 * 0.7, .vary = 0.1 + float(d.habit.vary) * 0.05, .sink = 0.03, .glow = l.glow > 5 ? float(l.glow - 5) * 0.5 : 0.0
     };
-    vec3.Vec3 high = vec(p.leaf_second);
-    vec3.Vec3 low = vec(p.leaf).scale(0.45);
+    color.Color high = color.hex(p.leaf_second);
+    color.Color low = color.hex(p.leaf).scaled(0.45);
     int seed = d.form.seed + 1;
     float wide = knob(l.wide, 7, 0.55, 2.2);
     float bow = genes.span(l.curl, 7, 0.05, 0.7);
@@ -599,7 +583,7 @@ tufts.Plant to_cover(Genome g) {
             plant.near = tufts.tuft(seed, blades, radius, h, 0.03 * wide, bow, 3, low, high);
             plant.far = tufts.tuft(seed, blades / 2 + 1, radius, h, 0.066 * wide, bow * 0.8, 1, low, high);
             plant.each *= 7.0;
-            if (l.bloom > 4) ears(plant.near, h * 1.25, l.bloom - 2, 0.016 * height, low, high, vec(p.bloom));
+            if (l.bloom > 4) ears(plant.near, h * 1.25, l.bloom - 2, 0.016 * height, low, high, color.hex(p.bloom));
         case .Reed:
             float h = 1.7 * height;
             plant.near = tufts.tuft(seed, 6 + l.count, 0.2, h, 0.045 * wide, bow * 0.6, 4, low, high);
@@ -607,7 +591,7 @@ tufts.Plant to_cover(Genome g) {
             plant.each *= 2.0;
             plant.fade = 80;
             plant.sink = 0.1;
-            if (d.form.style % 2 == 0) ears(plant.near, h * 1.05, 3, 0.022 * height, low, high, vec(p.bark));
+            if (d.form.style % 2 == 0) ears(plant.near, h * 1.05, 3, 0.022 * height, low, high, color.hex(p.bark));
         case .Flower:
             plant.near = tufts.shape(seed);
             plant.far = tufts.shape(seed);
@@ -618,8 +602,8 @@ tufts.Plant to_cover(Genome g) {
                 vec3.Vec3 top = at.along(vec3.up(), h);
                 plant.near.blade(at, plant.near.any(0, TAU), h, 0.014, 0, 0, 1, low, high, 0.4);
                 plant.near.blade(at, plant.near.any(0, TAU), h * 0.55, 0.03 * wide, 0.4, bow, 2, low, high);
-                star(plant.near, top, vec3.up().along(vec3.from_angles(plant.near.any(0, TAU), 0), 0.3).normalized(), size, 4 + d.form.style % 5, vec(p.bloom), vec(p.heart), 0.3 + float(l.flat) * 0.09);
-                plant.far.leaf(top.along(vec3.right(), -size), top.along(vec3.right(), size), size * 2.0, vec(p.bloom), vec(p.bloom));
+                star(plant.near, top, vec3.up().along(vec3.from_angles(plant.near.any(0, TAU), 0), 0.3).normalized(), size, 4 + d.form.style % 5, color.hex(p.bloom), color.hex(p.heart), 0.3 + float(l.flat) * 0.09);
+                plant.far.leaf(top.along(vec3.right(), -size), top.along(vec3.right(), size), size * 2.0, color.hex(p.bloom), color.hex(p.bloom));
                 plant.far.blade(at, float(i) * 1.6, h, 0.03, 0, 0, 1, low, high);
             }
             plant.fade = 40;
@@ -634,12 +618,12 @@ tufts.Plant to_cover(Genome g) {
 }
 
 // Stems with something thick at their top
-void ears(tufts.Shape s, float height, int count, float radius, vec3.Vec3 low, vec3.Vec3 high, vec3.Vec3 colour) {
+void ears(tufts.Shape s, float height, int count, float radius, color.Color low, color.Color high, color.Color colour) {
     for (int i = 0; i < count; i++) {
         vec3.Vec3 at = s.spot(0.18);
         float h = height * s.any(0.85, 1.1);
         s.blade(at, s.any(0, TAU), h, 0.016, 0, 0, 1, low, high, 0.3);
-        s.spindle(at.along(vec3.up(), h * 0.84), at.along(vec3.up(), h), radius, 5, colour.scale(0.75), colour);
+        s.spindle(at.along(vec3.up(), h * 0.84), at.along(vec3.up(), h), radius, 5, colour.scaled(0.75), colour);
     }
 }
 
@@ -679,28 +663,15 @@ texture.Recipe bark(Genome g) {
 Genome dressed(Genome g, int leaf = -1, int bark = -1) {
     LeafGenes l = genes.decode<LeafGenes>(LEAF, g.leaf);
     if (leaf >= 0) {
-        genes.Rgb c = rgb(leaf);
+        color.Color c = color.hex(leaf);
         genes.ColourGenes h = genes.colour_genes(c, 31);
-        l = l with { hue = h.hue, sat = genes.nearest(vivid(c), 0.10, 0.80, 3), val = genes.nearest(bright(c), 0.22, 0.92, 7) };
+        l = l with { hue = h.hue, sat = genes.nearest(c.vivid(), 0.10, 0.80, 3), val = genes.nearest(c.light(), 0.22, 0.92, 7) };
     }
     if (bark >= 0) {
-        genes.ColourGenes h = genes.colour_genes(rgb(bark), 15);
+        genes.ColourGenes h = genes.colour_genes(color.hex(bark), 15);
         l = l with { bark_hue = h.hue, bark_sat = h.sat, bark_val = h.val };
     }
     return g with { leaf = genes.encode(LEAF, l) };
-}
-
-genes.Rgb rgb(int c) {
-    return genes.Rgb{ float((c >> 16) & 255) / 255.0, float((c >> 8) & 255) / 255.0, float(c & 255) / 255.0 };
-}
-
-float bright(genes.Rgb c) {
-    return max(c.r, max(c.g, c.b));
-}
-
-float vivid(genes.Rgb c) {
-    float most = bright(c);
-    return most <= 0.0 ? 0.0 : (most - min(c.r, min(c.g, c.b))) / most;
 }
 
 // How much its leaves shine by themselves, for g3d.Material.glow: 0 for most
@@ -899,7 +870,7 @@ Genome preset(string name) {
 
 // A plain one of a kind, in two colours
 Genome like(Kind k, int style, int leaf, int bark, int warmth = 8, int water = 8, int autumn = 0, int bloom = 0, int bloom_colour = 0xF0A0C0) {
-    genes.ColourGenes b = genes.colour_genes(rgb(bloom_colour), 15);
+    genes.ColourGenes b = genes.colour_genes(color.hex(bloom_colour), 15);
     Decoded d;
     d.form = FormGenes{ .kind = int(k), .style = style, .height = 8, .trunk = 3, .taper = 1, .angle = 3, .wild = 3, .levels = 1, .spread = 4, .rise = 3, .hang = 2, .flare = 1, .bare = 2, .seed = 5 };
     d.leaf = LeafGenes{ .size = 4, .count = 1, .flat = 3, .long = 3, .wide = 3, .curl = 4, .second = 2, .second_val = 2, .autumn = autumn, .bloom = bloom,
@@ -917,14 +888,6 @@ const string[][] NAMES = [
     ["bush", "broom", "cushion"], ["fern", "tree fern"], ["agave", "tree aloe", "rosette"], ["cactus", "barrel cactus", "organ pipe cactus"],
     ["cluster of mushrooms", "mushroom", "troop of mushrooms"], ["coral", "sea fan", "tube coral"], ["vine", "hanging vine"], ["crystal cluster", "crystal tree", "crystal spire"],
     ["grass"], ["reeds"], ["flowers"], ["dead tree"]];
-const string[] HUES = ["red", "orange", "yellow", "lime", "green", "jade", "cyan", "azure", "blue", "violet", "magenta", "rose"];
-
-string hue_name(float degrees, int sat, int val) {
-    if (sat == 0) return val >= 5 ? "white" : "grey";
-    int at = int(degrees / 30.0 + 0.5) % 12;
-    if (val <= 3 && at == 1) return "brown";
-    return (val <= 2 ? "dark " : "") + HUES[at];
-}
 
 // "tall green umbrella tree with red flowers", "glowing violet crystal spire"
 string describe(Genome g) {
@@ -933,10 +896,11 @@ string describe(Genome g) {
     string[] names = NAMES[d.form.kind];
     string s = d.leaf.glow > 5 ? "glowing " : "";
     s += d.form.height <= 3 ? "small " : d.form.height >= 12 ? "tall " : "";
-    if (k != .Snag) s += hue_name(float(d.leaf.hue) * 11.25, d.leaf.sat, d.leaf.val) + " ";
+    Palette p = palette(d.leaf);
+    if (k != .Snag) s += color.name_of(p.leaf) + " ";
     s += names[k == .Conifer && d.form.style != 3 ? d.form.style % 3 : d.form.style % names.len];
     if (k == .Flower || (d.leaf.bloom > 4 && can_bloom(k) && k != .Reed)) {
-        string colour = d.leaf.bloom_pale == 3 ? "white" : hue_name(float(d.leaf.bloom_hue) * 22.5, 3, 6);
+        string colour = color.name_of(p.bloom);
         s += k == .Flower ? " in " + colour : " with " + colour + (d.leaf.bloom_size % 2 == 1 && k != .Cactus ? " fruit" : " flowers");
     }
     return s;

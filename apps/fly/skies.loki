@@ -5,6 +5,7 @@
 import "std:3d/world";
 import "std:game/weather";
 import "std:vec3";
+import "std:art/color";
 import "sets";
 import "terrain";
 import "biomes";
@@ -137,7 +138,7 @@ bool night() { return w.above.now.air.daylight < 0.3; }
 // Of lakes and seas: blue by day, dark at night, and always something of the sky.
 int water_color() {
     weather.Atmosphere a = w.above.now.air;
-    return weather.mix(weather.mix(0x16305A, 0x34A2D0, a.daylight), a.horizon, 0.22);
+    return color.mix(color.mix(0x16305A, 0x34A2D0, a.daylight), a.horizon, 0.22);
 }
 
 test "each world has a sky" {

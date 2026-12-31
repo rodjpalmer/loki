@@ -20,6 +20,7 @@ import "loki:csg";
 import "loki:math";
 import "loki:texture";
 import "std:art/shiny";
+import "std:art/color";
 import "std:life/genes";
 
 enum Culture {
@@ -642,7 +643,7 @@ csg.Solid[] openings(Mason m, Body b, int side, int floor, float w, float d, csg
 
 // What is cut out of a wall to go through it
 csg.Solid passage(Mason m, Opening o, float w, float h, float deep, float z) {
-    return put(painted(slab(m.w.wall, outline(o, w, h, m.lod), deep), m.w.wall, mix(m.wall, 0x504840, 0.3)), 0, -0.04, z);
+    return put(painted(slab(m.w.wall, outline(o, w, h, m.lod), deep), m.w.wall, color.mix(m.wall, 0x504840, 0.3)), 0, -0.04, z);
 }
 
 // A frame around an opening
@@ -771,7 +772,7 @@ void flat(Mason m, float x, float z, float w, float d, float y) {
     float t = 0.35;
     float up = 0.7;
     string mat = m.w.upper;
-    m.box(m.w.roof == "metal" ? "concrete" : "mud", mix(m.upper, 0x807868, 0.4), x, y, z, w - 0.1, 0.12, d - 0.1);
+    m.box(m.w.roof == "metal" ? "concrete" : "mud", color.mix(m.upper, 0x807868, 0.4), x, y, z, w - 0.1, 0.12, d - 0.1);
     csg.Solid rim = put(cut(csg.box(w + 0.1, up, d + 0.1, mat), csg.box(w - t * 2.0, up * 2.0, d - t * 2.0, mat)), x, y + up * 0.5 - 0.05, z);
     m.keep(rim, mat, m.upper);
     if (m.eaves > 0.05) m.box("trim", m.trim, x, y - 0.25, z, w + 0.2 + m.eaves, 0.25, d + 0.2 + m.eaves);
@@ -874,7 +875,7 @@ void domed(Mason m, float x, float y, float z, float r, bool large) {
 void columns(Mason m, float x0, float z0, float x1, float z1, float y, float h, int n, float r) {
     Column kind = m.column == .None ? .Post : m.column;
     bool bright_ones = m.top == .Curled || kind == .Post || m.w.faith == .Gopuram;
-    int colour = m.p.culture == int(Culture.Cyber) ? m.roof : bright_ones ? m.trim : mix(m.wall, 0xFFFFFF, 0.4);
+    int colour = m.p.culture == int(Culture.Cyber) ? m.roof : bright_ones ? m.trim : color.mix(m.wall, 0xFFFFFF, 0.4);
     for (int i = 0; i < n; i++) {
         float t = n == 1 ? 0.5 : float(i) / (n - 1);
         float x = lerp(x0, x1, t);
@@ -1046,7 +1047,7 @@ void sign(Mason m, float w, float d) {
     if (m.lod > 1) return;
     float y = m.storey * 0.98 + (m.w.stilts > 0.0 ? m.w.stilts : float(m.p.plinth) * 0.22);
     d -= m.batter * m.storey * 2.0;
-    int cloth = genes.packed(genes.hsv(float(m.k.trim_hue) * 22.5, 0.6, 0.75));
+    int cloth = color.hsv(float(m.k.trim_hue) * 22.5, 0.6, 0.75).packed();
     if (m.p.porch < 3) {                                    // an awning
         csg.Solid s = slab("trim", [0.0, 0.0, 0.0, -0.08, 1.3, -0.62, 1.3, -0.54], w * 0.88);
         m.keep(put(turn(s, 0, -90, 0), 0, y - 0.05, d * 0.5 + 0.02), "trim", cloth);
@@ -1069,7 +1070,7 @@ void workshop(Mason m, float w, float d) {
             float a = 25.0 + i * 90.0;
             float reach = h * 0.72;
             csg.Solid arm = csg.union(put(csg.box(0.12, reach, 0.12, "trim"), 0, reach * 0.5, 0), put(csg.box(0.9, reach * 0.78, 0.05, "trim"), 0.45, reach * 0.56, 0));
-            m.keep(put(turn(arm, 0, 0, a), 0, h - 0.4, z), "trim", mix(m.trim, 0xF0E8D8, 0.5));
+            m.keep(put(turn(arm, 0, 0, a), 0, h - 0.4, z), "trim", color.mix(m.trim, 0xF0E8D8, 0.5));
         }
         return;
     }
@@ -1089,7 +1090,7 @@ void barn(Mason m, float w, float d) {
     b.blind = true;
     section(m, b, 0, 1, m.w.upper, m.upper);
     m.keep(put(slab("door", outline(.Square, d * 0.42, b.storey * 0.8, m.lod), 0.16), 0, y, w * 0.5), "door", m.trim);
-    if (m.lod == 0) for (int i = 0; i < 2; i++) m.keep(put(turn(csg.box(d * 0.52, 0.14, 0.1, "trim"), 0, 0, i == 0 ? 60 : -60), 0, y + b.storey * 0.4, w * 0.5 + 0.1), "trim", mix(m.trim, 0xFFFFFF, 0.3));
+    if (m.lod == 0) for (int i = 0; i < 2; i++) m.keep(put(turn(csg.box(d * 0.52, 0.14, 0.1, "trim"), 0, 0, i == 0 ? 60 : -60), 0, y + b.storey * 0.4, w * 0.5 + 0.1), "trim", color.mix(m.trim, 0xFFFFFF, 0.3));
     roof(m, m.top == .Stepped ? .Gable : m.top, 0, 0, top_w(b), top_d(b), top_of(b), 2);
 }
 
@@ -1212,7 +1213,7 @@ void market(Mason m, float w, float d) {
     for (int i = 0; i < n - 1; i++) {                       // stalls, and what they sell
         float x = (float(i) + 0.5) * w * 0.92 / (n - 1) - w * 0.46;
         m.box("board", m.trim, x, 0.15, d * 0.2, 1.7, 0.85, 0.9);
-        for (int k = 0; k < 3; k++) m.box("trim", genes.packed(genes.hsv(m.any(0, 130), 0.7, 0.8)), x + (float(k) - 1.0) * 0.52, 1.0, d * 0.2, 0.42, m.any(0.12, 0.35), 0.6);
+        for (int k = 0; k < 3; k++) m.box("trim", color.hsv(m.any(0, 130), 0.7, 0.8).packed(), x + (float(k) - 1.0) * 0.52, 1.0, d * 0.2, 0.42, m.any(0.12, 0.35), 0.6);
     }
 }
 
@@ -1225,7 +1226,7 @@ void gate(Mason m, float w) {
         if (m.top == .Curled && m.curl > 0.5) roof(m, .Curled, 0, 0, open * 1.7, 1.2, h, 1);
         else {
             m.box("trim", m.trim, 0, h, 0, open * 1.95, 0.45, 0.5);
-            m.box("trim", mix(m.trim, 0x202020, 0.6), 0, h + 0.45, 0, open * 2.1, 0.2, 0.65);
+            m.box("trim", color.mix(m.trim, 0x202020, 0.6), 0, h + 0.45, 0, open * 2.1, 0.2, 0.65);
         }
         return;
     }
@@ -1522,7 +1523,7 @@ void stupa(Mason m, float w) {
     for (int i = 0; i < 3; i++) m.box(m.w.base, i == 1 ? m.trim : m.base, 0, i == 0 ? -1.0 : i * 0.7, 0, w * (1.35 - i * 0.15), i == 0 ? 1.7 : 0.7, w * (1.35 - i * 0.15));
     float y = 2.1;
     float[] bell = [0.0, 0.0, r, 0.0, r * 1.02, r * 0.25, r * 0.95, r * 0.6, r * 0.7, r * 0.95, r * 0.34, r * 1.12, 0.0, r * 1.14];
-    m.keep(put(csg.rotate_extrude(bell, 360.0, m.lod == 0 ? 20 : 10, "plaster"), 0, y, 0), "plaster" + SOFT, mix(m.wall, 0xFFFFFF, 0.5));
+    m.keep(put(csg.rotate_extrude(bell, 360.0, m.lod == 0 ? 20 : 10, "plaster"), 0, y, 0), "plaster" + SOFT, color.mix(m.wall, 0xFFFFFF, 0.5));
     y += r * 1.1;
     m.box("trim", 0xD8A838, 0, y, 0, r * 0.62, r * 0.38, r * 0.62);
     if (m.lod == 0) for (int side = 0; side < 4; side++) {             // eyes that see all
@@ -1636,7 +1637,7 @@ void spires(Mason m, float w) {
         if (m.lod < 2) for (int k = 0; k < 6; k++) {        // tall windows
             float b = TAU * (float(k) + 0.5) / 6.0;
             csg.Solid pane = turn(slab("lit", outline(m.window == .Band ? .Pointed : m.window, s * 0.32, up * 0.3, 1), 0.2), 0, b * 180.0 / PI, 0);
-            m.keep(put(pane, x + sin(b) * s * 0.88, y + up * 0.14, z + cos(b) * s * 0.88), "lit", mix(m.glow, 0xFFFFFF, 0.4));
+            m.keep(put(pane, x + sin(b) * s * 0.88, y + up * 0.14, z + cos(b) * s * 0.88), "lit", color.mix(m.glow, 0xFFFFFF, 0.4));
         }
     }
     m.keep(put(slab("door", outline(.Pointed, w * 0.13, w * 0.24, m.lod), 0.5), 0, y, w * 0.32 + r * 0.72), "door", m.trim);
@@ -1646,15 +1647,6 @@ void spires(Mason m, float w) {
 // All of it
 // ---------------------------------------------------------------------------
 
-int mix(int a, int b, float t) {
-    int c = 0;
-    for (int shift = 0; shift < 24; shift += 8) {
-        float from = float((a >> shift) & 255);
-        c += genes.clampi(int(from + (float((b >> shift) & 255) - from) * t + 0.5), 0, 255) << shift;
-    }
-    return c;
-}
-
 Mason mason(Genome g, int lod, bool rooms) {
     Decoded d = decode(g);
     PlanGenes p = d.plan;
@@ -1663,15 +1655,15 @@ Mason mason(Genome g, int lod, bool rooms) {
     Ways w = WAYS[p.culture];
     if (k.wall > 8) { w.wall = WALLS[k.wall - 9]; w.upper = w.wall; }
     float light = genes.span(k.light, 3, 0.86, 1.08);
-    int wall = k.wall_paint < 6 ? w.walls[k.wall_paint % 3] : genes.packed(genes.colour(k.wall_hue, 31, k.wall_sat, k.wall_val));
-    int upper = w.upper == w.wall ? wall : k.wall_paint < 6 ? w.walls[1] : mix(wall, 0xFFFFFF, 0.3);
+    int wall = k.wall_paint < 6 ? w.walls[k.wall_paint % 3] : genes.colour(k.wall_hue, 31, k.wall_sat, k.wall_val).packed();
+    int upper = w.upper == w.wall ? wall : k.wall_paint < 6 ? w.walls[1] : color.mix(wall, 0xFFFFFF, 0.3);
     if (w.upper == "board" && w.upper != w.wall) upper = w.trims[k.trim_paint % 3];
     Mason m = Mason{
         .p = p, .s = s, .k = k, .w = w, .rng = math.rng(p.seed * 7919 + 11), .lod = lod, .rooms = rooms, .done = [], .lamps = [],
-        .wall = bright(wall, light), .upper = bright(upper, light),
-        .roof = bright(k.roof_paint < 6 ? w.roofs[k.roof_paint % 3] : genes.packed(genes.colour(k.roof_hue, 31, k.roof_sat, k.roof_val)), light),
-        .trim = k.trim_paint < 6 ? w.trims[k.trim_paint % 3] : genes.packed(genes.hsv(float(k.trim_hue) * 22.5, 0.6, 0.7)),
-        .base = w.base == w.wall ? bright(wall, light * 0.86) : 0xA8A298, .glow = genes.packed(genes.hsv(float(k.glow_hue) * 11.25, 0.75, 1.0)),
+        .wall = color.bright(wall, light), .upper = color.bright(upper, light),
+        .roof = color.bright(k.roof_paint < 6 ? w.roofs[k.roof_paint % 3] : genes.colour(k.roof_hue, 31, k.roof_sat, k.roof_val).packed(), light),
+        .trim = k.trim_paint < 6 ? w.trims[k.trim_paint % 3] : color.hsv(float(k.trim_hue) * 22.5, 0.6, 0.7).packed(),
+        .base = w.base == w.wall ? color.bright(wall, light * 0.86) : 0xA8A298, .glow = color.hsv(float(k.glow_hue) * 11.25, 0.75, 1.0).packed(),
         .top = s.roof <= 5 ? w.top : Roof(s.roof - 6), .window = s.window <= 8 ? w.window : Opening(s.window - 9), .column = s.columns <= 3 ? w.column : Column(s.columns - 4),
         .dome = s.dome <= 2 ? w.dome : Dome(s.dome - 3), .storey = w.storey * knob(p.storey, 7, 0.86, 1.22), .pitch = w.pitch * knob(s.pitch, 7, 0.75, 1.3),
         .eaves = w.eaves * knob(s.eaves, 7, 0.6, 1.5), .curl = w.curl * knob(s.curl, 7, 0.5, 1.7), .batter = w.batter * knob(s.batter, 3, 0.6, 1.4), .grow = knob(p.rise, 7, 0.75, 1.4)
@@ -1681,10 +1673,6 @@ Mason mason(Genome g, int lod, bool rooms) {
         if (m.top == .Curled) { m.curl = 0.8; m.eaves = max(m.eaves, 0.8); }
     }
     return m;
-}
-
-int bright(int c, float k) {
-    return k <= 1.0 ? mix(0, c, k) : mix(c, 0xFFFFFF, k - 1.0);
 }
 
 // lod: 0 near, 1, 2 far. rooms: with floors and open doors and windows, to walk in. solids: keeps them
@@ -1797,7 +1785,7 @@ void ruined(Mason m) {
     float wide = 0.0;
     for (csg.Solid s : m.done) { high = max(high, s.max_y); wide = max(wide, max(s.max_x, s.max_z)); }
     float left = m.k.ruin == 6 ? 0.62 : 0.38;
-    csg.Solid sky = put(turn(painted(csg.box(wide * 8.0, high * 4.0, wide * 8.0, "rubble"), "rubble", mix(m.wall, 0x605850, 0.4)), m.any(-16, 16), m.any(0, 90), m.any(-20, 20)), 0, high * left + high * 2.0, 0);
+    csg.Solid sky = put(turn(painted(csg.box(wide * 8.0, high * 4.0, wide * 8.0, "rubble"), "rubble", color.mix(m.wall, 0x605850, 0.4)), m.any(-16, 16), m.any(0, 90), m.any(-20, 20)), 0, high * left + high * 2.0, 0);
     csg.Solid[] kept = [];
     for (csg.Solid s : m.done) {
         if (s.max_y < high * left * 0.4) { kept.push(s); continue; }

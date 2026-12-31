@@ -7,6 +7,7 @@ import "sdl:textures";
 import "sdl:effects";
 import "loki:texture";
 import "std:art/shiny";
+import "std:art/color";
 import "loki:math";
 import "std:vec3";
 import "std:spline";
@@ -19,10 +20,8 @@ import "race";
 const int TRAIL = 14;
 const float FAR = 3200;
 
-struct Tint { int r, g, b; }
-
 class Look {                    // of one ship
-    Tint tint;
+    int tint;
     g3d.Mesh hull;
     vec3.Vec3[] trail;          // where its engines were, newest last
     float trail_wait;
@@ -33,10 +32,10 @@ class Look {                    // of one ship
 struct Spark {
     vec3.Vec3 pos, vel;
     float life, full, size;
-    Tint tint;
+    int tint;
 }
 
-struct Blast { vec3.Vec3 pos; vec3.Vec3 up; float age; float size; Tint tint; }
+struct Blast { vec3.Vec3 pos; vec3.Vec3 up; float age; float size; int tint; }
 
 Look[] looks;
 Spark[] sparks;
@@ -84,13 +83,13 @@ const float LAND = 9000;
 const float LAND_TILE = 180;    // three cells of the lines on the ground
 vec3.Vec3[] crystals;
 
-Tint[] TINTS() {
-    return [Tint{255, 120, 30}, Tint{60, 170, 255}, Tint{190, 80, 255}, Tint{70, 235, 130}, Tint{255, 60, 90}, Tint{250, 220, 70}];
+int[] TINTS() {
+    return [0xFF781E, 0x3CAAFF, 0xBE50FF, 0x46EB82, 0xFF3C5A, 0xFADC46];
 }
-Tint tint_of(int ship) { return ship >= 0 ? looks[ship].tint : Tint{255, 230, 180}; }
+int tint_of(int ship) { return ship >= 0 ? looks[ship].tint : 0xFFE6B4; }
 
-g3d.Material shining(Tint t, int alpha = 255) {
-    return g3d.material(t.r, t.g, t.b) with { unlit = true, a = alpha };
+g3d.Material shining(int t, int alpha = 255) {
+    return g3d.material(color.red(t), color.green(t), color.blue(t)) with { unlit = true, a = alpha };
 }
 
 // ---------------------------------------------------------------------------
@@ -155,7 +154,7 @@ void! init() {
     lit = g3d.material(255, 255, 255);
     lit.specular = 0.5;
     try make_materials();
-    glow = shining(Tint{255, 255, 255});
+    glow = shining(0xFFFFFF);
     w = try world.world(weather.synthwave());
     w.shadow_size = 160;
     w.shadow_ahead = 62;
@@ -175,7 +174,7 @@ void! init() {
     make_track();
     make_pads();
     make_land();
-    for (Tint t : TINTS()) {
+    for (int t : TINTS()) {
         Look l = Look{.tint = t};
         l.hull = make_ship(t);
         looks.push(l);
@@ -439,13 +438,13 @@ void tower(g3d.Builder b, vec3.Vec3 foot, float height, float half) {
 
 // Bands of lit windows round a tower, and a rim of light on its roof.
 void lights(g3d.Builder b, float x, float z, float half, float height) {
-    Tint[] colours = [Tint{255, 90, 200}, Tint{70, 215, 255}, Tint{255, 190, 90}, Tint{130, 110, 255}];
-    Tint t = colours[dice.next_int(0, colours.len - 1)];
+    int[] colours = [0xFF5AC8, 0x46D7FF, 0xFFBE5A, 0x826EFF];
+    int t = colours[dice.next_int(0, colours.len - 1)];
     float out = half + 0.15;
     float y = dice.next_range(8, 16);
     while (y < height - 4) {
         float dim = dice.next_range(0.25, 0.85);
-        b.color(int(float(t.r) * dim), int(float(t.g) * dim), int(float(t.b) * dim));
+        b.color(int(float(color.red(t)) * dim), int(float(color.green(t)) * dim), int(float(color.blue(t)) * dim));
         float tall = dice.next_range(0.8, 2.2);
         float x0 = x - out * dice.next_range(0.3, 0.95); float x1 = x + out * dice.next_range(0.3, 0.95);
         float z0 = z - out * dice.next_range(0.3, 0.95); float z1 = z + out * dice.next_range(0.3, 0.95);
@@ -455,7 +454,7 @@ void lights(g3d.Builder b, float x, float z, float half, float height) {
         b.quad(x - out, y, z0, x - out, y, z1, x - out, y + tall, z1, x - out, y + tall, z0);
         y += dice.next_range(5, 15);
     }
-    b.color(t.r, t.g, t.b);
+    b.color(color.red(t), color.green(t), color.blue(t));
     y = height - 1;
     b.quad(x - out, y, z + out, x + out, y, z + out, x + out, y + 1.2, z + out, x - out, y + 1.2, z + out);
     b.quad(x + out, y, z - out, x - out, y, z - out, x - out, y + 1.2, z - out, x + out, y + 1.2, z - out);
@@ -505,13 +504,13 @@ void pair(g3d.Builder b, Slab f, Slab g) {
 }
 
 // Two prongs, a slim body between them and fins: 7 long, facing -z.
-g3d.Mesh make_ship(Tint t) {
+g3d.Mesh make_ship(int t) {
     g3d.Builder b = g3d.Builder{};
-    int dr = t.r / 3; int dg = t.g / 3; int db = t.b / 3;
+    int dr = color.red(t) / 3; int dg = color.green(t) / 3; int db = color.blue(t) / 3;
     b.color(168, 172, 190);
     block(b, Slab{-0.12, 0.12, -0.08, 0.05, -3.9}, Slab{-0.5, 0.5, -0.24, 0.34, -1.1});
     block(b, Slab{-0.5, 0.5, -0.24, 0.34, -1.1}, Slab{-0.66, 0.66, -0.28, 0.42, 2.3});
-    b.color(t.r, t.g, t.b);
+    b.color(color.red(t), color.green(t), color.blue(t));
     pair(b, Slab{1.12, 1.3, -0.26, -0.14, -3.1}, Slab{0.95, 1.75, -0.36, 0.14, 0.2});
     pair(b, Slab{0.95, 1.75, -0.36, 0.14, 0.2}, Slab{1.0, 1.7, -0.32, 0.16, 2.7});
     block(b, Slab{-0.09, 0.09, 0.3, 0.36, -2.0}, Slab{-0.14, 0.14, 0.42, 0.5, 2.3});
@@ -555,7 +554,7 @@ void draw_ship(race.Ship s, float dt) {
     for (float side : [-1.35, 1.35]) {
         vec3.Vec3 at = f.pos.along(f.right, side).along(f.up, -0.08).along(back, 2.9 + length / 2);
         g3d.Transform t = placed(at, f.up, back) with { sx = 0.24, sy = length, sz = 0.24 };
-        g3d.draw(cone, t, shining(s.boosting || s.turbo_time > 0 ? Tint{255, 245, 200} : Tint{150, 225, 255}));
+        g3d.draw(cone, t, shining(s.boosting || s.turbo_time > 0 ? 0xFFF5C8 : 0x96E1FF));
     }
 }
 
@@ -576,7 +575,7 @@ void draw_ship_glow(race.Ship s) {
     if (s.alive() && s.shield_time > 0) {
         vec3.Vec3 p = race.position(s);
         g3d.Transform t = placed(p, race.frame_of(s).forward, vec3.up()) with { sx = 2.9, sy = 1.9, sz = 4.8 };
-        g3d.draw(ball, t, shining(Tint{90, 210, 255}, 50 + int(l.flash * 120) + int(sin(clock * 9) * 12)));
+        g3d.draw(ball, t, shining(0x5AD2FF, 50 + int(l.flash * 120) + int(sin(clock * 9) * 12)));
     }
 }
 
@@ -584,13 +583,13 @@ void draw_ship_glow(race.Ship s) {
 // Effects
 // ---------------------------------------------------------------------------
 
-void burst(vec3.Vec3 pos, int count, float speed, float size, Tint t, vec3.Vec3 drift) {
+void burst(vec3.Vec3 pos, int count, float speed, float size, int t, vec3.Vec3 drift) {
     if (fancy) {
         // on the GPU they cost next to nothing: more and finer ones
         throw(effects.Burst{
             .x = pos.x, .y = pos.y, .z = pos.z, .vx = drift.x, .vy = drift.y + speed * 0.4, .vz = drift.z,
             .spread = speed * 1.3, .gravity = 26, .drag = 1.6, .life = 1, .count = count * 6, .size = size * 0.45,
-            .stretch = 0.03, .r = t.r, .g = t.g, .b = t.b, .light = true, .seed = dice.next_int(1, 60000),
+            .stretch = 0.03, .r = color.red(t), .g = color.green(t), .b = color.blue(t), .light = true, .seed = dice.next_int(1, 60000),
         });
         return;
     }
@@ -621,19 +620,19 @@ void happened(race.Event e) {
     }
     switch (e.what) {
         case .Hit:
-            burst(e.pos, 10, 14, 0.25, Tint{255, 220, 120}, drift);
+            burst(e.pos, 10, 14, 0.25, 0xFFDC78, drift);
             if (e.ship >= 0) looks[e.ship].flash = 1;
         case .Explosion:
             if (fancy) smoke(e.pos, drift.scale(0.3));
-            burst(e.pos, 36, 26, 0.55, Tint{255, 150, 50}, drift.scale(0.5));
+            burst(e.pos, 36, 26, 0.55, 0xFF9632, drift.scale(0.5));
             burst(e.pos, 16, 16, 0.4, tint_of(e.ship), drift.scale(0.5));
-            blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 15 * e.force, .tint = Tint{255, 170, 80}});
+            blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 15 * e.force, .tint = 0xFFAA50});
             if (e.ship >= 0) looks[e.ship].flash = 1;
-        case .Wall: burst(e.pos, int(4 + e.force * 16), 9, 0.16, Tint{255, 210, 130}, drift);
-        case .Bump: burst(e.pos, 8, 10, 0.16, Tint{255, 240, 200}, drift);
-        case .Land: burst(e.pos, 8, 8, 0.2, Tint{150, 200, 255}, drift);
-        case .Pickup: blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 5, .tint = Tint{255, 90, 210}});
-        case .Respawn: blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 9, .tint = Tint{90, 210, 255}});
+        case .Wall: burst(e.pos, int(4 + e.force * 16), 9, 0.16, 0xFFD282, drift);
+        case .Bump: burst(e.pos, 8, 10, 0.16, 0xFFF0C8, drift);
+        case .Land: burst(e.pos, 8, 8, 0.2, 0x96C8FF, drift);
+        case .Pickup: blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 5, .tint = 0xFF5AD2});
+        case .Respawn: blasts.push(Blast{.pos = e.pos, .up = vec3.up(), .size = 9, .tint = 0x5AD2FF});
     }
 }
 
@@ -681,7 +680,7 @@ void update(float dt) {
             l.trail[l.trail.len - 1] = at;
         }
         if (s.grind > 0.9 && s.ahead > 20 && dice.next_float() < 0.5) {
-            burst(f.offset(s.side + sign(s.side) * 2, s.height), 2, 7, 0.14, Tint{255, 200, 110}, f.forward.scale(s.ahead * 0.5));
+            burst(f.offset(s.side + sign(s.side) * 2, s.height), 2, 7, 0.14, 0xFFC86E, f.forward.scale(s.ahead * 0.5));
         }
     }
 }
@@ -746,7 +745,7 @@ void draw(g3d.Camera cam, int watched, float dt, bool paused) {
     a.light = 0xFFAABE;
     a.ambient = 0x7869AF;
     a.ambient_power = (fancy ? 0.75 : 1.0) * evening;
-    a.fog = weather.mix(0x5C1E68, a.horizon, 0.2);
+    a.fog = color.mix(0x5C1E68, a.horizon, 0.2);
     w.above.now.air = a;
     w.render(cam, parts);
 }
@@ -758,7 +757,7 @@ float step;
 
 void draw_lights() {
     weather.Atmosphere a = w.above.now.air;
-    g3d.fog(sky.red(a.fog), sky.green(a.fog), sky.blue(a.fog), 260, w.above.fog_end());
+    g3d.fog(color.red(a.fog), color.green(a.fog), color.blue(a.fog), 260, w.above.fog_end());
     lamps(of_ship);
 }
 
@@ -784,12 +783,12 @@ void draw_solid() {
     g3d.draw(road, g3d.Transform{}, paved.get());
     g3d.draw(neon, g3d.Transform{}, glow);
     float pulse = 0.6 + 0.4 * sin(clock * 7);
-    g3d.draw(speed_pads, g3d.Transform{}, shining(Tint{int(20 + 60 * pulse), int(150 + 100 * pulse), 255}));
-    g3d.draw(weapon_pads, g3d.Transform{}, shining(Tint{255, int(40 + 60 * pulse), int(170 + 50 * pulse)}));
+    g3d.draw(speed_pads, g3d.Transform{}, shining(color.rgb(int(20 + 60 * pulse), int(150 + 100 * pulse), 255).packed()));
+    g3d.draw(weapon_pads, g3d.Transform{}, shining(color.rgb(255, int(40 + 60 * pulse), int(170 + 50 * pulse)).packed()));
 
     draw_gates();
     for (int i, vec3.Vec3 p : crystals) {
-        Tint t = looks[i % looks.len].tint;
+        int t = looks[i % looks.len].tint;
         g3d.draw(crystal, g3d.Transform{.x = p.x, .y = p.y + sin(clock + float(i)) * 1.5, .z = p.z, .yaw = clock * 40 + float(i) * 50, .sx = 1.6, .sy = 3.4, .sz = 1.6}, shining(t));
     }
 
@@ -822,7 +821,7 @@ void draw_gates() {
             spline.Frame f = track.path.at(from * track.path.length + float(i) * 22);
             // lights that run along with you
             float on = wrap(clock * 1.6 - float(i) / 9, 0, 1);
-            Tint t = Tint{int(lerp(255, 90, on)), int(lerp(110, 40, on)), int(lerp(235, 190, on))};
+            int t = color.rgb(int(lerp(255, 90, on)), int(lerp(110, 40, on)), int(lerp(235, 190, on))).packed();
             // a torus lies flat: its top has to point along the track
             g3d.draw(gate, placed(f.offset(0, 2), f.up, f.forward), shining(t));
         }
@@ -833,23 +832,23 @@ void draw_shot(race.Shot b) {
     spline.Frame f = track.path.at(b.distance);
     vec3.Vec3 p = f.offset(b.side, b.height);
     g3d.Transform t = placed(p, f.forward, f.up);
-    Tint mine = tint_of(b.owner);
+    int mine = tint_of(b.owner);
     switch! (b.what) {
         case .Bolt:
             t.sx = 0.22; t.sy = 0.22; t.sz = 6;
             g3d.draw(cube, t, shining(mine));
         case .Missile:
             t.sx = 0.4; t.sy = 0.4; t.sz = 2.4;
-            g3d.draw(cube, t, shining(Tint{255, 250, 230}));
+            g3d.draw(cube, t, shining(0xFFFAE6));
             g3d.Transform fire = placed(p.along(f.forward, -3), f.up, f.forward.negated()) with { sx = 0.5, sy = 3.6, sz = 0.5 };
-            g3d.draw(cone, fire, shining(Tint{255, 160, 60}));
+            g3d.draw(cone, fire, shining(0xFFA03C));
         case .Mine:
             bool armed = b.age > race.MINE_ARMED;
             t.yaw += clock * 160;
             t.scale = 1.1;
-            g3d.draw(crystal, t, shining(armed && int(clock * 8) % 2 == 0 ? Tint{255, 255, 255} : Tint{255, 50, 60}));
+            g3d.draw(crystal, t, shining(armed && int(clock * 8) % 2 == 0 ? 0xFFFFFF : 0xFF323C));
             g3d.Transform halo = placed(p, f.forward, f.up) with { scale = 1.9 };
-            g3d.draw(shock, halo, shining(Tint{255, 60, 70}));
+            g3d.draw(shock, halo, shining(0xFF3C46));
     }
 }
 
@@ -858,7 +857,7 @@ void lamps(int watched) {
     int left = 8;
     for (Blast b : blasts) {
         if (left <= 4) break;
-        g3d.point_light(b.pos.x, b.pos.y + 1, b.pos.z, b.tint.r, b.tint.g, b.tint.b, 4 * (1 - b.age / 0.55), 55);
+        g3d.point_light(b.pos.x, b.pos.y + 1, b.pos.z, color.red(b.tint), color.green(b.tint), color.blue(b.tint), 4 * (1 - b.age / 0.55), 55);
         left--;
     }
     race.Ship me = race.ships[watched];
@@ -867,16 +866,16 @@ void lamps(int watched) {
         if (!s.alive() || abs(track.path.gap(me.distance, s.distance)) > 150) continue;
         spline.Frame f = race.frame_of(s);
         vec3.Vec3 p = f.offset(s.side, s.height).along(f.forward, -4);
-        Tint t = looks[s.id].tint;
-        g3d.point_light(p.x, p.y, p.z, t.r, t.g, t.b, 0.9 + looks[s.id].flame * 0.35, 20);
+        int t = looks[s.id].tint;
+        g3d.point_light(p.x, p.y, p.z, color.red(t), color.green(t), color.blue(t), 0.9 + looks[s.id].flame * 0.35, 20);
         left--;
     }
     for (race.Shot b : race.shots) {
         if (left <= 0) break;
         if (b.what == race.What.Mine || abs(track.path.gap(me.distance, b.distance)) > 200) continue;
         vec3.Vec3 p = race.shot_position(b);
-        Tint t = tint_of(b.owner);
-        g3d.point_light(p.x, p.y, p.z, t.r, t.g, t.b, 2, 22);
+        int t = tint_of(b.owner);
+        g3d.point_light(p.x, p.y, p.z, color.red(t), color.green(t), color.blue(t), 2, 22);
         left--;
     }
 }

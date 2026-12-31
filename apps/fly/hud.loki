@@ -13,6 +13,7 @@ import "sound";
 import "look";
 import "sets";
 import "std:art/font";
+import "std:art/color";
 import "std:game/weather";
 import "skies";
 import "std:art/shiny";
@@ -165,11 +166,10 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
             if (look.map_colors.len > 0 && (terrain.has_water(cfg.theme) || cfg.theme == .Random)) {
                 // a set: the colours of its textures
                 float h = terrain.terrain_height(wx, wz, cfg);
-                look.Tint c = look.map_colors[(h < wl) ? 3 : (h < wl + 1.8) ? 2 : (h / hs > 16.0) ? 0 : 1];
+                int c = look.map_colors[(h < wl) ? 3 : (h < wl + 1.8) ? 2 : (h / hs > 16.0) ? 0 : 1];
                 float shade = (h < wl) ? 1.0 : clamp(0.7 + (h - max(wl, 0.0)) / (30.0 * hs) * 0.6, 0.6, 1.4);
-                r = int(clamp(c.r * shade, 0.0, 255.0));
-                g = int(clamp(c.g * shade, 0.0, 255.0));
-                b = int(clamp(c.b * shade, 0.0, 255.0));
+                c = color.scaled(c, shade);
+                r = color.red(c); g = color.green(c); b = color.blue(c);
             }
             set_color(r, g, b, 255);
             fill_rect(float(i) * cell_px, float(j) * cell_px, cell_px + 0.5, cell_px + 0.5);

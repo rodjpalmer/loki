@@ -15,6 +15,7 @@ import "sdl:textures";          // makes pictures from recipes: there are no ima
 import "std:game/actions";
 import "std:2d/camera2d";
 import "std:art/font";
+import "std:art/color";
 import "std:audio/mixer";
 import "std:2d/particles2d";
 import "std:2d/popups";
@@ -240,7 +241,7 @@ void spawn_ball(vec2.Vec2 pos) {
         .pos = pos,
         .vel = {cos(angle) * speed, sin(angle) * speed},
         .half = 6 + rand() * 11,
-        .look = rand_int(0, 3), .color = sprites.hsv(rand(), 0.55, 1),
+        .look = rand_int(0, 3), .color = color.hsv(rand() * 360, 0.55, 1).packed(),
     });
 }
 

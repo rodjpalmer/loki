@@ -89,7 +89,7 @@ float size = genes.span(genes.decode<Leaf>(LEAF, child).size, 15, 0.2, 1.5);
 | `T[] evolve<T>(T[] pop, float(T) score, T(T, T) breed, rng, elite = 2)` | the next generation of anything |
 | `string to_hex(c)`, `u64[]! from_hex(s, int count)`, `to_acgt`, `from_acgt` | as text, for any number of chromosomes |
 | `float share(v, most)`, `span(v, most, lo, hi)`, `int nearest(x, lo, hi, most)` | a gene as 0 to 1, as a size, and back |
-| `Rgb colour(hue, hue_most, sat, val)`, `ColourGenes colour_genes(c, hue_most)`, `hsv(h, s, v)`, `int packed(c)` | the colours that all kinds of life share, and `0xRRGGBB` |
+| `color.Color colour(hue, hue_most, sat, val)`, `ColourGenes colour_genes(c, hue_most)` | the colours that all kinds of life share, of [`std:art/color`](art.md#stdartcolor) |
 
 ## `std:life/fauna_genes`
 
@@ -123,8 +123,8 @@ People, sculpted with `loki:sdf` onto a skeleton of `std:3d/rig`. It needs no SD
 ```c
 humanoid.Human h = humanoid.from_name("guard");
 humanoid.Human own = humanoid.build(humanoid.Spec{ .height = 1.70, .frame = .Feminine, .hair = .Bun, .garment = .Dress,
-    .fabric = .Checked, .trim = .Shawl, .skin = humanoid.rgb(214, 160, 128), .hair_color = humanoid.rgb(90, 50, 30),
-    .eye_color = humanoid.rgb(80, 110, 80), .garment_color = humanoid.rgb(70, 96, 120), .accent = humanoid.rgb(200, 180, 140) });
+    .fabric = .Checked, .trim = .Shawl, .skin = color.rgb(214, 160, 128), .hair_color = color.rgb(90, 50, 30),
+    .eye_color = color.rgb(80, 110, 80), .garment_color = color.rgb(70, 96, 120), .accent = color.rgb(200, 180, 140) });
 ```
 
 | API | Notes |
@@ -348,7 +348,6 @@ The shapes that ground cover is made of, without a window: `Plant` and `Shape`, 
 | `class Plant` | meshes `near` and `far`, and how it stands: `each`, `small`, `big`, `fade`, `sway`, `vary`, `sink`, `glow` |
 | `Shape tuft(seed, blades, radius, height, width, bow, parts, low, high)` | blades of different sizes |
 | `Shape shape(seed)` | an empty one, with `blade(...)`, `leaf(...)`, `spindle(...)`, `corner(...)`, `face(...)` |
-| `Vec3 rgb(r, g, b)` | a colour from 0 to 255 |
 
 ## `std:life/foliage`
 

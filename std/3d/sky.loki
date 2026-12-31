@@ -22,6 +22,7 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:effects";
 import "std:vec3";
+import "std:art/color";
 import "std:game/weather";
 import "std:audio/mixer";
 import "std:life/foliage";
@@ -58,7 +59,7 @@ class Sky {
         weather.Atmosphere a = now.air;
         g3d.draw_sky(look, time);
         light(fancy);
-        g3d.fog(red(a.fog), green(a.fog), blue(a.fog), fog_start(), fog_end());
+        g3d.fog(color.red(a.fog), color.green(a.fog), color.blue(a.fog), fog_start(), fog_end());
         if (!fancy) return;
         g3d.environment(around.texture);
         g3d.wet(a.wetness, a.puddles * 0.6);
@@ -74,9 +75,9 @@ class Sky {
             // for a moment lightning is the brightest light there is
             d = a.flash_dir.scale(-1);
             g3d.sun(d.x, min(d.y, -0.3), d.z, 200, 214, 255, flash * sun_gain);
-        } else g3d.sun(d.x, d.y, d.z, red(a.light), green(a.light), blue(a.light), a.light_power * sun_gain);
-        int c = weather.mix(a.ambient, 0xC0CCFF, min(a.flash * 0.6, 1));
-        g3d.ambient(red(c), green(c), blue(c), (a.ambient_power + a.flash * 0.9) * ambient_gain);
+        } else g3d.sun(d.x, d.y, d.z, color.red(a.light), color.green(a.light), color.blue(a.light), a.light_power * sun_gain);
+        int c = color.mix(a.ambient, 0xC0CCFF, min(a.flash * 0.6, 1));
+        g3d.ambient(color.red(c), color.green(c), color.blue(c), (a.ambient_power + a.flash * 0.9) * ambient_gain);
     }
     float fog_end() { return far * lerp(1.0, murk, now.air.fog_amount); }
     float fog_start() { return fog_end() * lerp(0.42, 0.02, now.air.fog_amount); }
@@ -119,7 +120,7 @@ class Sky {
         if (now.strikes.len == 0) return;
         weather.Atmosphere a = now.air;
         // they shine through rain that hides everything else
-        g3d.fog(red(a.fog), green(a.fog), blue(a.fog), 100, 1200);
+        g3d.fog(color.red(a.fog), color.green(a.fog), color.blue(a.fog), 100, 1200);
         for (weather.Strike s : now.strikes) {
             if (!s.ground || s.age > s.lasts) continue;
             if (bolts.len == 0) make_bolts();
@@ -130,7 +131,7 @@ class Sky {
             spark.a = int(clamp(255 * (1 - (s.age / s.lasts - 0.7) / 0.3), 0, 254));
             g3d.draw(bolts[s.shape % BOLTS], g3d.Transform{.x = s.pos.x, .y = s.pos.y - 12, .z = s.pos.z, .yaw = float(s.shape % 360), .scale = tall}, spark);
         }
-        g3d.fog(red(a.fog), green(a.fog), blue(a.fog), fog_start(), fog_end());
+        g3d.fog(color.red(a.fog), color.green(a.fog), color.blue(a.fog), fog_start(), fog_end());
     }
     void make_bolts() {
         for (int i = 0; i < BOLTS; i++) bolts.push(bolt(i + 1));
@@ -148,19 +149,15 @@ class Sky {
     }
 }
 
-int red(int c)   { return c >> 16 & 255; }
-int green(int c) { return c >> 8 & 255; }
-int blue(int c)  { return c & 255; }
-
 // What an hour of a climate looks like, into a g3d.Sky.
 void dress(g3d.Sky s, weather.Climate k, weather.Atmosphere a) {
     s.zenith = a.zenith; s.horizon = a.horizon; s.ground = a.ground;
     s.haze = lerp(0.42, 1.0, a.fog_amount);
     // in thick fog nothing is left of the sky and its clouds but a little light from above
     float thick = a.fog_amount * a.fog_amount;
-    s.zenith = weather.mix(a.zenith, a.horizon, thick * 0.75);
+    s.zenith = color.mix(a.zenith, a.horizon, thick * 0.75);
     s.sun = a.sun;
-    s.glow = weather.mix(a.sun, a.horizon, 0.7 * k.stripes);
+    s.glow = color.mix(a.sun, a.horizon, 0.7 * k.stripes);
     s.sun_dx = a.sun_dir.x; s.sun_dy = a.sun_dir.y; s.sun_dz = a.sun_dir.z;
     s.sun_size = k.sun_size * (1 - math.smoothstep(0.3, 0.9, a.fog_amount));
     s.sun_glow = k.sun_glow * math.smoothstep(-0.28, 0.02, a.sun_height) * (1 - a.clouds * a.clouds * 0.75);
@@ -172,7 +169,7 @@ void dress(g3d.Sky s, weather.Climate k, weather.Atmosphere a) {
     s.stars = a.stars;
     s.nebula = k.nebula * a.stars;
     s.nebula_color = k.nebula_color;
-    s.clouds = a.clouds; s.cloud = weather.mix(a.cloud, a.horizon, thick * 0.88); s.cloud_shade = weather.mix(a.shade, a.horizon, thick * 0.88);
+    s.clouds = a.clouds; s.cloud = color.mix(a.cloud, a.horizon, thick * 0.88); s.cloud_shade = color.mix(a.shade, a.horizon, thick * 0.88);
     s.cloud_x = a.cloud_x; s.cloud_z = a.cloud_z;
     if (k.closed) { s.sun_size = 0; s.sun_glow = 0; s.moon_size = 0; }
     s.flash = a.flash; s.flash_x = a.flash_dir.x; s.flash_y = a.flash_dir.y; s.flash_z = a.flash_dir.z;

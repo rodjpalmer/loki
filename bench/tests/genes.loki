@@ -146,7 +146,7 @@ test "colours and sizes find their genes again" {
         assert(g.val == val && g.sat == sat && g.hue == hue, string([hue, sat, val]));
     }
     for (int v = 0; v < 16; v++) assert(genes.nearest(genes.span(v, 15, 0.4, 1.9), 0.4, 1.9, 15) == v);
-    assert(genes.packed(genes.hsv(120.0, 1.0, 1.0)) == 0x00FF00 && genes.packed(genes.hsv(-60.0, 1.0, 1.0)) == 0xFF00FF);
+    assert(genes.colour(0, 31, 3, 7).name() == "red" && genes.colour(11, 31, 3, 2).name() == "dark green");
 }
 
 test "evolution gets where the score points" {

@@ -15,6 +15,7 @@ import "loki:math";
 import "loki:sdf";
 import "loki:texture";
 import "std:art/shiny";
+import "std:art/color";
 import "std:vec3";
 import "std:3d/rig";
 import "std:life/fauna";
@@ -22,39 +23,6 @@ import "std:life/fauna";
 // ---------------------------------------------------------------------------
 // Colours, and what a person can be like
 // ---------------------------------------------------------------------------
-
-struct Color {
-    float r, g, b;
-}
-
-Color rgb(int r, int g, int b) {
-    return Color{
-        clamp(float(r) / 255.0, 0.0, 1.0),
-        clamp(float(g) / 255.0, 0.0, 1.0),
-        clamp(float(b) / 255.0, 0.0, 1.0)
-    };
-}
-
-int cbyte(float x) {
-    return int(clamp(x * 255.0, 0.0, 255.0));
-}
-
-Color color_lerp(Color a, Color b, float t) {
-    float k = clamp(t, 0.0, 1.0);
-    return Color{
-        a.r + (b.r - a.r) * k,
-        a.g + (b.g - a.g) * k,
-        a.b + (b.b - a.b) * k
-    };
-}
-
-Color tint_color(Color c, float factor) {
-    return Color{
-        clamp(c.r * factor, 0.0, 1.0),
-        clamp(c.g * factor, 0.0, 1.0),
-        clamp(c.b * factor, 0.0, 1.0)
-    };
-}
 
 enum Frame { Masculine, Feminine }
 enum HairStyle {
@@ -110,11 +78,11 @@ class Spec {
     Trim trim;
     Accessory accessory;
 
-    Color skin;
-    Color hair_color;
-    Color eye_color;
-    Color garment_color;
-    Color accent;            // trims, belts, cloaks, plumes
+    color.Color skin;
+    color.Color hair_color;
+    color.Color eye_color;
+    color.Color garment_color;
+    color.Color accent;            // trims, belts, cloaks, plumes
 }
 
 // How long a garment is when the spec says nothing: 0 to the hips, 1 to the ground
@@ -364,7 +332,7 @@ class Sculptor {
     rig.Humanoid hum;
     math.Rng rng;
     Part[] parts;
-    Color skin, hair, cloth, accent, leather, metal, trousers;
+    color.Color skin, hair, cloth, accent, leather, metal, trousers;
     bool woman;
     float s, hd, up;                    // metres per unit of a person 1.77 high; of the head; how much higher the hips are
     float wide, deep, belly, hipw, arm, leg;
@@ -498,7 +466,7 @@ class Sculptor {
     float voxel(float fine) { return fine * s * (spec.lod <= 0 ? 1.12 : spec.lod == 1 ? 1.9 : 3.4); }
 
     // Meshes what of the field is in the box; how light the corners are is their share of `c`
-    fauna.MeshData mesh(sdf.Field f, vec3.Vec3 lo, vec3.Vec3 hi, float size, Color c, float ao = 0.45) {
+    fauna.MeshData mesh(sdf.Field f, vec3.Vec3 lo, vec3.Vec3 hi, float size, color.Color c, float ao = 0.45) {
         vec3.Vec3 ext = hi.sub(lo);
         int res = int(clamp(max(ext.x, max(ext.y, ext.z)) / size, 8.0, 96.0));
         fauna.MeshData m = fauna.from_sdf_mesh(sdf.mesh(f, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, res, ao, 4.0 / s));
@@ -599,7 +567,7 @@ class Sculptor {
             vec3.Vec3 e = eye_at();
             sdf.Field round = sdf.sphere(eye_r() * 1.45) |> sdf.translate(e.x, e.y, e.z) |> sdf.mirror_x();
             float x = e.x + eye_r() * 1.95;
-            fauna.MeshData lids = mesh(sdf.intersect(skull, sdf.grow(round, eye_r() * 0.45)), vec3.of(-x, e.y - eye_r() * 1.95, e.z - eye_r() * 1.95), vec3.of(x, e.y + eye_r() * 1.95, e.z + eye_r() * 0.8), voxel(0.0019), rgb(255, 255, 255), 0.15);
+            fauna.MeshData lids = mesh(sdf.intersect(skull, sdf.grow(round, eye_r() * 0.45)), vec3.of(-x, e.y - eye_r() * 1.95, e.z - eye_r() * 1.95), vec3.of(x, e.y + eye_r() * 1.95, e.z + eye_r() * 0.8), voxel(0.0019), color.rgb(255, 255, 255), 0.15);
             settle(lids, sdf.grow(round, eye_r() * 0.45), voxel(0.0019));
             paint_head(lids);
             add_worn("lids", .Skin, lids, hum.head);
@@ -607,7 +575,7 @@ class Sculptor {
             vec3.Vec3 mid = on_head(0, mouth_y(), -0.088);
             sdf.Field patch = egg(mid, 0.036 * hd, 0.018 * hd, 0.030 * hd);
             vec3.Vec3 half = vec3.of(0.046 * hd, 0.028 * hd, 0.040 * hd);
-            fauna.MeshData mouth = mesh(sdf.intersect(skull, sdf.grow(patch, 0.007 * hd)), mid.sub(half), mid.add(half), voxel(0.0017), rgb(255, 255, 255), 0.25);
+            fauna.MeshData mouth = mesh(sdf.intersect(skull, sdf.grow(patch, 0.007 * hd)), mid.sub(half), mid.add(half), voxel(0.0017), color.rgb(255, 255, 255), 0.25);
             settle(mouth, sdf.grow(patch, 0.007 * hd), voxel(0.0017));
             paint_head(mouth);
             add_worn("mouth", .Skin, mouth, hum.head);
@@ -617,7 +585,7 @@ class Sculptor {
         float w = (spec.ears == .None ? 0.090 : spec.ears == .Rounded ? 0.100 : 0.125) * hd;
         float top = on_head(0, 0.205, 0).y;
         if (spec.ears == .Pointed) top = max(top, on_head(0, 0.16, 0).y);
-        fauna.MeshData m = mesh(f, vec3.of(-w, on_head(0, -0.055, 0).y, headp.z - 0.130 * hd), vec3.of(w, top, headp.z + 0.118 * hd), voxel(0.0043), rgb(255, 255, 255), 0.35);
+        fauna.MeshData m = mesh(f, vec3.of(-w, on_head(0, -0.055, 0).y, headp.z - 0.130 * hd), vec3.of(w, top, headp.z + 0.118 * hd), voxel(0.0043), color.rgb(255, 255, 255), 0.35);
         if (holes != null) settle(m, holes, voxel(0.0043));
         paint_head(m);
         add_worn("head", .Skin, m, hum.head);
@@ -626,7 +594,7 @@ class Sculptor {
             float b = 0.0025 * FACES[int(spec.face)].brow * (woman ? 0.75 : 1.25) + 0.0004;
             vec3.Vec3[] p = [on_face(0.0120, 0.0905), on_face(0.0210, 0.0935), on_face(0.0310, 0.0955), on_face(0.0400, 0.0945), on_face(0.0490, 0.0905)];
             sdf.Field brows = sdf.unite(lock(p, b, b * 0.6), lock([p[0].add(vec3.of(0, -0.0010 * hd, 0)), p[1], p[2]], b * 1.15, b)) |> sdf.mirror_x();
-            add_worn("brows", .Hair, mesh(brows, on_head(-0.056, 0.082, -0.108), on_head(0.056, 0.104, -0.045), voxel(0.0024), tint_color(hair, 0.72), 0.0), hum.head);
+            add_worn("brows", .Hair, mesh(brows, on_head(-0.056, 0.082, -0.108), on_head(0.056, 0.104, -0.045), voxel(0.0024), hair.scaled(0.72), 0.0), hum.head);
         }
     }
 
@@ -644,10 +612,10 @@ class Sculptor {
 
     void paint_head(fauna.MeshData m) {
         float[] v = m.vertices;
-        Color lips = color_lerp(skin, tint_color(rgb(188, 74, 70), 0.35 + 0.65 * luma(skin)), woman ? 0.55 : 0.38);
-        Color flush = color_lerp(skin, rgb(206, 88, 70), 0.42);
-        Color dark = tint_color(skin, 0.42);
-        Color paint = accent;
+        color.Color lips = skin.mix(color.rgb(188, 74, 70).scaled(0.35 + 0.65 * skin.luma()), woman ? 0.55 : 0.38);
+        color.Color flush = skin.mix(color.rgb(206, 88, 70), 0.42);
+        color.Color dark = skin.scaled(0.42);
+        color.Color paint = accent;
         float lip = FACES[int(spec.face)].lips * (woman ? 1.18 : 1.0);
         vec3.Vec3 e = eye_at().sub(headp).scale(1.0 / hd);
         float er = eye_r() / hd;
@@ -663,59 +631,59 @@ class Sculptor {
             float z = (v[o + 2] - headp.z) / hd;
             float ax = abs(x);
             bool front = z < -0.045;
-            Color c = skin;
+            color.Color c = skin;
             // blood under the skin of cheeks, nose and ears
             float warm = 0.45 * smooth(0.030, 0.0, dist3(ax - 0.042, y - 0.040, z + 0.068)) + 0.40 * smooth(0.016, 0.0, dist3(x, y - 0.036, z + 0.113)) + 0.35 * smooth(0.074, 0.086, ax);
             if (spec.marks == .Blush) warm = warm * 1.9;
-            c = color_lerp(c, flush, warm);
+            c = c.mix(flush, warm);
             if (spec.marks == .Pale) {
                 float n = sin(x * 71.0 + 1.3) * sin(y * 63.0 + spec.seed) + sin(z * 58.0 - y * 40.0) * 0.6;
-                c = color_lerp(c, color_lerp(skin, rgb(244, 214, 196), 0.75), smooth(0.45, 0.60, n));
+                c = c.mix(skin.mix(color.rgb(244, 214, 196), 0.75), smooth(0.45, 0.60, n));
             }
             for (vec3.Vec3 p : spots) if (front) {
                 float d = dist3(x - p.x, y - p.y, 0.0);
-                c = color_lerp(c, spec.marks == .Moles ? dark : tint_color(skin, 0.66), 0.75 * smooth(0.0034, 0.0012, d));
+                c = c.mix(spec.marks == .Moles ? dark : skin.scaled(0.66), 0.75 * smooth(0.0034, 0.0012, d));
             }
             if (spec.marks == .Lined && front) {
                 float line = max(smooth(0.0028, 0.0, abs(y - 0.118 - 0.05 * ax)), smooth(0.0028, 0.0, abs(y - 0.108 - 0.05 * ax))) * smooth(0.045, 0.025, ax);
                 line = max(line, smooth(0.0036, 0.0, abs(ax - 0.026 - (0.026 - y) * 0.35)) * smooth(-0.012, 0.002, y) * smooth(0.036, 0.024, y));
-                c = color_lerp(c, dark, line * 0.55);
+                c = c.mix(dark, line * 0.55);
             }
-            if (spec.marks == .Scar && front) c = color_lerp(c, color_lerp(skin, rgb(226, 150, 136), 0.7), smooth(0.0040, 0.0012, abs(x - 0.040 + (y - 0.05) * 0.35)) * smooth(0.0, 0.012, y) * smooth(0.116, 0.100, y));
+            if (spec.marks == .Scar && front) c = c.mix(skin.mix(color.rgb(226, 150, 136), 0.7), smooth(0.0040, 0.0012, abs(x - 0.040 + (y - 0.05) * 0.35)) * smooth(0.0, 0.012, y) * smooth(0.116, 0.100, y));
             if (spec.marks == .Tattoo && front) {
                 float line = max(smooth(0.0030, 0.0012, abs(ax - 0.007)), smooth(0.0030, 0.0012, abs(ax - 0.015))) * smooth(-0.002, -0.006, y);
                 line = max(line, smooth(0.0032, 0.0012, abs(y - 0.044 - (ax - 0.04) * 0.5)) * smooth(0.026, 0.032, ax));
-                c = color_lerp(c, rgb(38, 52, 66), line * 0.85);
+                c = c.mix(color.rgb(38, 52, 66), line * 0.85);
             }
             // the painted face
             switch (front ? spec.makeup : Makeup.None) {
                 case .None, .Lips: break;
-                case .Kohl:     c = color_lerp(c, rgb(26, 22, 26), 0.85 * smooth(er * 1.75, er * 1.25, dist3(ax - e.x - 0.002, (y - e.y) * 1.5, 0.0)));
-                case .Stripe:   c = color_lerp(c, paint, 0.9 * smooth(0.0150, 0.0125, abs(y - 0.071)));
-                case .Chevrons: c = color_lerp(c, paint, 0.9 * smooth(0.0045, 0.0025, abs(fract((y + ax * 0.6) / 0.018) - 0.5) * 0.018) * smooth(0.020, 0.026, ax) * smooth(0.062, 0.056, y));
-                case .Dots:     c = color_lerp(c, paint, 0.95 * smooth(0.0042, 0.0026, dist3(fract((ax - 0.018) / 0.0125) * 0.0125 - 0.00625, y - 0.110 + (ax - 0.02) * 0.35, 0.0)) * smooth(0.016, 0.019, ax));
-                case .Half:     c = color_lerp(c, paint, 0.88 * smooth(-0.001, 0.002, x));
-                case .Ochre:    c = color_lerp(c, paint, 0.75 * smooth(0.055, 0.080, y));
+                case .Kohl:     c = c.mix(color.rgb(26, 22, 26), 0.85 * smooth(er * 1.75, er * 1.25, dist3(ax - e.x - 0.002, (y - e.y) * 1.5, 0.0)));
+                case .Stripe:   c = c.mix(paint, 0.9 * smooth(0.0150, 0.0125, abs(y - 0.071)));
+                case .Chevrons: c = c.mix(paint, 0.9 * smooth(0.0045, 0.0025, abs(fract((y + ax * 0.6) / 0.018) - 0.5) * 0.018) * smooth(0.020, 0.026, ax) * smooth(0.062, 0.056, y));
+                case .Dots:     c = c.mix(paint, 0.95 * smooth(0.0042, 0.0026, dist3(fract((ax - 0.018) / 0.0125) * 0.0125 - 0.00625, y - 0.110 + (ax - 0.02) * 0.35, 0.0)) * smooth(0.016, 0.019, ax));
+                case .Half:     c = c.mix(paint, 0.88 * smooth(-0.001, 0.002, x));
+                case .Ochre:    c = c.mix(paint, 0.75 * smooth(0.055, 0.080, y));
             }
             // lids are darker, and where they end
             float ed = dist3(ax - e.x, (y - e.y) * 1.25, 0.0);
-            if (front) c = color_lerp(c, dark, 0.45 * smooth(er * 1.35, er * 0.85, ed));
+            if (front) c = c.mix(dark, 0.45 * smooth(er * 1.35, er * 0.85, ed));
             float my = y - mouth_y();
             float across = clamp(ax / 0.0260, 0.0, 1.0);
             float half = (my > 0.0 ? 0.0074 : 0.0092) * lip * (1.0 - across * across * 0.85);
             if (z < -0.066) {
-                c = color_lerp(c, spec.makeup == .Lips ? rgb(168, 34, 44) : lips, (spec.makeup == .Lips ? 0.72 : 1.0) * smooth(half + 0.0012, half - 0.0012, abs(my)) * smooth(0.0270, 0.0235, ax));
-                c = color_lerp(c, tint_color(lips, 0.40), smooth(0.0022, 0.0, abs(my)) * smooth(0.0265, 0.0225, ax));
-                c = color_lerp(c, dark, 0.75 * smooth(0.0058, 0.0028, dist3(ax - 0.0082, y - 0.0285, 0.0)));
+                c = c.mix(spec.makeup == .Lips ? color.rgb(168, 34, 44) : lips, (spec.makeup == .Lips ? 0.72 : 1.0) * smooth(half + 0.0012, half - 0.0012, abs(my)) * smooth(0.0270, 0.0235, ax));
+                c = c.mix(lips.scaled(0.40), smooth(0.0022, 0.0, abs(my)) * smooth(0.0265, 0.0225, ax));
+                c = c.mix(dark, 0.75 * smooth(0.0058, 0.0028, dist3(ax - 0.0082, y - 0.0285, 0.0)));
             }
             // cut hair
             float scalp = smooth(-0.004, 0.006, hairline(x, y, z)) * smooth(0.080, 0.074, ax);
-            if (spec.hair == .Shaved || spec.hair == .Mohawk) c = color_lerp(c, hair, 0.55 * scalp);
-            else if (spec.hair != .Bald) c = color_lerp(c, hair, 0.85 * scalp);
+            if (spec.hair == .Shaved || spec.hair == .Mohawk) c = c.mix(hair, 0.55 * scalp);
+            else if (spec.hair != .Bald) c = c.mix(hair, 0.85 * scalp);
             if (spec.beard != .None && spec.beard != .Sides && spec.beard != .Moustache) {
                 float jaw = smooth(0.004, -0.010, y - 0.030 - (z + 0.09) * 0.42) * smooth(-0.062, -0.040, y) * smooth(0.010, 0.022, dist3(x * 0.6, my, 0.0) + (z > -0.07 ? 0.02 : 0.0));
                 jaw = max(jaw, smooth(0.028, 0.022, ax) * smooth(0.010, 0.014, y) * smooth(0.027, 0.022, y) * (z < -0.08 ? 1.0 : 0.0));
-                c = color_lerp(c, hair, jaw * (spec.beard == .Stubble ? 0.42 : 0.6));
+                c = c.mix(hair, jaw * (spec.beard == .Stubble ? 0.42 : 0.6));
             }
             v[o + 8] *= c.r; v[o + 9] *= c.g; v[o + 10] *= c.b;
         }
@@ -732,15 +700,15 @@ class Sculptor {
             vec3.Vec3 c = vec3.of(side == 0 ? -e.x : e.x, e.y, e.z);
             int base = b.vcount;
             for (int i, float a : RING) {
-                Color k = rgb(236, 230, 224);
-                if (i <= 1) k = rgb(12, 10, 12);
-                else if (i <= 3) k = color_lerp(spec.eye_color, rgb(255, 255, 255), i == 2 ? 0.0 : 0.22);
-                else if (i == 4) k = tint_color(spec.eye_color, 0.45);
-                else if (i >= 7) k = rgb(206, 168, 158);
+                color.Color k = color.rgb(236, 230, 224);
+                if (i <= 1) k = color.rgb(12, 10, 12);
+                else if (i <= 3) k = spec.eye_color.mix(color.rgb(255, 255, 255), i == 2 ? 0.0 : 0.22);
+                else if (i == 4) k = spec.eye_color.scaled(0.45);
+                else if (i >= 7) k = color.rgb(206, 168, 158);
                 for (int j = 0; j <= around; j++) {
                     float t = TAU * j / around;
                     vec3.Vec3 n = vec3.of(sin(a) * cos(t) + (side == 0 ? 0.015 : -0.015) * cos(a), sin(a) * sin(t), -cos(a)).normalized();
-                    b.vert(c.along(n, r), n, float(j) / around, a, fauna.Color{k.r, k.g, k.b});
+                    b.vert(c.along(n, r), n, float(j) / around, a, k);
                 }
             }
             int row = around + 1;
@@ -965,7 +933,7 @@ class Sculptor {
             jaw = sdf.smooth_subtract(jaw, egg(on_head(0, 0.0045, -0.106), 0.0225 * hd, 0.0100 * hd, 0.026 * hd), 0.004 * hd);
             f = sdf.smooth_union(sdf.smooth_union(f, jaw, 0.004 * hd), cap(on_head(0.0660, 0.080, -0.012), on_head(0.056, 0.022, -0.022), 0.0085 * hd, 0.013 * hd), 0.01 * hd);
         }
-        add_worn("beard", .Hair, mesh(f |> sdf.mirror_x(), on_head(-0.085, low - 0.035, -0.135), on_head(0.085, 0.10, 0.02), voxel(0.0048), tint_color(hair, 0.86), 0.5), hum.head);
+        add_worn("beard", .Hair, mesh(f |> sdf.mirror_x(), on_head(-0.085, low - 0.035, -0.135), on_head(0.085, 0.10, 0.02), voxel(0.0048), hair.scaled(0.86), 0.5), hum.head);
     }
 
     void make_horns() {
@@ -999,7 +967,7 @@ class Sculptor {
             lo = vec3.of(min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z));
         }
         float pad = 0.024 * hd;
-        add_worn("horns", .Horn, mesh(f, vec3.of(-hi.x - pad, lo.y - pad, lo.z - pad), vec3.of(hi.x + pad, hi.y + pad, hi.z + pad), voxel(0.0052), rgb(206, 190, 160)), hum.head);
+        add_worn("horns", .Horn, mesh(f, vec3.of(-hi.x - pad, lo.y - pad, lo.z - pad), vec3.of(hi.x + pad, hi.y + pad, hi.z + pad), voxel(0.0052), color.rgb(206, 190, 160)), hum.head);
     }
 
     // --- hands ------------------------------------------------------------
@@ -1060,7 +1028,7 @@ class Sculptor {
     // Cloth that hangs from what is widest above it. Angles are from the front, in degrees; 0 to 360 closes it.
     // `folds` around it get `deep_folds` deep at the hem; the last `edge` metres have the colour of the trim
     void hang(string name, Stuff stuff, sdf.Field over, float top, float hem, float ease, float flare, float from, float to, int folds, float deep_folds,
-              Color c, Color trim, float edge, float ragged, float[] moved_by, float smoothness) {
+              color.Color c, color.Color trim, float edge, float ragged, float[] moved_by, float smoothness) {
         int cols = spec.lod <= 0 ? 72 : spec.lod == 1 ? 40 : 20;
         int rows = int(max(3.0, (top - hem) / s * (spec.lod <= 0 ? 24.0 : spec.lod == 1 ? 14.0 : 8.0)));
         float[] far = make(float[], cols + 1);
@@ -1107,7 +1075,7 @@ class Sculptor {
         return vec3.of(p[o], p[o + 1], p[o + 2]);
     }
 
-    void strip(fauna.MeshBuilder b, float[] p, int cols, int rows, int first, int last, Color c, bool inside, bool closed, float turns) {
+    void strip(fauna.MeshBuilder b, float[] p, int cols, int rows, int first, int last, color.Color c, bool inside, bool closed, float turns) {
         int base = b.vcount;
         for (int i = first; i <= last; i++) for (int j = 0; j <= cols; j++) {
             vec3.Vec3 here = grid(p, cols, i, j);
@@ -1122,7 +1090,7 @@ class Sculptor {
             float hollow = clamp((mid.length() - here.length()) / (0.004 * s), -0.6, 1.0);
             float shade = (1.0 - 0.22 * hollow) * (inside ? 0.45 : 1.0);
             if (inside && i < rows) here = here.along(n, -0.005 * s);
-            b.vert(here, inside ? n.negated() : n, float(j) / cols * turns, here.y * 4.0 / s, fauna.Color{c.r * shade, c.g * shade, c.b * shade});
+            b.vert(here, inside ? n.negated() : n, float(j) / cols * turns, here.y * 4.0 / s, color.Color{c.r * shade, c.g * shade, c.b * shade});
         }
         int row = cols + 1;
         for (int i = 0; i < last - first; i++) for (int j = 0; j < cols; j++) {
@@ -1133,7 +1101,7 @@ class Sculptor {
     }
 
     // A narrow band around the neck, where `collar` cuts what `f` is
-    void neckband(string name, sdf.Field f, sdf.Field collar, Color c) {
+    void neckband(string name, sdf.Field f, sdf.Field collar, color.Color c) {
         if (spec.lod > 1) return;
         sdf.Field ring = sdf.smooth_subtract(sdf.grow(f, 0.0035 * s), sdf.grow(f, -0.012 * s), 0.002 * s);
         ring = sdf.smooth_intersect(ring, sdf.grow(collar, 0.011 * s), 0.004 * s);
@@ -1155,7 +1123,7 @@ class Sculptor {
     }
 
     // Where a part between two heights, and out to `x`, is
-    void clothes(string name, Stuff stuff, sdf.Field f, float low, float high, float x, float fine, Color c, int about, float smoothness) {
+    void clothes(string name, Stuff stuff, sdf.Field f, float low, float high, float x, float fine, color.Color c, int about, float smoothness) {
         float z = 0.30 * max(1.0, max(deep, belly)) * s;
         add_skinned(name, stuff, mesh(f |> sdf.mirror_x(), vec3.of(-x, low, -z), vec3.of(x, high, z), voxel(fine), c, 0.4), bones(about), smoothness);
     }
@@ -1225,7 +1193,7 @@ class Sculptor {
         }
 
         // --- what is worn over the torso
-        Color dress = g == .Armour ? accent : cloth;
+        color.Color dress = g == .Armour ? accent : cloth;
         float ease = (g == .Coat ? 0.017 : wide_sleeves ? 0.015 : 0.011) * s;
         sdf.Field collar = cap(neck.add(vec3.of(0, -0.012 * s, -0.014 * s)), neck.add(vec3.of(0, 0.10 * s, -0.012 * s)), neck_r() + 0.008 * s, neck_r() + 0.085 * s);
         if (g != .Wrap) {
@@ -1233,13 +1201,13 @@ class Sculptor {
             f = sdf.displace(f, 0.0030 * s, 31.0 / s, spec.seed + 4);
             f = within(f, above(at(0, 1.045, 0).y));
             if (g == .Coat || g == .Rags) f = without(f, cap(at(0, 1.47, -0.10), at(0, g == .Coat ? 1.10 : 1.33, -0.16 * deep), 0.040 * s, 0.006 * s));
-            if (g != .Rags && spec.trim != .Hood && spec.trim != .Shawl && spec.trim != .Cloak) neckband("neckline", f, collar, spec.trim == .Hem || spec.trim == .Border || g == .Ceremonial ? accent : tint_color(dress, 0.78));
+            if (g != .Rags && spec.trim != .Hood && spec.trim != .Shawl && spec.trim != .Cloak) neckband("neckline", f, collar, spec.trim == .Hem || spec.trim == .Border || g == .Ceremonial ? accent : dress.scaled(0.78));
             f = without(f, collar, 0.018 * s);
-            fauna.MeshData m = mesh(f |> sdf.mirror_x(), vec3.of(-arm_x - 0.06 * s, min(at(0, 1.03, 0).y, wri.y - 0.08 * s), -0.30 * max(1.0, max(deep, belly)) * s), vec3.of(arm_x + 0.06 * s, at(0, 1.56, 0).y, 0.30 * max(1.0, deep) * s), voxel(0.0125), rgb(255, 255, 255), 0.4);
+            fauna.MeshData m = mesh(f |> sdf.mirror_x(), vec3.of(-arm_x - 0.06 * s, min(at(0, 1.03, 0).y, wri.y - 0.08 * s), -0.30 * max(1.0, max(deep, belly)) * s), vec3.of(arm_x + 0.06 * s, at(0, 1.56, 0).y, 0.30 * max(1.0, deep) * s), voxel(0.0125), color.rgb(255, 255, 255), 0.4);
             paint_top(m, dress, sleeves);
             add_skinned("top", .Cloth, m, bones(1), 0.030);
             if (g == .Coat && spec.lod < 2) {       // what one sees of the shirt under it
-                clothes("shirt", .Cloth, without(within(sdf.grow(torso, 0.006 * s), within(above(at(0, 1.08, 0).y), sdf.plane(0, 0, 1, 0))), collar), at(0, 1.08, 0).y, at(0, 1.50, 0).y, 0.13 * s, 0.0105, color_lerp(accent, rgb(226, 218, 200), 0.6), 1, 0.030);
+                clothes("shirt", .Cloth, without(within(sdf.grow(torso, 0.006 * s), within(above(at(0, 1.08, 0).y), sdf.plane(0, 0, 1, 0))), collar), at(0, 1.08, 0).y, at(0, 1.50, 0).y, 0.13 * s, 0.0105, accent.mix(color.rgb(226, 218, 200), 0.6), 1, 0.030);
             }
         } else if (woman) {
             // a band around the chest
@@ -1249,17 +1217,17 @@ class Sculptor {
         }
 
         // --- the skirt of it
-        Color rim = spec.trim == .Hem || spec.trim == .Border || g == .Ceremonial ? accent : g == .Armour ? tint_color(accent, 0.8) : tint_color(cloth, 0.72);
+        color.Color rim = spec.trim == .Hem || spec.trim == .Border || g == .Ceremonial ? accent : g == .Armour ? accent.scaled(0.8) : cloth.scaled(0.72);
         float edge = (spec.trim == .Border || g == .Ceremonial ? 0.075 : spec.trim == .Hem ? 0.040 : g == .Rags || g == .Wrap ? 0.0 : 0.018) * s;
         int folds = g == .Armour ? 14 : g == .Coat ? 8 : g == .Dress ? 13 : g == .Rags ? 9 : 11;
         float fold = (g == .Dress ? 0.014 : wide_sleeves ? 0.013 : g == .Coat ? 0.010 : 0.008) * (spec.fabric == .Quilted || spec.fabric == .Felt ? 0.5 : 1.0) * s;
         float flare = g == .Dress ? 0.20 : wide_sleeves ? 0.13 : g == .Coat ? 0.14 : 0.10;
         float open = g == .Coat ? 5.0 : 0.0;
         hang("skirt", g == .Armour ? .Leather : .Cloth, all, at(0, g == .Wrap ? 0.99 : waist + 0.01, 0).y, hem, (breeches ? 0.021 : 0.013) * s, flare, open, 360.0 - open, folds, fold,
-            g == .Armour ? tint_color(leather, 0.9) : dress, rim, edge, g == .Rags ? 0.05 * s : g == .Wrap ? 0.018 * s : 0.0, bones(3), 0.055);
+            g == .Armour ? leather.scaled(0.9) : dress, rim, edge, g == .Rags ? 0.05 * s : g == .Wrap ? 0.018 * s : 0.0, bones(3), 0.055);
 
         // --- the belt
-        Color strap = spec.trim == .Sash ? accent : leather;
+        color.Color strap = spec.trim == .Sash ? accent : leather;
         float half = (spec.trim == .Sash ? 0.042 : 0.021) * s;
         float by = at(0, g == .Wrap ? 0.985 : waist, 0).y;
         float over = (g == .Wrap ? 0.030 : breeches ? 0.034 : 0.027) * s;
@@ -1276,7 +1244,7 @@ class Sculptor {
         } else if (spec.lod < 2 && g != .Rags && g != .Wrap) {
             sdf.Field buckle = sdf.subtract(sdf.box(0.058 * s, 0.050 * s, 0.010 * s, 0.004 * s), sdf.box(0.036 * s, 0.028 * s, 0.05 * s));
             buckle = sdf.unite(buckle, sdf.box(0.007 * s, 0.040 * s, 0.012 * s, 0.002 * s));
-            add_worn("buckle", .Metal, mesh(buckle |> sdf.translate(0, by, -front - 0.003 * s), vec3.of(-0.034 * s, by - 0.03 * s, -front - 0.016 * s), vec3.of(0.034 * s, by + 0.03 * s, -front + 0.012 * s), voxel(0.0032), rgb(204, 170, 96)), hum.spine);
+            add_worn("buckle", .Metal, mesh(buckle |> sdf.translate(0, by, -front - 0.003 * s), vec3.of(-0.034 * s, by - 0.03 * s, -front - 0.016 * s), vec3.of(0.034 * s, by + 0.03 * s, -front + 0.012 * s), voxel(0.0032), color.rgb(204, 170, 96)), hum.spine);
         }
 
         if (g == .Armour) make_armour(collar);
@@ -1285,21 +1253,21 @@ class Sculptor {
     }
 
     // The colours of a shirt: its trims, and buttons
-    void paint_top(fauna.MeshData m, Color c, float sleeves) {
+    void paint_top(fauna.MeshData m, color.Color c, float sleeves) {
         float[] v = m.vertices;
         bool border = spec.trim == .Border || spec.garment == .Ceremonial;
         vec3.Vec3 stop = along_arm(sleeves);
         float cuff = stop.dot(arm_way());
         for (int o = 0; o < v.len; o += 12) {
             vec3.Vec3 p = vec3.of(abs(v[o]), v[o + 1], v[o + 2]);
-            Color k = c;
+            color.Color k = c;
             if (border || spec.trim == .Hem) {
                 float edge = (border ? 0.055 : 0.030) * s;
-                if (p.x > sho.x) k = color_lerp(k, accent, smooth(cuff - edge - 0.008 * s, cuff - edge, p.dot(arm_way())));
+                if (p.x > sho.x) k = k.mix(accent, smooth(cuff - edge - 0.008 * s, cuff - edge, p.dot(arm_way())));
                 vec3.Vec3 n = p.sub(neck);
-                if (border) k = color_lerp(k, accent, smooth(neck_r() + 0.050 * s, neck_r() + 0.040 * s, sqrt(n.x * n.x + n.z * n.z)) * smooth(-0.10 * s, -0.08 * s, n.y));
+                if (border) k = k.mix(accent, smooth(neck_r() + 0.050 * s, neck_r() + 0.040 * s, sqrt(n.x * n.x + n.z * n.z)) * smooth(-0.10 * s, -0.08 * s, n.y));
             }
-            if (spec.garment == .Ceremonial && p.z < 0.0) k = color_lerp(k, accent, smooth(0.052 * s, 0.044 * s, p.x));
+            if (spec.garment == .Ceremonial && p.z < 0.0) k = k.mix(accent, smooth(0.052 * s, 0.044 * s, p.x));
             v[o + 8] = min(v[o + 8] * k.r, 1.0); v[o + 9] = min(v[o + 9] * k.g, 1.0); v[o + 10] = min(v[o + 10] * k.b, 1.0);
         }
     }
@@ -1355,7 +1323,7 @@ class Sculptor {
                 f = sdf.displace(f, 0.0045 * s, 27.0 / s, spec.seed + 9);
                 f = sdf.smooth_intersect(f, sdf.plane(0.45, -1, 0.10, -at(0, 1.285, 0).y * 0.9075), 0.014 * s);
                 sdf.Field cut = sdf.grow(collar, 0.012 * s);
-                neckband("neckline", f, cut, tint_color(accent, 0.78));
+                neckband("neckline", f, cut, accent.scaled(0.78));
                 clothes("shawl", .Cloth, without(f, cut, 0.020 * s), at(0, 1.24, 0).y, at(0, 1.56, 0).y, elb.x + 0.02 * s, 0.0090, accent, 1, 0.045);
             case .Hood:
                 sdf.Field f = sdf.smooth_union(sdf.torus(neck_r() + 0.040 * s, 0.026 * s) |> sdf.rotate(0, -18, 0) |> sdf.translate(0, neck.y - 0.004 * s, neck.z - 0.008 * s), sdf.torus(neck_r() + 0.066 * s, 0.024 * s) |> sdf.rotate(0, -24, 0) |> sdf.translate(0, neck.y - 0.040 * s, neck.z - 0.010 * s), 0.03 * s);
@@ -1364,10 +1332,10 @@ class Sculptor {
                 add_skinned("hood", .Cloth, mesh(f, vec3.of(-0.19 * s, neck.y - 0.16 * s, neck.z - 0.19 * s), vec3.of(0.19 * s, neck.y + 0.08 * s, neck.z + 0.20 * s), voxel(0.0100), accent), bones(1), 0.030);
             case .Cloak:
                 float low = ground_share(0.10);
-                hang("cloak", .Cloth, both, at(0, 1.455, 0).y, low, (spec.garment == .Armour ? 0.044 : 0.034) * s, 0.15, 82, 278, 9, 0.020 * s, accent, tint_color(accent, 0.72), 0.03 * s, 0.0, trunk(), 0.055);
+                hang("cloak", .Cloth, both, at(0, 1.455, 0).y, low, (spec.garment == .Armour ? 0.044 : 0.034) * s, 0.15, 82, 278, 9, 0.020 * s, accent, accent.scaled(0.72), 0.03 * s, 0.0, trunk(), 0.055);
                 sdf.Field f = sdf.smooth_intersect(sdf.grow(torso, (spec.garment == .Armour ? 0.040 : 0.034) * s), above(at(0, 1.410, 0).y), 0.012 * s);
                 sdf.Field cut = sdf.grow(collar, 0.012 * s);
-                neckband("neckline", f, cut, tint_color(accent, 0.78));
+                neckband("neckline", f, cut, accent.scaled(0.78));
                 clothes("clasp", .Cloth, without(f, cut, 0.020 * s), at(0, 1.40, 0).y, at(0, 1.56, 0).y, 0.25 * wide * s, 0.0085, accent, 1, 0.030);
         }
     }
@@ -1392,12 +1360,12 @@ class Sculptor {
                 float brim = spec.seed % 2 == 0 ? 0.175 : 0.135;
                 f = sdf.smooth_union(f, sdf.cylinder(brim * hd, 0.010 * hd, 0.004 * hd) |> sdf.translate(0, on_head(0, 0.146, 0).y, on_head(0, 0, 0.008).z), 0.012 * hd);
                 f = sdf.displace(f, 0.004 * hd, 15.0 / hd, spec.seed);
-                fauna.MeshData m = mesh(f |> sdf.rotate(0, 0, 0), on_head(-brim - 0.01, 0.125, -brim), on_head(brim + 0.01, 0.262, brim + 0.018), voxel(0.0068), rgb(255, 255, 255));
+                fauna.MeshData m = mesh(f |> sdf.rotate(0, 0, 0), on_head(-brim - 0.01, 0.125, -brim), on_head(brim + 0.01, 0.262, brim + 0.018), voxel(0.0068), color.rgb(255, 255, 255));
                 float[] v = m.vertices;
                 for (int o = 0; o < v.len; o += 12) {
                     float y = (v[o + 1] - headp.y) / hd;
                     float r = sqrt(sq(v[o] - headp.x) + sq(v[o + 2] - headp.z)) / hd;
-                    Color c = y > 0.155 && y < 0.176 && r < 0.13 ? accent : color_lerp(leather, cloth, 0.35);
+                    color.Color c = y > 0.155 && y < 0.176 && r < 0.13 ? accent : leather.mix(cloth, 0.35);
                     v[o + 8] *= c.r; v[o + 9] *= c.g; v[o + 10] *= c.b;
                 }
                 add_worn("hat", .Leather, m, hum.head);
@@ -1405,7 +1373,7 @@ class Sculptor {
                 bool spear = spec.accessory == .Spear;
                 float grip = 1.13 * s + (up * s);
                 float top = spear ? 0.98 : 0.72;
-                Color wood = tint_color(leather, 1.35);
+                color.Color wood = leather.scaled(1.35);
                 fauna.MeshBuilder b = fauna.mesh_builder();
                 vec3.Vec3[] line = [];
                 float[] thick = [];
@@ -1416,7 +1384,7 @@ class Sculptor {
                     line.push(vec3.of(-0.030 * s + sin(i * 0.7) * knot, -0.103 * s + sin(i * 0.93 + 2.0) * knot, z));
                     thick.push((spear ? 0.0125 : 0.0150 + 0.0022 * sin(i * 1.7)) * s);
                 }
-                b.add_loft(line, thick, thick, spec.lod <= 0 ? 10 : 6, fauna.Color{wood.r, wood.g, wood.b});
+                b.add_loft(line, thick, thick, spec.lod <= 0 ? 10 : 6, color.Color{wood.r, wood.g, wood.b});
                 add("pole", .Wood, b.build(), hum.r_hand);
                 if (!spear) {       // it ends in a crook
                     vec3.Vec3[] c = [vec3.of(-0.030, -0.103, 0.02 - top)];
@@ -1432,7 +1400,7 @@ class Sculptor {
                 if (spear) {
                     sdf.Field tip = sdf.intersect(sdf.ellipsoid(0.0075 * s, 0.030 * s, 0.120 * s), sdf.box(0.10 * s, 0.10 * s, 0.232 * s)) |> sdf.translate(-0.030 * s, -0.103 * s, -(top + 0.105) * s);
                     tip = sdf.smooth_union(tip, sdf.capsule(-0.030 * s, -0.103 * s, -(top - 0.04) * s, -0.030 * s, -0.103 * s, -(top + 0.05) * s, 0.0155 * s, 0.0095 * s), 0.01 * s);
-                    add("point", .Metal, mesh(tip, vec3.of(-0.050 * s, -0.140 * s, -(top + 0.235) * s), vec3.of(-0.010 * s, -0.066 * s, -(top - 0.06) * s), voxel(0.0055), rgb(190, 194, 202)), hum.r_hand);
+                    add("point", .Metal, mesh(tip, vec3.of(-0.050 * s, -0.140 * s, -(top + 0.235) * s), vec3.of(-0.010 * s, -0.066 * s, -(top - 0.06) * s), voxel(0.0055), color.rgb(190, 194, 202)), hum.r_hand);
                 }
             case .Satchel:
                 slung(both, collar);
@@ -1440,13 +1408,13 @@ class Sculptor {
                 sdf.Field f = sdf.box(0.075 * s, 0.170 * s, 0.215 * s, 0.022 * s);
                 f = sdf.smooth_union(f, sdf.box(0.086 * s, 0.095 * s, 0.224 * s, 0.014 * s) |> sdf.translate(-0.004 * s, 0.042 * s, 0), 0.003 * s);
                 f = sdf.unite(f, sdf.sphere(0.011 * s) |> sdf.translate(-0.046 * s, -0.004 * s, 0));
-                add_worn("bag", .Leather, mesh(f |> sdf.rotate(0, 0, -5) |> sdf.translate(c.x, c.y, c.z), c.add(vec3.of(-0.075, -0.11, -0.13).scale(s)), c.add(vec3.of(0.065, 0.11, 0.13).scale(s)), voxel(0.0085), tint_color(leather, 1.15)), hum.hips);
+                add_worn("bag", .Leather, mesh(f |> sdf.rotate(0, 0, -5) |> sdf.translate(c.x, c.y, c.z), c.add(vec3.of(-0.075, -0.11, -0.13).scale(s)), c.add(vec3.of(0.065, 0.11, 0.13).scale(s)), voxel(0.0085), leather.scaled(1.15)), hum.hips);
             case .Pack:
                 float z = reach(both, at(0, 1.26, 0).y, 0, 1, 0.012 * s);
                 sdf.Field f = sdf.box(0.300 * s, 0.350 * s, 0.160 * s, 0.050 * s) |> sdf.translate(0, at(0, 1.235, 0).y, z + 0.080 * s);
                 f = sdf.smooth_union(f, sdf.box(0.200 * s, 0.130 * s, 0.070 * s, 0.028 * s) |> sdf.translate(0, at(0, 1.150, 0).y, z + 0.168 * s), 0.004 * s);
                 sdf.Field roll = sdf.cylinder(0.060 * s, 0.400 * s, 0.018 * s) |> sdf.rotate(0, 0, 90) |> sdf.translate(0, at(0, 1.455, 0).y, z + 0.075 * s);
-                add_worn("pack", .Leather, mesh(f, vec3.of(-0.165 * s, at(0, 1.04, 0).y, z - 0.01 * s), vec3.of(0.165 * s, at(0, 1.43, 0).y, z + 0.215 * s), voxel(0.0110), tint_color(leather, 1.1)), hum.chest);
+                add_worn("pack", .Leather, mesh(f, vec3.of(-0.165 * s, at(0, 1.04, 0).y, z - 0.01 * s), vec3.of(0.165 * s, at(0, 1.43, 0).y, z + 0.215 * s), voxel(0.0110), leather.scaled(1.1)), hum.chest);
                 add_worn("roll", .Cloth, mesh(roll, vec3.of(-0.21 * s, at(0, 1.385, 0).y, z + 0.005 * s), vec3.of(0.21 * s, at(0, 1.525, 0).y, z + 0.145 * s), voxel(0.0110), accent), hum.chest);
                 sdf.Field straps = within(sdf.grow(torso, (spec.garment == .Armour ? 0.038 : 0.030) * s), sdf.intersect(sdf.plane(1, 0, 0, 0.118 * wide * s), sdf.plane(-1, 0, 0, -0.082 * wide * s)));
                 straps = within(without(straps, sdf.grow(arms, 0.01 * s)), above(at(0, 1.18, 0).y));
@@ -1456,12 +1424,12 @@ class Sculptor {
                 vec3.Vec3 c = vec3.of(-reach(both, at(0, 0.97, 0).y, -1, 0, 0.030 * s), at(0, 1.00, 0).y, -0.05 * s);
                 vec3.Vec3 way = vec3.of(-0.10, -0.80, 0.59).normalized();
                 sdf.Field f = sdf.intersect(cap(c, c.along(way, 0.66 * s), 0.026 * s, 0.014 * s), sdf.box(0.020 * s, 4.0 * s, 4.0 * s) |> sdf.rotate(0, 0, -7) |> sdf.translate(c.x, c.y, c.z));
-                add_worn("scabbard", .Leather, mesh(f, c.add(vec3.of(-0.12, -0.58, -0.04).scale(s)), c.add(vec3.of(0.03, 0.03, 0.42).scale(s)), voxel(0.0085), tint_color(leather, 0.7)), hum.hips);
+                add_worn("scabbard", .Leather, mesh(f, c.add(vec3.of(-0.12, -0.58, -0.04).scale(s)), c.add(vec3.of(0.03, 0.03, 0.42).scale(s)), voxel(0.0085), leather.scaled(0.7)), hum.hips);
                 sdf.Field hilt = cap(c.along(way, -0.125 * s), c.along(way, -0.01 * s), 0.0115 * s, 0.0125 * s);
                 hilt = sdf.unite(hilt, sdf.sphere(0.019 * s) |> sdf.translate(c.x - way.x * 0.135 * s, c.y - way.y * 0.135 * s, c.z - way.z * 0.135 * s));
                 vec3.Vec3 guard = way.cross(vec3.of(1, 0, 0)).normalized();
                 hilt = sdf.smooth_union(hilt, cap(c.along(guard, -0.075 * s), c.along(guard, 0.075 * s), 0.0095 * s, 0.0095 * s), 0.004 * s);
-                add_worn("hilt", .Metal, mesh(hilt, c.add(vec3.of(-0.03, -0.09, -0.15).scale(s)), c.add(vec3.of(0.06, 0.16, 0.09).scale(s)), voxel(0.0068), rgb(196, 170, 110)), hum.hips);
+                add_worn("hilt", .Metal, mesh(hilt, c.add(vec3.of(-0.03, -0.09, -0.15).scale(s)), c.add(vec3.of(0.06, 0.16, 0.09).scale(s)), voxel(0.0068), color.rgb(196, 170, 110)), hum.hips);
             case .Necklace:
                 if (spec.lod > 1) return;
                 sdf.Field f = sdf.sphere(0.0001) |> sdf.translate(0, neck.y, 0);
@@ -1473,7 +1441,7 @@ class Sculptor {
                     if (i == 0) f = sdf.unite(f, egg(vec3.of(0, y - 0.018 * s, -reach(both, y - 0.018 * s, 0, -1, ease)), 0.018 * s, 0.024 * s, 0.008 * s));
                     f = sdf.unite(f, sdf.sphere((i % 3 == 0 ? 0.0115 : 0.0085) * s) |> sdf.translate(sin(a) * r, y, -cos(a) * r));
                 }
-                add_worn("necklace", .Metal, mesh(f |> sdf.mirror_x(), vec3.of(-0.18 * s, at(0, 1.31, 0).y, -0.22 * deep * s), vec3.of(0.18 * s, at(0, 1.51, 0).y, 0.18 * deep * s), voxel(0.0058), color_lerp(accent, rgb(220, 180, 90), 0.5)), hum.chest);
+                add_worn("necklace", .Metal, mesh(f |> sdf.mirror_x(), vec3.of(-0.18 * s, at(0, 1.31, 0).y, -0.22 * deep * s), vec3.of(0.18 * s, at(0, 1.51, 0).y, 0.18 * deep * s), voxel(0.0058), accent.mix(color.rgb(220, 180, 90), 0.5)), hum.chest);
         }
     }
 
@@ -1511,8 +1479,6 @@ class Sculptor {
 
 float dist3(float x, float y, float z) { return sqrt(x * x + y * y + z * z); }
 float fract(float x) { return x - floor(x); }
-float luma(Color c) { return c.r * 0.3 + c.g * 0.59 + c.b * 0.11; }
-
 Human build(Spec spec) {
     math.Rng rng = math.rng(spec.seed == 0 ? 1 : spec.seed);
     float limb = or_one(spec.limb_len);
@@ -1529,12 +1495,12 @@ Human build(Spec spec) {
     sk.rotate_euler(hum.r_foot, 0.0, 0.0, -LEG_SPREAD);
     sk.capture_bind_pose();
 
-    Color leather = tint_color(color_lerp(rgb(104, 70, 44), rgb(58, 44, 36), rng.next_float()), 1.0);
+    color.Color leather = color.rgb(104, 70, 44).mix(color.rgb(58, 44, 36), rng.next_float()).scaled(1.0);
     Sculptor m = Sculptor{
         .spec = spec, .sk = sk, .hum = hum, .rng = rng, .parts = [],
-        .skin = spec.skin, .hair = tint_color(spec.hair_color, rng.next_range(0.94, 1.06)), .cloth = spec.garment_color, .accent = spec.accent,
-        .leather = leather, .metal = color_lerp(spec.garment_color, rgb(196, 200, 208), 0.5),
-        .trousers = color_lerp(tint_color(spec.garment_color, 0.55), rgb(74, 64, 54), rng.next_range(0.35, 0.85))
+        .skin = spec.skin, .hair = spec.hair_color.scaled(rng.next_range(0.94, 1.06)), .cloth = spec.garment_color, .accent = spec.accent,
+        .leather = leather, .metal = spec.garment_color.mix(color.rgb(196, 200, 208), 0.5),
+        .trousers = spec.garment_color.scaled(0.55).mix(color.rgb(74, 64, 54), rng.next_range(0.35, 0.85))
     };
     m.measure();
     m.make_body();
@@ -1650,43 +1616,43 @@ Agent agent(Human h, vec3.Vec3 home, int seed = 1) {
 
 Spec villager_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "villager", .seed = seed, .lod = lod, .height = 1.74, .bulk = 1.0, .hair = .Short, .beard = .Stubble, .garment = .Tunic, .trim = .Hem, .stance = .Relaxed,
-        .skin = rgb(224, 172, 138), .hair_color = rgb(92, 62, 40), .eye_color = rgb(96, 70, 46), .garment_color = rgb(126, 128, 84), .accent = rgb(206, 186, 140)};
+        .skin = color.rgb(224, 172, 138), .hair_color = color.rgb(92, 62, 40), .eye_color = color.rgb(96, 70, 46), .garment_color = color.rgb(126, 128, 84), .accent = color.rgb(206, 186, 140)};
 }
 Spec farmer_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "farmer", .seed = seed, .lod = lod, .frame = .Feminine, .height = 1.66, .bulk = 1.06, .hip = 1.04, .hair = .Bun, .face = .Round, .marks = .Freckles, .garment = .Dress, .trim = .Shawl, .fabric = .Wool, .stance = .Relaxed,
-        .skin = rgb(236, 188, 158), .hair_color = rgb(150, 76, 38), .eye_color = rgb(78, 112, 86), .garment_color = rgb(98, 118, 142), .accent = rgb(196, 160, 108)};
+        .skin = color.rgb(236, 188, 158), .hair_color = color.rgb(150, 76, 38), .eye_color = color.rgb(78, 112, 86), .garment_color = color.rgb(98, 118, 142), .accent = color.rgb(196, 160, 108)};
 }
 Spec guard_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "guard", .seed = seed, .lod = lod, .height = 1.83, .bulk = 1.18, .shoulder = 1.08, .limb_thick = 1.08, .face = .Square, .hair = .Shaved, .beard = .Short, .garment = .Armour, .trim = .Hem, .accessory = .Spear,
-        .skin = rgb(206, 152, 118), .hair_color = rgb(52, 40, 32), .eye_color = rgb(70, 84, 96), .garment_color = rgb(150, 158, 170), .accent = rgb(150, 44, 44)};
+        .skin = color.rgb(206, 152, 118), .hair_color = color.rgb(52, 40, 32), .eye_color = color.rgb(70, 84, 96), .garment_color = color.rgb(150, 158, 170), .accent = color.rgb(150, 44, 44)};
 }
 Spec nomad_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "nomad", .seed = seed, .lod = lod, .height = 1.76, .bulk = 0.88, .limb_len = 1.03, .face = .Long, .nose = 1.12, .hair = .Locks, .beard = .Goatee, .marks = .Lined, .garment = .Robe, .fabric = .Striped, .trim = .Hood, .accessory = .Staff,
-        .skin = rgb(158, 106, 72), .hair_color = rgb(34, 28, 26), .eye_color = rgb(60, 42, 30), .garment_color = rgb(206, 180, 132), .accent = rgb(150, 84, 48)};
+        .skin = color.rgb(158, 106, 72), .hair_color = color.rgb(34, 28, 26), .eye_color = color.rgb(60, 42, 30), .garment_color = color.rgb(206, 180, 132), .accent = color.rgb(150, 84, 48)};
 }
 Spec merchant_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "merchant", .seed = seed, .lod = lod, .height = 1.70, .bulk = 1.48, .limb_thick = 1.06, .face = .Round, .nose = 1.15, .marks = .Blush, .hair = .Curly, .beard = .Moustache, .garment = .Coat, .fabric = .Silk, .trim = .Buttons, .accessory = .Satchel, .stance = .Proud,
-        .skin = rgb(230, 178, 144), .hair_color = rgb(84, 52, 34), .eye_color = rgb(84, 64, 42), .garment_color = rgb(132, 40, 52), .accent = rgb(216, 172, 74)};
+        .skin = color.rgb(230, 178, 144), .hair_color = color.rgb(84, 52, 34), .eye_color = color.rgb(84, 64, 42), .garment_color = color.rgb(132, 40, 52), .accent = color.rgb(216, 172, 74)};
 }
 Spec beggar_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "beggar", .seed = seed, .lod = lod, .height = 1.70, .bulk = 0.74, .limb_thick = 0.86, .face = .Long, .marks = .Lined, .hair = .Wild, .beard = .Full, .garment = .Rags, .fabric = .Patched, .stance = .Hunched,
-        .skin = rgb(204, 160, 130), .hair_color = rgb(148, 142, 132), .eye_color = rgb(104, 112, 116), .garment_color = rgb(126, 112, 92), .accent = rgb(92, 78, 64)};
+        .skin = color.rgb(204, 160, 130), .hair_color = color.rgb(148, 142, 132), .eye_color = color.rgb(104, 112, 116), .garment_color = color.rgb(126, 112, 92), .accent = color.rgb(92, 78, 64)};
 }
 Spec warrior_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "warrior", .seed = seed, .lod = lod, .frame = .Feminine, .height = 1.82, .bulk = 1.10, .shoulder = 1.10, .limb_thick = 1.10, .face = .Sharp, .makeup = .Stripe, .hair = .Mohawk, .garment = .Armour, .trim = .Cloak, .accessory = .Sword, .stance = .Proud,
-        .skin = rgb(140, 92, 64), .hair_color = rgb(30, 22, 22), .eye_color = rgb(126, 78, 40), .garment_color = rgb(176, 124, 70), .accent = rgb(52, 84, 96)};
+        .skin = color.rgb(140, 92, 64), .hair_color = color.rgb(30, 22, 22), .eye_color = color.rgb(126, 78, 40), .garment_color = color.rgb(176, 124, 70), .accent = color.rgb(52, 84, 96)};
 }
 Spec shaman_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "shaman", .seed = seed, .lod = lod, .height = 1.74, .bulk = 0.94, .face = .Rugged, .marks = .Lined, .makeup = .Chevrons, .hair = .Long, .beard = .Long, .garment = .Robe, .fabric = .Wool, .trim = .Border, .accessory = .Staff, .stance = .Hunched,
-        .skin = rgb(122, 80, 56), .hair_color = rgb(224, 220, 210), .eye_color = rgb(158, 122, 52), .garment_color = rgb(48, 86, 84), .accent = rgb(216, 200, 160)};
+        .skin = color.rgb(122, 80, 56), .hair_color = color.rgb(224, 220, 210), .eye_color = color.rgb(158, 122, 52), .garment_color = color.rgb(48, 86, 84), .accent = color.rgb(216, 200, 160)};
 }
 Spec noble_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "noble", .seed = seed, .lod = lod, .frame = .Feminine, .height = 1.76, .bulk = 0.96, .neck_len = 1.12, .face = .Delicate, .makeup = .Lips, .hair = .Crown, .garment = .Ceremonial, .fabric = .Silk, .trim = .Cloak, .accessory = .Necklace, .stance = .Proud,
-        .skin = rgb(240, 200, 172), .hair_color = rgb(206, 164, 84), .eye_color = rgb(82, 112, 150), .garment_color = rgb(90, 52, 122), .accent = rgb(214, 172, 78)};
+        .skin = color.rgb(240, 200, 172), .hair_color = color.rgb(206, 164, 84), .eye_color = color.rgb(82, 112, 150), .garment_color = color.rgb(90, 52, 122), .accent = color.rgb(214, 172, 78)};
 }
 Spec wildling_spec(int seed = 1, int lod = 0) {
     return Spec{.name = "wildling", .seed = seed, .lod = lod, .height = 1.80, .bulk = 1.12, .shoulder = 1.06, .limb_thick = 1.06, .face = .Broad, .makeup = .Half, .hair = .Topknot, .beard = .Sides, .garment = .Wrap, .accessory = .Necklace, .stance = .Relaxed,
-        .skin = rgb(172, 116, 80), .hair_color = rgb(40, 30, 26), .eye_color = rgb(66, 48, 34), .garment_color = rgb(134, 96, 62), .accent = rgb(178, 66, 44)};
+        .skin = color.rgb(172, 116, 80), .hair_color = color.rgb(40, 30, 26), .eye_color = color.rgb(66, 48, 34), .garment_color = color.rgb(134, 96, 62), .accent = color.rgb(178, 66, 44)};
 }
 
 const string[] PRESETS = ["villager", "farmer", "guard", "nomad", "merchant", "beggar", "warrior", "shaman", "noble", "wildling"];

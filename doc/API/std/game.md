@@ -243,4 +243,4 @@ What time it is, where sun and moon are, and what the weather does. It needs no 
 | `float clouds`, `fog_amount`, `rain`, `snow`, `dust`, `ash`, `wind`, `Vec3 wind_dir` | 0 to 1 |
 | `float wetness`, `puddles`, `snow_cover`, `temperature`, `stars`, `moon_phase`, `flash` | |
 
-`Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`. `mix(a, b, t)` and `shaded(color, t)` are for colours.
+`Atmosphere atmosphere(Clock c, Climate k, Mood m)` works one out for any moment, with `mood_of(Kind k)`.

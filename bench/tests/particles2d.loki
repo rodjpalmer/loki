@@ -98,5 +98,4 @@ test "in a box, larger, and in other colours" {
     assert(e.shades[0] == 0xff0000 && e.shades[15] == 0x0000ff && (e.shades[8] >> 16) > 90);
     e.paint([0x00ff00]);
     assert(e.shades[0] == 0x00ff00 && e.shades[15] == 0x00ff00);
-    assert(particles2d.times(0xffffff, 0x123456) == 0x123456 && particles2d.times(0x808080, 0) == 0);
 }

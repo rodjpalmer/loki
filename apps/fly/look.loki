@@ -11,6 +11,7 @@ import "sdl:effects";
 import "loki:texture";
 import "loki:math";
 import "std:art/shiny";
+import "std:art/color";
 import "std:strings";
 import "terrain";
 import "sets";
@@ -18,7 +19,6 @@ import "skies";
 import "biomes";
 import "country";
 import "growth";
-import "std:game/weather";
 import "std:life/biome";
 import "std:life/texture_genes";
 
@@ -52,7 +52,7 @@ class Wardrobe { Skin[] of; }   // of one slot. In a set often several: chunks t
 Wardrobe[] skins;               // by slot; empty where the world has none
 int       chosen = -1;          // the set of sets.loki whose textures are worn, -1: the world's own
 sets.Set  worn;                 // that set, or for a world of its own what fits it
-Tint[]    map_colors;           // of a set, for the map: land, ground, detail, liquid, walls
+int[]     map_colors;           // of a set, for the map: land, ground, detail, liquid, walls
 Texture[] painted;              // all of the world's textures
 Skin[]    moving;               // the skins with loops
 const int LOOP_SIZE = 256;      // pixels of a frame: there are many
@@ -129,7 +129,7 @@ Spec liquid_spec(int seed) {
         case .Lava: return Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
         case .Ice:  return Spec{ .recipe = shiny.ice(seed), .size = 512, .specular = 0.6, .shininess = 90, .reflect = 0.7, .blur = 0.1, .bump = 0.3 };
     }
-    return Spec{ .recipe = water_detail() |> shiny.tinted(weather.mix(p.deep, p.shallow, 0.4), 0.9), .size = 512, .specular = 0.7, .shininess = 80, .reflect = 0.5, .bump = 0.3, .a = 225 };
+    return Spec{ .recipe = water_detail() |> shiny.tinted(color.mix(p.deep, p.shallow, 0.4), 0.9), .size = 512, .specular = 0.7, .shininess = 80, .reflect = 0.5, .bump = 0.3, .a = 225 };
 }
 
 // One window with its wall: a storey of a house. White, as each house has a colour of its own
@@ -286,12 +286,12 @@ Skin! set_skin(shiny.Named n, int slot) {
     return solid;
 }
 
-Tint average(texture.Recipe r) {
+int average(texture.Recipe r) {
     texture.Image t = texture.tile(r, 16);
     float r0 = 0; float g0 = 0; float b0 = 0;
     for (int i = 0; i < t.rgba.len; i += 4) { r0 += float(int(t.rgba[i])); g0 += float(int(t.rgba[i + 1])); b0 += float(int(t.rgba[i + 2])); }
     float n = float(t.rgba.len / 4);
-    return Tint{ r0 / n, g0 / n, b0 / n };
+    return color.rgb(int(r0 / n), int(g0 / n), int(b0 / n)).packed();
 }
 
 void! wear_set(int seed) {
@@ -304,7 +304,7 @@ void! wear_set(int seed) {
     bool wild = worn.theme == .Natural;
     int[] shown = [terrain.GROUND, wild ? terrain.NAT_GRASS : terrain.GROUND, wild ? terrain.NAT_SAND : terrain.GROUND, terrain.LIQUID,
                    wild ? terrain.NAT_LEAVES : sets.walls(worn.theme)[0]];
-    for (int slot : shown) map_colors.push((all[slot].of.len > 0) ? average(all[slot].of[0].recipe) : Tint{});
+    for (int slot : shown) map_colors.push((all[slot].of.len > 0) ? average(all[slot].of[0].recipe) : 0);
 }
 
 // What goes with a world in its own materials.
@@ -349,7 +349,7 @@ void! dress(terrain.Theme theme, int seed) {
         try growth.dress(biomes.kit, biomes.METRES);
         biome.Colours c = biomes.kit.colours;
         int pool = biomes.kit.liquid == null ? c.shallow : biomes.kit.liquid.shallow;
-        for (int one : [c.rock, c.ground, texture_genes.tone(biomes.kit.shore), pool, c.leaf]) map_colors.push(Tint{ float(one >> 16 & 255), float(one >> 8 & 255), float(one & 255) });
+        for (int one : [c.rock, c.ground, texture_genes.tone(biomes.kit.shore), pool, c.leaf]) map_colors.push(one);
     } else growth.undress();
     if (has_mirror()) skin(mirror_slot()).rich.mirror = below.texture;
     // nothing settles on lava or ice, and snow needs no more of it
@@ -383,12 +383,6 @@ bool has_mirror() {
 // ---------------------------------------------------------------------------
 // Colours
 // ---------------------------------------------------------------------------
-
-struct Tint { float r, g, b; }
-
-int rgb(Tint t, float k = 1.0) {
-    return (int(clamp(t.r * k, 0.0, 255.0)) << 16) | (int(clamp(t.g * k, 0.0, 255.0)) << 8) | int(clamp(t.b * k, 0.0, 255.0));
-}
 
 // ---------------------------------------------------------------------------
 // Lamps: g3d has eight a pass. The nearest seven shine, the last is the ship's.
@@ -494,9 +488,9 @@ void wake(terrain.Theme theme, bool over_liquid, float x, float ground, float z,
     else if (worn.weather == .Motes) { b.gravity = -3; b.size = 0.07; b.r = 210; b.g = 120; b.b = 255; b.light = true; }
     else if (worn.weather == .Snow && !sprays) { b.vy = 3; b.gravity = 3; b.size = 0.12; }
     else if (!sprays) {
-        Tint dust = (map_colors.len > 0) ? map_colors[1] : (theme == .Industrial) ? Tint{90, 74, 68} : Tint{190, 165, 120};
+        int dust = (map_colors.len > 0) ? map_colors[1] : (theme == .Industrial) ? 0x5A4A44 : 0xBEA578;
         b.vy = 2; b.gravity = 2; b.size = 0.22; b.count = 26; b.stretch = 0;
-        b.r = int(dust.r); b.g = int(dust.g); b.b = int(dust.b); b.a = 75;
+        b.r = color.red(dust); b.g = color.green(dust); b.b = color.blue(dust); b.a = 75;
     }
     throw(b, now);
 }

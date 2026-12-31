@@ -14,6 +14,7 @@ import "std:life/flora_genes";
 import "std:earth/region";
 import "std:earth/geo";
 import "loki:texture";
+import "std:art/color";
 
 const int   SPAN  = 16;                 // chunks in a tile, across
 const int   CELLS = 64;                 // squares of its mesh, across: 4 for each chunk
@@ -474,9 +475,9 @@ void small_house(terrain.MeshAcc a, country.House h, float x, float z, float y) 
         float in = c < 4 || h.wide > 2.2 ? 1.0 : 0.35;      // a ridge, nearly
         float px = h.ux * h.long * s - h.uz * h.wide * t * in; float pz = h.uz * h.long * s + h.ux * h.wide * t * in;
         float nx = (h.ux * s - h.uz * t) * 0.6; float nz = (h.uz * s + h.ux * t) * 0.6;
-        int color = c < 4 ? wall : h.wide > 2.2 ? 0xa8a49c : roof;
+        color.Color paint = color.hex(c < 4 ? wall : h.wide > 2.2 ? 0xa8a49c : roof);
         a.push_vert(x + px, c < 4 ? y - 0.5 : y + h.high, z + pz, nx, c < 4 ? 0.2 : 0.8, nz, 0.0, 0.0,
-                    float(color >> 16) / 255.0, float(color >> 8 & 255) / 255.0, float(color & 255) / 255.0);
+                    paint.r, paint.g, paint.b);
     }
     for (int c = 0; c < 4; c++) { int d = (c + 1) % 4; for (int k : [c, d, d + 4, c, d + 4, c + 4]) a.tris.push(base + k); }
     for (int k : [4, 5, 6, 4, 6, 7]) a.tris.push(base + k);
@@ -518,8 +519,8 @@ terrain.Stand[] plant(terrain.Grove grove, Lay l, int lod, terrain.TerrainConfig
         wilds.Bulk b = wilds.bulk(k, species);
         float wide = high * b.wide / b.high;
         if (lod == 2) {
-            int c = flora_genes.tone(p.genome);
-            small_tree(grove.pile.of(0), x - grove.ox, y, z - grove.oz, wide * 0.95, high * 1.15, float(c >> 16) / 255.0 * shade * 0.8, float(c >> 8 & 255) / 255.0 * shade * 0.8, float(c & 255) / 255.0 * shade * 0.8);
+            color.Color c = color.hex(flora_genes.tone(p.genome)).scaled(shade * 0.8);
+            small_tree(grove.pile.of(0), x - grove.ox, y, z - grove.oz, wide * 0.95, high * 1.15, c.r, c.g, c.b);
             continue;
         }
         terrain.Stand s = stands[species * wilds.LOOKS + hash % wilds.LOOKS];

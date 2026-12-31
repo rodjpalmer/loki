@@ -15,6 +15,7 @@
 // Zero SDL dependency: works headless in VM, JIT, loki-tp, and tests.
 
 import "loki:math";
+import "std:art/color";
 import "std:vec3";
 import "std:life/humanoid";
 import "std:life/genes";
@@ -132,15 +133,6 @@ Genome of(u64[] c) {
 // What the values of the genes mean
 // ---------------------------------------------------------------------------
 
-humanoid.Color colour(int hue, int hue_most, int sat, int val) {
-    genes.Rgb c = genes.colour(hue, hue_most, sat, val);
-    return humanoid.Color{c.r, c.g, c.b};
-}
-
-genes.ColourGenes colour_genes(humanoid.Color c, int hue_most) {
-    return genes.colour_genes(genes.Rgb{c.r, c.g, c.b}, hue_most);
-}
-
 int resolve_shape_id(int raw) { return raw % 6; }
 
 // The shape archetypes bias bulk, shoulders and hips
@@ -159,19 +151,19 @@ int coverage_to_gene(humanoid.Garment g, float cov) {
     return best;
 }
 
-const humanoid.Color[] EYES = [
-    humanoid.rgb(46, 34, 26), humanoid.rgb(96, 66, 42), humanoid.rgb(158, 122, 52), humanoid.rgb(206, 178, 72),
-    humanoid.rgb(58, 118, 78), humanoid.rgb(76, 96, 128), humanoid.rgb(148, 62, 48), humanoid.rgb(122, 96, 148)
+const color.Color[] EYES = [
+    color.rgb(46, 34, 26), color.rgb(96, 66, 42), color.rgb(158, 122, 52), color.rgb(206, 178, 72),
+    color.rgb(58, 118, 78), color.rgb(76, 96, 128), color.rgb(148, 62, 48), color.rgb(122, 96, 148)
 ];
 
-humanoid.Color eye_from_gene(int raw) {
+color.Color eye_from_gene(int raw) {
     return EYES[raw & 7];
 }
 
-int eye_to_gene(humanoid.Color eye) {
+int eye_to_gene(color.Color eye) {
     int best = 0;
     float least = 1e9;
-    for (int i, humanoid.Color o : EYES) {
+    for (int i, color.Color o : EYES) {
         float r = eye.r - o.r;
         float g = eye.g - o.g;
         float b = eye.b - o.b;
@@ -185,17 +177,17 @@ int eye_to_gene(humanoid.Color eye) {
 }
 
 // From dark to light, as skin_val has them
-const humanoid.Color[] SKINS = [
-    humanoid.rgb(72, 46, 34), humanoid.rgb(100, 64, 46), humanoid.rgb(130, 86, 60), humanoid.rgb(160, 110, 76),
-    humanoid.rgb(188, 136, 100), humanoid.rgb(212, 162, 126), humanoid.rgb(230, 184, 152), humanoid.rgb(242, 204, 178)
+const color.Color[] SKINS = [
+    color.rgb(72, 46, 34), color.rgb(100, 64, 46), color.rgb(130, 86, 60), color.rgb(160, 110, 76),
+    color.rgb(188, 136, 100), color.rgb(212, 162, 126), color.rgb(230, 184, 152), color.rgb(242, 204, 178)
 ];
 
-humanoid.Color natural_skin(int hue, int sat, int val) {
-    humanoid.Color c = SKINS[val & 7];
+color.Color natural_skin(int hue, int sat, int val) {
+    color.Color c = SKINS[val & 7];
     float warm = (hue / 31.0 - 0.5) * 2.0;
     float grey = (c.r + c.g + c.b) / 3.0;
     float k = 0.86 + sat * 0.08;
-    return humanoid.Color{
+    return color.Color{
         clamp((grey + (c.r - grey) * k) * (1.0 + 0.025 * warm), 0.0, 1.0),
         clamp((grey + (c.g - grey) * k) * (1.0 - 0.020 * warm), 0.0, 1.0),
         clamp((grey + (c.b - grey) * k) * (1.0 - 0.085 * warm), 0.0, 1.0)
@@ -203,44 +195,37 @@ humanoid.Color natural_skin(int hue, int sat, int val) {
 }
 
 // Weathered skin is darker and duller; hides can be of any colour
-humanoid.Color skin_from_genes(LooksGenes l, int skin_kind) {
-    if (skin_kind >= 6) return humanoid.tint_color(colour(l.skin_hue, 31, l.skin_sat, l.skin_val), 0.9);
-    humanoid.Color skin = natural_skin(l.skin_hue, l.skin_sat, l.skin_val);
-    return skin_kind >= 4 ? humanoid.tint_color(skin, 0.90) : skin;
+color.Color skin_from_genes(LooksGenes l, int skin_kind) {
+    if (skin_kind >= 6) return genes.colour(l.skin_hue, 31, l.skin_sat, l.skin_val).scaled(0.9);
+    color.Color skin = natural_skin(l.skin_hue, l.skin_sat, l.skin_val);
+    return skin_kind >= 4 ? skin.scaled(0.90) : skin;
 }
 
-struct HairColor { string name; humanoid.Color color; }
+struct HairColor { string name; color.Color color; }
 const HairColor[] HAIR = [
-    {"black", humanoid.rgb(26, 22, 22)}, {"dark brown", humanoid.rgb(48, 34, 26)}, {"brown", humanoid.rgb(84, 56, 38)}, {"chestnut", humanoid.rgb(108, 62, 36)},
-    {"auburn", humanoid.rgb(122, 54, 32)}, {"red", humanoid.rgb(172, 82, 36)}, {"light brown", humanoid.rgb(130, 94, 60)}, {"dark blond", humanoid.rgb(158, 122, 72)},
-    {"blond", humanoid.rgb(204, 164, 96)}, {"pale blond", humanoid.rgb(228, 206, 156)}, {"ash", humanoid.rgb(108, 98, 90)}, {"grey", humanoid.rgb(148, 144, 138)},
-    {"white", humanoid.rgb(222, 218, 210)}, {"blue", humanoid.rgb(48, 78, 140)}, {"green", humanoid.rgb(54, 110, 76)}, {"violet", humanoid.rgb(110, 56, 122)}
+    {"black", color.rgb(26, 22, 22)}, {"dark brown", color.rgb(48, 34, 26)}, {"brown", color.rgb(84, 56, 38)}, {"chestnut", color.rgb(108, 62, 36)},
+    {"auburn", color.rgb(122, 54, 32)}, {"red", color.rgb(172, 82, 36)}, {"light brown", color.rgb(130, 94, 60)}, {"dark blond", color.rgb(158, 122, 72)},
+    {"blond", color.rgb(204, 164, 96)}, {"pale blond", color.rgb(228, 206, 156)}, {"ash", color.rgb(108, 98, 90)}, {"grey", color.rgb(148, 144, 138)},
+    {"white", color.rgb(222, 218, 210)}, {"blue", color.rgb(48, 78, 140)}, {"green", color.rgb(54, 110, 76)}, {"violet", color.rgb(110, 56, 122)}
 ];
 
-humanoid.Color hair_from_genes(LooksGenes l) {
-    return humanoid.tint_color(HAIR[l.hair_hue & 15].color, 0.82 + 0.05 * l.hair_val + 0.01 * l.hair_sat);
+color.Color hair_from_genes(LooksGenes l) {
+    return (HAIR[l.hair_hue & 15].color).scaled(0.82 + 0.05 * l.hair_val + 0.01 * l.hair_sat);
 }
 
 // Clothes are dyed, not painted
-humanoid.Color dye(int hue, int sat, int val) {
-    humanoid.Color c = colour(hue, 15, sat, val);
-    float grey = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
-    return humanoid.color_lerp(c, humanoid.Color{grey * 1.02, grey, grey * 0.92}, 0.28);
-}
-
-float apart(humanoid.Color a, humanoid.Color b) {
-    float r = a.r - b.r;
-    float g = a.g - b.g;
-    float c = a.b - b.b;
-    return r * r + g * g + c * c;
+color.Color dye(int hue, int sat, int val) {
+    color.Color c = genes.colour(hue, 15, sat, val);
+    float grey = c.luma();
+    return c.mix(color.Color{grey * 1.02, grey, grey * 0.92}, 0.28);
 }
 
 // The genes that dye() makes the nearest colour of
-genes.ColourGenes dye_genes(humanoid.Color c) {
+genes.ColourGenes dye_genes(color.Color c) {
     genes.ColourGenes best = genes.ColourGenes{};
     float least = 1e9;
     for (int h = 0; h < 16; h++) for (int s = 0; s < 4; s++) for (int v = 0; v < 8; v++) {
-        float d = apart(dye(h, s, v), c);
+        float d = dye(h, s, v).distance(c);
         if (d < least) {
             least = d;
             best = genes.ColourGenes{.hue = h, .sat = s, .val = v};
@@ -354,8 +339,8 @@ humanoid.Spec to_spec(Genome g, int lod = 0, string name = "") {
     else if (age == .Youth) { tall *= 0.92; head *= 1.06; bulk *= 0.92; }
     else if (age >= .Elder) { tall *= 0.96; }
 
-    humanoid.Color hair = hair_from_genes(l);
-    if (age >= .Elder) hair = humanoid.color_lerp(hair, humanoid.rgb(214, 210, 202), age == .Ancient ? 0.85 : 0.5);
+    color.Color hair = hair_from_genes(l);
+    if (age >= .Elder) hair = hair.mix(color.rgb(214, 210, 202), age == .Ancient ? 0.85 : 0.5);
 
     humanoid.Garment garment = humanoid.Garment(l.garment);
     if (child && (garment == .Wrap || garment == .Armour)) garment = .Tunic;
@@ -418,14 +403,14 @@ Genome from_spec(humanoid.Spec spec) {
     int kind = 1;
     float worst = 1e9;
     for (int h = 0; h < 32; h += 3) for (int sat = 0; sat < 4; sat++) for (int v = 0; v < 8; v++) {
-        float d = apart(natural_skin(h, sat, v), spec.skin);
+        float d = natural_skin(h, sat, v).distance(spec.skin);
         if (d < worst) {
             worst = d;
             lg.skin_hue = h; lg.skin_sat = sat; lg.skin_val = v;
         }
     }
-    if (worst > 0.03) {         // nobody has such a skin
-        genes.ColourGenes hide = colour_genes(humanoid.tint_color(spec.skin, 1.0 / 0.9), 31);
+    if (worst > 0.173) {         // nobody has such a skin
+        genes.ColourGenes hide = genes.colour_genes(spec.skin.scaled(1.0 / 0.9), 31);
         lg.skin_hue = hide.hue; lg.skin_sat = hide.sat; lg.skin_val = hide.val;
         kind = 6;
     }
@@ -458,7 +443,7 @@ Genome from_spec(humanoid.Spec spec) {
     float close = 1e9;
     for (int h = 0; h < 16; h++) for (int v = 0; v < 8; v++) {
         LooksGenes try_it = LooksGenes{.hair_hue = h, .hair_val = v, .hair_sat = 1};
-        float d = apart(hair_from_genes(try_it), spec.hair_color);
+        float d = hair_from_genes(try_it).distance(spec.hair_color);
         if (d < close) {
             close = d;
             lg.hair_hue = h; lg.hair_val = v; lg.hair_sat = 1;
@@ -630,36 +615,6 @@ humanoid.Agent spawn_agent(Genome g, humanoid.Human h, vec3.Vec3 home, int seed 
 // Human-readable descriptions
 // ---------------------------------------------------------------------------
 
-// How much colour is in it: 0 for a grey
-float vivid(humanoid.Color c) {
-    float light = max(c.r, max(c.g, c.b));
-    return light <= 0.0 ? 0.0 : 1.0 - min(c.r, min(c.g, c.b)) / light;
-}
-
-// What the eye calls a colour: with little colour in it, it is a grey
-string color_word(humanoid.Color c) {
-    float light = max(c.r, max(c.g, c.b));
-    float chroma = light - min(c.r, min(c.g, c.b));
-    if (light < 0.16) return "black";
-    if (chroma < 0.07 || vivid(c) < 0.20) return light > 0.80 ? "ivory" : light > 0.55 ? "pale grey" : light > 0.32 ? "grey" : "charcoal";
-    float turn = light == c.r ? (c.g - c.b) / chroma : light == c.g ? 2.0 + (c.b - c.r) / chroma : 4.0 + (c.r - c.g) / chroma;
-    float degrees = (turn < 0.0 ? turn + 6.0 : turn) * 60.0;
-    if (degrees >= 14.0 && degrees < 46.0) return light < 0.62 ? "brown" : chroma < light * 0.5 ? "sand" : "orange";
-    return (light < 0.32 ? "dark " : "") + hue_name(degrees);
-}
-
-string hue_name(float degrees) {
-    if (degrees < 14.0) return "red";
-    if (degrees < 46.0) return "orange";
-    if (degrees < 66.0) return "golden";
-    if (degrees < 90.0) return "olive";
-    if (degrees < 160.0) return "green";
-    if (degrees < 195.0) return "teal";
-    if (degrees < 250.0) return "blue";
-    if (degrees < 300.0) return "purple";
-    return degrees < 345.0 ? "crimson" : "red";
-}
-
 string describe(Genome g) {
     BodyGenes b = decode_body(g.body);
     LooksGenes l = decode_looks(g.looks);
@@ -680,12 +635,12 @@ string describe(Genome g) {
     out += s.hair == .Bald ? ", bald" : s.hair == .Shaved ? ", with a shaved head" : ", with " + shade + " " + trim_article(s.hair.description);
     if (s.beard != .None) out += " and " + (s.beard == .Sides || s.beard == .Stubble ? "" : "a ") + lower(s.beard.description);
     if (s.marks != .None && s.marks != .Blush) out += ", " + (s.marks == .Lined ? "a lined face" : s.marks == .Scar ? "a scar" : s.marks == .Tattoo ? "a tattoo" : lower(s.marks.description));
-    string dyed = color_word(s.garment_color);
-    if (s.garment == .Armour && dyed != "black" && vivid(s.garment_color) < 0.3) dyed = "steel";
+    string dyed = s.garment_color.name();
+    if (s.garment == .Armour && dyed != "black" && s.garment_color.vivid() < 0.3) dyed = "steel";
     bool many = s.garment == .Rags || s.garment == .Armour || s.garment == .Ceremonial;
     out += "; in " + (many ? dyed : with_article(dyed)) + " " + lower(s.garment.description);
     if (s.accessory != .None) out += ", with " + with_article(lower(s.accessory.description));
-    if ((b.skin_kind & 7) >= 6) out += ". The skin is " + color_word(s.skin);
+    if ((b.skin_kind & 7) >= 6) out += ". The skin is " + s.skin.name();
     return out;
 }
 

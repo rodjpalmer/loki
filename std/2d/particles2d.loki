@@ -20,6 +20,7 @@
 // y is down. Only draw() needs a window.
 
 import "std:vec2";
+import "std:art/color";
 import "physics2d";
 import "camera2d";
 
@@ -96,7 +97,7 @@ class Effect {
         for (int i = 0; i < SHADES; i++) {
             float at = float(i) / (SHADES - 1) * (colors.len - 1);
             int a = int(at);
-            shades.push(between(colors[a], colors[imin(a + 1, colors.len - 1)], at - a));
+            shades.push(color.mix(colors[a], colors[imin(a + 1, colors.len - 1)], at - a));
         }
     }
 
@@ -182,7 +183,7 @@ class Effect {
             float x = view.x + wx * zoom;
             float y = view.y + wy * zoom;
             int c = shades[imin(int(t * SHADES), SHADES - 1)];
-            if (b.tint != 0xffffff) c = times(c, b.tint);
+            if (b.tint != 0xffffff) c = color.times(c, b.tint);
             float seen_as = look.solid;
             if (look.fade > 0 && t > 1 - look.fade) seen_as = seen_as * (1 - t) / look.fade;
             set_color((c >> 16) & 255, (c >> 8) & 255, c & 255, int(seen_as * 255));
@@ -287,12 +288,3 @@ Particles particles(float scale = 1) {
 }
 
 // --- colours --------------------------------------------------------------------------------
-
-int between(int a, int b, float t) {
-    int red = int(lerp((a >> 16) & 255, (b >> 16) & 255, t));
-    int green = int(lerp((a >> 8) & 255, (b >> 8) & 255, t));
-    return (red << 16) | (green << 8) | int(lerp(a & 255, b & 255, t));
-}
-int times(int a, int b) {
-    return ((((a >> 16) & 255) * ((b >> 16) & 255) / 255) << 16) | ((((a >> 8) & 255) * ((b >> 8) & 255) / 255) << 8) | ((a & 255) * (b & 255) / 255);
-}

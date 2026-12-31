@@ -11,6 +11,7 @@ import "loki:math";
 import "std:earth/region";
 import "std:earth/geo";
 import "std:strings";
+import "std:art/color";
 
 float metres = 5.0;                     // in one unit of the game. All that is real is this much smaller
 
@@ -111,13 +112,8 @@ void dye(float golden, float pale) {
     colors = [c for c in COLORS];
     for (int k = 0; k < COLORS.len; k++) {
         float much = k == 0 || k >= SCRUB && k <= 8 ? 1.0 : k == PARK || k == ORCHARD ? 0.4 : k == CROPS ? 0.3 : wooded(k) ? 0.25 : k >= 13 && k <= SCREE ? 0.5 : 0.0;
-        colors[k] = mixed(mixed(COLORS[k], k >= 13 ? 0xA8825C : 0x94855C, golden * much), 0x837C58, pale * much * 0.6);
+        colors[k] = color.mix(color.mix(COLORS[k], k >= 13 ? 0xA8825C : 0x94855C, golden * much), 0x837C58, pale * much * 0.6);
     }
-}
-int mixed(int a, int b, float t) {
-    int out = 0;
-    for (int at : [16, 8, 0]) out = out * 256 + int(lerp(float(a >> at & 255), float(b >> at & 255), t) + 0.5);
-    return out;
 }
 void leave() { here = Country{ .problem = "nowhere" }; }
 

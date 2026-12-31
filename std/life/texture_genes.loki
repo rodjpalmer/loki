@@ -18,6 +18,7 @@
 import "loki:math";
 import "loki:texture";
 import "std:art/shiny";
+import "std:art/color";
 import "std:life/genes";
 
 enum Family {
@@ -147,17 +148,7 @@ struct Palette {
 
 // Turns and lightens a colour of genes: hue in degrees, sat and val 0 to 1
 int paint(float hue, float sat, float val) {
-    return genes.packed(genes.hsv(hue, clamp(sat, 0.0, 0.92), clamp(val, 0.02, 0.98)));
-}
-
-// Between two colours: 0 is a, 1 is b
-int mix(int a, int b, float t) {
-    int c = 0;
-    for (int shift = 0; shift < 24; shift += 8) {
-        float from = float((a >> shift) & 255);
-        c += genes.clampi(int(from + (float((b >> shift) & 255) - from) * t + 0.5), 0, 255) << shift;
-    }
-    return c;
+    return color.hsv(hue, clamp(sat, 0.0, 0.92), clamp(val, 0.02, 0.98)).packed();
 }
 
 // What the genes for colour and light can reach
@@ -228,7 +219,7 @@ class Painter {
     // The three shades over noise: what most families begin with. `size`: of the clouds, in cells
     void ground(int size, float height) {
         Family family = Family(s.family);
-        int low = family == .Snow || family == .Ice ? mix(p.dark, p.main, family == .Snow ? 0.8 : 0.5) : p.dark;
+        int low = family == .Snow || family == .Ice ? color.mix(p.dark, p.main, family == .Snow ? 0.8 : 0.5) : p.dark;
         add(texture.Layer{ .pattern = .Noise, .across = size, .octaves = 5, .low = 0.15, .high = 0.85, .colors = [low, p.main, p.light], .height = height, .dull = dull });
     }
 
@@ -573,7 +564,7 @@ void growth(Painter b, Family family) {
     int n = 3 + b.f.growth_cells;
     if (kind == .Lichen) {
         b.add(shiny.patches(n + 4, cover * 0.8, 101));                  // pale crusts, darker in their middles
-        b.add(texture.Layer{ .pattern = .Billow, .across = 24, .octaves = 3, .seed = 102, .colors = [b.p.growth_light, mix(b.p.growth_light, b.p.growth_dark, 0.35)], .height = 0.04, .dull = 0.7 });
+        b.add(texture.Layer{ .pattern = .Billow, .across = 24, .octaves = 3, .seed = 102, .colors = [b.p.growth_light, color.mix(b.p.growth_light, b.p.growth_dark, 0.35)], .height = 0.04, .dull = 0.7 });
         b.add(shiny.patches(n + 4, cover * 0.45, 101));
         b.add(texture.Layer{ .colors = [b.p.growth_dark], .amount = 0.55 });
         return;
@@ -751,8 +742,8 @@ Genome like(texture.Recipe r, Family family, int style = 0, int cells = 6, int c
 // The same with the main and second colour of a recipe: its middle, and its darker half
 Genome coloured(Genome g, texture.Recipe r, int colour = -1) {
     Decoded d = decode(g);
-    genes.Rgb main = rgb(colour);
-    genes.Rgb low = rgb(colour);
+    color.Color main = color.hex(colour);
+    color.Color low = color.hex(colour);
     if (colour < 0) {
         texture.Image img = texture.tile(r, 32);
         main = average(img, 0.0, 9.0);
@@ -760,51 +751,28 @@ Genome coloured(Genome g, texture.Recipe r, int colour = -1) {
         low = average(img, 0.0, middle);
     }
     return encode(d with { colour = d.colour with {
-        hue = genes.colour_genes(main, 31).hue, sat = genes.nearest(vivid(main), SAT_LOW, SAT_HIGH, 3), val = genes.nearest(bright(main), VAL_LOW, VAL_HIGH, 7),
-        second_sat = genes.nearest(vivid(low), SAT_LOW, SAT_HIGH, 3), second_val = genes.nearest(bright(low), VAL_LOW, VAL_HIGH, 7)
+        hue = genes.colour_genes(main, 31).hue, sat = genes.nearest(main.vivid(), SAT_LOW, SAT_HIGH, 3), val = genes.nearest(main.light(), VAL_LOW, VAL_HIGH, 7),
+        second_sat = genes.nearest(low.vivid(), SAT_LOW, SAT_HIGH, 3), second_val = genes.nearest(low.light(), VAL_LOW, VAL_HIGH, 7)
     } });
 }
 
-float bright(genes.Rgb c) {
-    return max(c.r, max(c.g, c.b));
-}
-
-float vivid(genes.Rgb c) {
-    float most = bright(c);
-    return most <= 0.0 ? 0.0 : (most - min(c.r, min(c.g, c.b))) / most;
-}
-
-genes.Rgb rgb(int c) {
-    return genes.Rgb{ float((c >> 16) & 255) / 255.0, float((c >> 8) & 255) / 255.0, float(c & 255) / 255.0 };
-}
-
 // Of the pixels whose three parts add up to lo .. hi
-genes.Rgb average(texture.Image img, float lo, float hi) {
-    genes.Rgb sum;
+color.Color average(texture.Image img, float lo, float hi) {
+    color.Color sum;
     int n = 0;
     for (int y = 0; y < img.h; y++) for (int x = 0; x < img.w; x++) {
-        genes.Rgb c = rgb(img.color(x, y));
+        color.Color c = color.hex(img.color(x, y));
         float light = c.r + c.g + c.b;
         if (light < lo || light > hi) continue;
-        sum = genes.Rgb{ sum.r + c.r, sum.g + c.g, sum.b + c.b };
+        sum = color.Color{ sum.r + c.r, sum.g + c.g, sum.b + c.b };
         n += 1;
     }
-    return n == 0 ? sum : genes.Rgb{ sum.r / float(n), sum.g / float(n), sum.b / float(n) };
+    return n == 0 ? sum : color.Color{ sum.r / float(n), sum.g / float(n), sum.b / float(n) };
 }
 
 // ---------------------------------------------------------------------------
 // In words
 // ---------------------------------------------------------------------------
-
-const string[] HUES = ["red", "orange", "yellow", "lime", "green", "jade", "cyan", "azure", "blue", "violet", "magenta", "rose"];
-
-string colour_name(ColourGenes c) {
-    if (c.val == 0) return "black";
-    if (c.sat == 0) return c.val >= 6 ? "white" : c.val >= 3 ? "grey" : "dark grey";
-    int at = int(float(c.hue) * 11.25 / 30.0 + 0.5) % 12;
-    if (c.val <= 3 && (at == 1 || at == 2)) return at == 1 ? "brown" : "olive";
-    return (c.val <= 2 ? "dark " : c.val >= 6 && c.sat == 1 ? "pale " : "") + HUES[at];
-}
 
 // "wet dark green turf under snow", "glowing violet crystal"
 string describe(Genome g) {
@@ -813,7 +781,7 @@ string describe(Genome g) {
     string s = "";
     if (d.surface.glow > 5) s += "glowing ";
     if (d.surface.wet > 4 && family != .Liquid && family != .Snow) s += "wet ";
-    s += colour_name(d.colour) + " " + lower(family.description);
+    s += color.name_of(tone(g)) + " " + lower(family.description);
     switch (growth_of(d.surface.growth, family)) {
         case .Moss:   s += " with moss";
         case .Snow:   s += " under snow";

@@ -20,6 +20,7 @@ import "std:slices";
 import "std:vec3";
 import "std:3d/rig";
 import "std:art/shiny";
+import "std:art/color";
 import "std:life/fauna";
 import "std:life/genes";
 
@@ -152,15 +153,6 @@ Genome of(u64[] c) {
 // What the values of the genes mean
 // ---------------------------------------------------------------------------
 
-fauna.Color colour(int hue, int hue_most, int sat, int val) {
-    genes.Rgb c = genes.colour(hue, hue_most, sat, val);
-    return fauna.Color{c.r, c.g, c.b};
-}
-
-genes.ColourGenes colour_genes(fauna.Color c, int hue_most) {
-    return genes.colour_genes(genes.Rgb{c.r, c.g, c.b}, hue_most);
-}
-
 int resolve_plan_id(int raw_plan) {
     int p = raw_plan % 6;
     if (p < 0) p += 6;
@@ -278,32 +270,29 @@ fauna.Pattern pattern_from_gene(int raw) {
     return fauna.Pattern(raw & 7);
 }
 
-fauna.Color belly_from_gene(int tone, fauna.Color primary) {
+color.Color belly_from_gene(int tone, color.Color primary) {
     switch (tone & 7) {
-        case 0: return fauna.tint_color(primary, 0.72);
-        case 1: return fauna.color_lerp(primary, fauna.rgb(228, 224, 214), 0.35);
-        case 2: return fauna.rgb(206, 184, 146);
-        case 3: return fauna.rgb(228, 218, 196);
-        case 4: return fauna.rgb(240, 236, 226);
-        case 5: return fauna.rgb(248, 248, 246);
-        case 6: return fauna.rgb(206, 86, 44);
-        case 7: return fauna.rgb(214, 220, 226);
+        case 0: return primary.scaled(0.72);
+        case 1: return primary.mix(color.rgb(228, 224, 214), 0.35);
+        case 2: return color.rgb(206, 184, 146);
+        case 3: return color.rgb(228, 218, 196);
+        case 4: return color.rgb(240, 236, 226);
+        case 5: return color.rgb(248, 248, 246);
+        case 6: return color.rgb(206, 86, 44);
+        case 7: return color.rgb(214, 220, 226);
     }
-    return fauna.rgb(228, 218, 196);
+    return color.rgb(228, 218, 196);
 }
 
-int belly_to_gene(fauna.Color belly, fauna.Color primary) {
+int belly_to_gene(color.Color belly, color.Color primary) {
     return nearest_colour(belly, [belly_from_gene(i, primary) for i in [0, 1, 2, 3, 4, 5, 6, 7]]);
 }
 
-int nearest_colour(fauna.Color c, fauna.Color[] from) {
+int nearest_colour(color.Color c, color.Color[] from) {
     int best = 0;
     float least = 1e9;
-    for (int i, fauna.Color o : from) {
-        float r = c.r - o.r;
-        float g = c.g - o.g;
-        float b = c.b - o.b;
-        float d = r * r + g * g + b * b;
+    for (int i, color.Color o : from) {
+        float d = c.distance(o);
         if (d < least) {
             least = d;
             best = i;
@@ -312,16 +301,16 @@ int nearest_colour(fauna.Color c, fauna.Color[] from) {
     return best;
 }
 
-const fauna.Color[] EYES = [
-    fauna.rgb(18, 16, 20), fauna.rgb(54, 38, 26), fauna.rgb(212, 148, 42), fauna.rgb(232, 196, 58),
-    fauna.rgb(58, 188, 112), fauna.rgb(92, 182, 236), fauna.rgb(206, 48, 42), fauna.rgb(152, 86, 218)
+const color.Color[] EYES = [
+    color.rgb(18, 16, 20), color.rgb(54, 38, 26), color.rgb(212, 148, 42), color.rgb(232, 196, 58),
+    color.rgb(58, 188, 112), color.rgb(92, 182, 236), color.rgb(206, 48, 42), color.rgb(152, 86, 218)
 ];
 
-fauna.Color eye_from_gene(int raw) {
+color.Color eye_from_gene(int raw) {
     return EYES[raw & 7];
 }
 
-int eye_to_gene(fauna.Color eye) {
+int eye_to_gene(color.Color eye) {
     return nearest_colour(eye, EYES);
 }
 
@@ -484,11 +473,11 @@ fauna.Spec to_spec(Genome g, int lod = 0, string name = "") {
     fauna.DorsalCrest dc = crest_from_gene(b.dorsal_crest);
     fauna.TailTip ttip = tail_tip_from_gene(b.tail_tip);
 
-    fauna.Color primary = colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
-    fauna.Color secondary = colour(c.secondary_hue, 15, c.secondary_sat, c.secondary_val);
-    fauna.Color accent = colour(c.accent_hue, 15, c.accent_sat, c.accent_val);
-    fauna.Color belly = belly_from_gene(c.belly_tone, primary);
-    fauna.Color eye = eye_from_gene(c.eye_color);
+    color.Color primary = genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
+    color.Color secondary = genes.colour(c.secondary_hue, 15, c.secondary_sat, c.secondary_val);
+    color.Color accent = genes.colour(c.accent_hue, 15, c.accent_sat, c.accent_val);
+    color.Color belly = belly_from_gene(c.belly_tone, primary);
+    color.Color eye = eye_from_gene(c.eye_color);
 
     float spec_str = genes.span(c.gloss, 7, 0.06, 0.76);
     float shiny_val = genes.span(c.gloss, 7, 10.0, 92.0);
@@ -649,9 +638,9 @@ Genome from_spec(fauna.Spec spec) {
         .dorsal_crest = spec.dorsal_crest != fauna.DorsalCrest.None ? int(spec.dorsal_crest) : (spec.mane ? 5 : 0)
     };
 
-    genes.ColourGenes first = colour_genes(spec.primary, 31);
-    genes.ColourGenes second = colour_genes(spec.secondary, 15);
-    genes.ColourGenes third = colour_genes(spec.accent, 15);
+    genes.ColourGenes first = genes.colour_genes(spec.primary, 31);
+    genes.ColourGenes second = genes.colour_genes(spec.secondary, 15);
+    genes.ColourGenes third = genes.colour_genes(spec.accent, 15);
 
     int surf_id = 0;
     switch (spec.surface) {
@@ -853,7 +842,7 @@ float bump_strength(Genome g) {
     return genes.span(c.tex_relief, 7, 0.30, 1.15);
 }
 
-texture.Recipe base_surface_recipe(int surf_id, int seed, fauna.Color primary) {
+texture.Recipe base_surface_recipe(int surf_id, int seed, color.Color primary) {
     switch (surf_id) {
         case 0:  return shiny.fur(seed);
         case 1:  return shiny.feathers(seed);
@@ -861,7 +850,7 @@ texture.Recipe base_surface_recipe(int surf_id, int seed, fauna.Color primary) {
         case 3:  return shiny.reptile_skin(seed);
         case 4:  return shiny.chitin(seed);
         case 9:  return shiny.wool(seed);
-        case 10: return shiny.scales(seed, genes.packed(genes.Rgb{primary.r, primary.g, primary.b}));
+        case 10: return shiny.scales(seed, primary.packed());
         case 11: return shiny.bark(seed);
         case 12: return shiny.stone(seed);
         case 13: return shiny.marble(seed);
@@ -876,7 +865,7 @@ texture.Recipe surface_recipe(Genome g, int seed = 0) {
     CoatGenes c = decode_coat(g.coat);
     int surf_id = resolve_surface_id(c.surface, resolve_plan_id(b.body_plan));
     int sd = seed + c.tex_seed * 13;
-    fauna.Color primary = colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
+    color.Color primary = genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
 
     texture.Recipe r = base_surface_recipe(surf_id, sd, primary);
     float fscale = genes.span(c.tex_scale, 7, 0.55, 2.20);
@@ -905,31 +894,6 @@ texture.Recipe surface_recipe(Genome g, int seed = 0) {
 // ---------------------------------------------------------------------------
 // Human-readable descriptions
 // ---------------------------------------------------------------------------
-
-string hue_name(int hue_32) {
-    int h = hue_32 & 31;
-    if (h < 2)  return "crimson";
-    if (h < 5)  return "auburn";
-    if (h < 8)  return "amber";
-    if (h < 11) return "ochre";
-    if (h < 14) return "olive";
-    if (h < 17) return "emerald";
-    if (h < 20) return "teal";
-    if (h < 23) return "azure";
-    if (h < 26) return "indigo";
-    if (h < 29) return "violet";
-    return "rose";
-}
-
-string color_word(int hue_32, int sat_4, int val_8) {
-    if (val_8 <= 1) return "obsidian";
-    if (sat_4 == 0) {
-        if (val_8 >= 6) return "ivory";
-        if (val_8 >= 4) return "slate";
-        return "charcoal";
-    }
-    return hue_name(hue_32);
-}
 
 string describe(Genome g) {
     BodyGenes b = decode_body(g.body);
@@ -979,7 +943,7 @@ string describe(Genome g) {
     else if (ttip == fauna.TailTip.Forked) s += " fork-tailed";
 
     s += " " + lower(pattern_from_gene(c.pattern).description);
-    s += " " + color_word(c.primary_hue, c.primary_sat, c.primary_val);
+    s += " " + genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val).name();
     s += " " + BodyPlan(plan_id).name;
 
     u64 fx = u64(c.tex_effects);

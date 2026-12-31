@@ -341,7 +341,7 @@ Always import with `import "collection:path";` — access via the **last segment
 
 ### `std:` Core & Shared Game Modules
 
-Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `humanoid`, `humanoid_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `nature`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
+Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `humanoid`, `humanoid_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage`), `std:art/` (`shiny`, `color`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `nature`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
 
 | Import | Prefix | Key API |
 |---|---|---|
@@ -353,6 +353,7 @@ Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `humanoid`, `humanoid_gen
 | `std:coro` | `coro.` | Coroutine scripts (`coro.Script`): `wait(s)`, `until(cond)`, `over(s, void(float))`, `all([..])`, `any([..])`, `group()` (`start`/`step`/`clear`) |
 | `std:vec2` / `std:vec3` / `std:spline` | `vec2.` / `vec3.` / `spline.` | 2D/3D vectors and smooth Catmull-Rom paths (`spline.closed`, `spline.path`) |
 | `std:game/actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
+| `std:art/color` | `color.` | Colours as `0xRRGGBB`: `color.mix(a, b, t)`, `scaled(c, k)`, `tone(c, by)`, `turned(c, degrees)`, `nearest(palette, c)`, `name_of(c)`, `red(c)`/`green(c)`/`blue(c)`. As floats: `color.hsv(degrees, s, v)`, `color.rgb(r, g, b)`, `color.hex(c)`, then `.mix`, `.scaled`, `.packed()`. Don't name a parameter `color` where you use the module |
 | `std:art/sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
 | `std:art/font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24)`, `font.face(24, font.serif())`, also `font.sans()`, `font.mono()` (fixed width), `font.look() with { outline = 2 }`. Same methods as the fonts of SDL; `font.Font` is any of them, and `scene.menu(f)`, `pops.face = f`, `ui_sdl.renderer_2d(f)` take any |
 | `std:ui/tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |

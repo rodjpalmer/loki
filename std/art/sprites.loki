@@ -21,6 +21,7 @@
 
 import "loki:math";
 import "loki:texture";
+import "std:art/color";
 
 const int CLEAR = -1;                   // nothing there
 const int INK = 0x1a1626;               // for outlines: almost black
@@ -111,14 +112,14 @@ class Sprite {
 
     // A line around it, one cell wide: it is 2 wider and higher. Without a colour, each cell gets
     // a dark one of what is next to it.
-    Sprite outlined(int color = INK) {
+    Sprite outlined(int line = INK) {
         Sprite s = padded(1);
         Sprite old = s.copy();
         for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w; x++) {
             if (!old.clear_at(x, y)) continue;
             int near = CLEAR;
             for (int[] d : [[0, 1], [0, -1], [1, 0], [-1, 0]]) if (near == CLEAR) near = old.color_at(x + d[0], y + d[1]);
-            if (near != CLEAR) s.dot(x, y, color == CLEAR ? tone(near, -0.6) : color);
+            if (near != CLEAR) s.dot(x, y, line == CLEAR ? color.tone(near, -0.6) : line);
         }
         return s;
     }
@@ -142,7 +143,7 @@ class Sprite {
                 if (clear_at(x + k, y + k) || clear_at(x, y + k)) dark = max(dark, much);
             }
             float by = round((light - dark) * 2) / 2;
-            if (by != 0) s.dot(x, y, tone(c, by * strength));
+            if (by != 0) s.dot(x, y, color.tone(c, by * strength));
         }
         return s;
     }
@@ -160,8 +161,8 @@ class Sprite {
         for (int i = 0; i < imin(palette.len, s.colors.len); i++) s.colors[i] = palette[i];
         return s;
     }
-    Sprite dyed(float turn) { return recolored(c => hue_turned(c, turn)); }    // 0.5: the opposite colours
-    Sprite limited(int[] palette) { return recolored(c => nearest(palette, c)); }
+    Sprite dyed(float turn) { return recolored(c => color.turned(c, turn * 360)); }    // 0.5: the opposite colours
+    Sprite limited(int[] palette) { return recolored(c => color.nearest(palette, c)); }
     Sprite silhouette(int color = 0xffffff) { return recolored(c => color); }  // for a flash when it is hit
 
     // --- out of it ---
@@ -245,51 +246,6 @@ Sheet sheet(Sprite[] all, int wide = 256) {
     return s;
 }
 
-// --- colours ------------------------------------------------------------------------------------
-
-// h, s and v from 0 to 1. A hue goes round: 0 red, 0.33 green, 0.67 blue.
-int hsv(float h, float s, float v) {
-    return (hsv_part(5, h, s, v) << 16) | (hsv_part(3, h, s, v) << 8) | hsv_part(1, h, s, v);
-}
-int hsv_part(float n, float h, float s, float v) {
-    float k = wrap(n + h * 6, 0, 6);
-    return int(round((v - v * s * clamp(min(k, 4 - k), 0, 1)) * 255));
-}
-float[] to_hsv(int color) {
-    float r = ((color >> 16) & 255) / 255.0;
-    float g = ((color >> 8) & 255) / 255.0;
-    float b = (color & 255) / 255.0;
-    float v = max(r, max(g, b));
-    float d = v - min(r, min(g, b));
-    float h = 0;
-    if (d > 0) h = v == r ? (g - b) / d : v == g ? 2 + (b - r) / d : 4 + (r - g) / d;
-    return [wrap(h / 6, 0, 1), v > 0 ? d / v : 0.0, v];
-}
-int hue_turned(int color, float turn) { float[] c = to_hsv(color); return hsv(wrap(c[0] + turn, 0, 1), c[1], c[2]); }
-// Lighter and a little yellower (up to 1), or darker and bluer (down to -1)
-int tone(int color, float by) {
-    int to = by > 0 ? 0xfff6d0 : 0x14102e;
-    float t = min(abs(by), 1);
-    int out = 0;
-    for (int shift : [16, 8, 0]) {
-        float from = (color >> shift) & 255;
-        out = out | (int(round(lerp(from, (to >> shift) & 255, t))) << shift);
-    }
-    return out;
-}
-int nearest(int[] palette, int color) {
-    int best = palette[0];
-    int least = 1000000;
-    for (int p : palette) {
-        int r = ((p >> 16) & 255) - ((color >> 16) & 255);
-        int g = ((p >> 8) & 255) - ((color >> 8) & 255);
-        int b = (p & 255) - (color & 255);
-        int d = r * r * 3 + g * g * 6 + b * b;          // as the eye sees them
-        if (d < least) { least = d; best = p; }
-    }
-    return best;
-}
-
 int[] same(int[] a) { int[] out = []; for (int v : a) out.push(v); return out; }
 bool has(int[] a, int v) { for (int x : a) if (x == v) return true; return false; }
 float side(float ax, float ay, float bx, float by, float x, float y) { return (bx - ax) * (y - ay) - (by - ay) * (x - ax); }
@@ -322,9 +278,9 @@ Sprite monster_of(Monster kind, int seed, int size = 16) {
     Sprite s = blank(n, n);
     float c = (n - 1) / 2.0;            // the middle; only the left half is drawn
     float hue = r.next_float();
-    int skin = hsv(hue, r.next_range(0.5, 0.85), r.next_range(0.7, 0.95));
-    int other = hsv(wrap(hue + r.next_range(0.08, 0.6), 0, 1), r.next_range(0.45, 0.8), r.next_range(0.65, 0.95));
-    int dark = tone(skin, -0.35);
+    int skin = color.hsv(hue * 360, r.next_range(0.5, 0.85), r.next_range(0.7, 0.95)).packed();
+    int other = color.hsv((hue + r.next_range(0.08, 0.6)) * 360, r.next_range(0.45, 0.8), r.next_range(0.65, 0.95)).packed();
+    int dark = color.tone(skin, -0.35);
     int limb = chance(r, 0.5) ? other : dark;
     int thick = imax(int(round(n / 8.0)), 1);
     float head = 0;                     // the middle, width and top of what has the face
@@ -396,7 +352,7 @@ Sprite monster_of(Monster kind, int seed, int size = 16) {
     }
 
     if (chance(r, 0.55) && kind != .Ghost) {                                     // a belly
-        int belly = tone(other, 0.35);
+        int belly = color.tone(other, 0.35);
         for (int y = int(head + 1); y < n; y++) for (int x = 0; x < n; x++) {
             float dx = (x - c) / (wide * 0.6);
             float dy = (y - head - n * 0.17) / (n * 0.15);
@@ -454,8 +410,8 @@ Sprite ship(int seed, int size = 16) {
     Sprite s = blank(n, n);
     float c = (n - 1) / 2.0;
     float hue = r.next_float();
-    int hull = chance(r, 0.35) ? tone(STEEL, r.next_range(-0.2, 0.3)) : hsv(hue, r.next_range(0.25, 0.8), r.next_range(0.65, 0.95));
-    int wing = hsv(wrap(hue + r.next_range(0.1, 0.6), 0, 1), r.next_range(0.5, 0.85), r.next_range(0.6, 0.9));
+    int hull = chance(r, 0.35) ? color.tone(STEEL, r.next_range(-0.2, 0.3)) : color.hsv(hue * 360, r.next_range(0.25, 0.8), r.next_range(0.65, 0.95)).packed();
+    int wing = color.hsv((hue + r.next_range(0.1, 0.6)) * 360, r.next_range(0.5, 0.85), r.next_range(0.6, 0.9)).packed();
     int metal = 0x6c7488;
     float nose = n * r.next_range(0.0, 0.08);
     float body = n * r.next_range(0.1, 0.19);
@@ -478,7 +434,7 @@ Sprite ship(int seed, int size = 16) {
     if (chance(r, 0.6)) s.line(tip_x, tip_y - n * r.next_range(0.05, 0.25), tip_x, tip_y + n * 0.14, metal);        // guns
     if (chance(r, 0.5)) {                                                                                            // fins
         float fin = n * r.next_range(0.14, 0.28);
-        s.triangle(c, n * 0.72, c - fin, n - 1, c, n - 1, tone(wing, -0.2));
+        s.triangle(c, n * 0.72, c - fin, n - 1, c, n - 1, color.tone(wing, -0.2));
     }
     // engines behind
     int nozzles = r.next_int(1, 2);
@@ -511,9 +467,9 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
     float c = (n - 1) / 2.0;
     float u = n / 14.0;                 // it is thought out for 16: this is one cell of that
     float hue = r.next_float();
-    int color = hsv(hue, r.next_range(0.65, 0.9), r.next_range(0.75, 0.95));
-    int metal = chance(r, 0.3) ? GOLD : tone(STEEL, r.next_range(-0.1, 0.35));
-    int wood = tone(WOOD, r.next_range(-0.3, 0.15));
+    int paint = color.hsv(hue * 360, r.next_range(0.65, 0.9), r.next_range(0.75, 0.95)).packed();
+    int metal = chance(r, 0.3) ? GOLD : color.tone(STEEL, r.next_range(-0.1, 0.35));
+    int wood = color.tone(WOOD, r.next_range(-0.3, 0.15));
     int one = imax(int(round(u)), 1);
 
     switch! (kind) {
@@ -524,7 +480,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             float guard = u * r.next_range(2, 3.2);
             s.line(hilt - guard * 0.6, n - 1 - hilt - guard * 0.9, hilt + guard * 0.9, n - 1 - hilt + guard * 0.6, GOLD, one);
             s.line(u, n - 1 - u, hilt - 1, n - hilt, wood, one);
-            s.ellipse(u * 0.6, n - 1 - u * 0.6, u * 0.6, u * 0.6, color);
+            s.ellipse(u * 0.6, n - 1 - u * 0.6, u * 0.6, u * 0.6, paint);
         case .Axe:
             s.line(u, n - 1 - u, n - 1 - u * 3, u * 3, wood, one + 1);
             float blade = u * r.next_range(4.6, 6);
@@ -536,7 +492,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
                 float away = sqrt(dx * dx + dy * dy);
                 float across = (-dx - dy) / 1.4142;
                 if (both) across = abs(across);
-                if (away <= blade && across > away * open) s.dot(x, y, away > blade - one * 1.2 ? tone(metal, 0.4) : metal);
+                if (away <= blade && across > away * open) s.dot(x, y, away > blade - one * 1.2 ? color.tone(metal, 0.4) : metal);
             }
             s.line(u, n - 1 - u, n - 1 - u * 2.4, u * 2.4, wood, one + 1);
         case .Staff:
@@ -545,19 +501,19 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             s.line(n - 1 - u * 7.4, u * 4.4, n - 1 - u * 6, u * 1.4, GOLD, one);
             s.line(n - 1 - u * 4.4, u * 7.4, n - 1 - u * 1.4, u * 6, GOLD, one);
             float globe = u * r.next_range(2, 2.7);
-            s.ellipse(n - 1 - u * 2.8, u * 2.8, globe, globe, color);
+            s.ellipse(n - 1 - u * 2.8, u * 2.8, globe, globe, paint);
         case .Shield:
             float point = r.next_range(0.45, 0.7);
             for (int y = 0; y < n; y++) {
                 float t = float(y) / (n - 1);
                 float half = n * 0.42 * (t < point ? 1.0 : sqrt(max(1 - (t - point) / (1 - point), 0.02)));
-                for (int x = 0; x < n; x++) if (abs(x - c) <= half) s.dot(x, y, abs(x - c) > half - one || y < one ? metal : color);
+                for (int x = 0; x < n; x++) if (abs(x - c) <= half) s.dot(x, y, abs(x - c) > half - one || y < one ? metal : paint);
             }
-            int sign = tone(color, 0.7);
+            int sign = color.tone(paint, 0.7);
             switch (r.next_int(0, 3)) {
                 case 0: s.box(int(floor(c)), 2 * one, n % 2 == 0 ? 2 : 1, n * 2 / 3, sign); s.box(3 * one, n / 3, n - 6 * one, one, sign);
                 case 1: s.ellipse(c, c - u, u * 2, u * 2, sign);
-                case 2: for (int y = one; y < n; y++) for (int x = 0; x < n / 2; x++) if (s.color_at(x, y) == color) s.over(x, y, sign);
+                case 2: for (int y = one; y < n; y++) for (int x = 0; x < n / 2; x++) if (s.color_at(x, y) == paint) s.over(x, y, sign);
                 default: s.triangle(c, u * 3, c - u * 3, u * 8, c + u * 3, u * 8, sign);
             }
         case .Potion:
@@ -569,15 +525,15 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             for (int y = 1; y < n / 2; y++) for (int x = 0; x < n; x++) if (abs(x - c) <= neck) s.dot(x, y, glass);
             float full = n * r.next_range(0.42, 0.62);
             for (int y = int(full); y < n - 1; y++) for (int x = 0; x < n; x++)
-                if (!s.clear_at(x - one, y) && !s.clear_at(x + one, y) && !s.clear_at(x, y + 1)) s.over(x, y, color);
+                if (!s.clear_at(x - one, y) && !s.clear_at(x + one, y) && !s.clear_at(x, y + 1)) s.over(x, y, paint);
             for (int x = 0; x < n; x++) if (abs(x - c) <= neck) { s.dot(x, 0, wood); s.dot(x, one, wood); }
-            if (chance(r, 0.6)) s.over(int(c + 1), int(full + u * 2), tone(color, 0.6));
+            if (chance(r, 0.6)) s.over(int(c + 1), int(full + u * 2), color.tone(paint, 0.6));
         case .Key:
             int brass = chance(r, 0.6) ? GOLD : metal;
             float bow = u * r.next_range(2.6, 3.4);
             s.line(c, bow * 2, c, n - 1, brass, one + 1);
             s.ellipse(c, bow, bow, bow, brass);
-            s.ellipse(c, bow, bow * 0.45, bow * 0.45, chance(r, 0.4) ? color : CLEAR);
+            s.ellipse(c, bow, bow * 0.45, bow * 0.45, chance(r, 0.4) ? paint : CLEAR);
             int teeth = r.next_int(2, 3);
             for (int i = 0; i < teeth; i++) s.box(int(c) + one, n - 1 - i * 2 * one - (one - 1), r.next_int(2, 3) * one, one, brass);
         case .Gem:
@@ -590,7 +546,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
                     // facets: each with its own light
                     float d = (x - c) / max(half, 0.5);
                     float light = y < girdle ? (d < -0.4 ? 0.35 : d < 0.4 ? 0.6 : 0.1) : (d < -0.35 ? 0.15 : d < 0.35 ? 0.0 : -0.3);
-                    s.dot(x, y, tone(color, light));
+                    s.dot(x, y, color.tone(paint, light));
                 }
             }
             s.dot(int(c - table * 0.5), int(u + 1), WHITE);
@@ -600,13 +556,13 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             s.ellipse(c, n - 1 - hoop, hoop, hoop, metal);
             s.ellipse(c, n - 1 - hoop, hoop - one * 1.6, hoop - one * 1.6, CLEAR);
             float stone = u * r.next_range(1.6, 2.6);
-            s.ellipse(c, n - 1 - hoop * 2 - stone * 0.3, stone, stone, color);
+            s.ellipse(c, n - 1 - hoop * 2 - stone * 0.3, stone, stone, paint);
         case .Coin:
             int face = seed == 0 ? GOLD : [GOLD, 0xc8d0dc, 0xd08048][r.next_int(0, 2)];
             s.ellipse(c, c, n * 0.46, n * 0.46, face);
             s = s.shaded(0.4, one);
-            s.ellipse(c, c, n * 0.3, n * 0.3, tone(face, -0.12));
-            int mark = tone(face, 0.5);
+            s.ellipse(c, c, n * 0.3, n * 0.3, color.tone(face, -0.12));
+            int mark = color.tone(face, 0.5);
             switch (r.next_int(0, 2)) {
                 case 0: s.box(int(floor(c)), n / 3, n % 2 == 0 ? 2 : 1, n - n / 3 * 2, mark);
                 case 1: s.triangle(c, n * 0.3, c - n * 0.2, n * 0.64, c + n * 0.2, n * 0.64, mark);
@@ -614,7 +570,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             }
             return s.outlined();
         case .Heart:
-            int red = seed == 0 ? 0xe8364e : color;
+            int red = seed == 0 ? 0xe8364e : paint;
             float lobe = n * 0.25;
             s.ellipse(c - lobe, lobe + u, lobe, lobe, red);
             s.ellipse(c + lobe, lobe + u, lobe, lobe, red);
@@ -625,17 +581,17 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
         case .Scroll:
             int paper = 0xf0e2bc;
             s.box(int(u * 2), int(u), n - int(u * 4), n - int(u * 2), paper);
-            s.box(int(u), 0, n - int(u * 2), int(u * 2.4), tone(paper, -0.12));
-            s.box(int(u), n - int(u * 2.4), n - int(u * 2), int(u * 2.4), tone(paper, -0.12));
+            s.box(int(u), 0, n - int(u * 2), int(u * 2.4), color.tone(paper, -0.12));
+            s.box(int(u), n - int(u * 2.4), n - int(u * 2), int(u * 2.4), color.tone(paper, -0.12));
             s = s.shaded(0.2, 1);
             for (int y = int(u * 4); y < n - int(u * 3.4); y += one * 2) s.line(u * 3.4, y, n - 1 - u * r.next_range(3.4, 6), y, 0x8a7458);
-            s.ellipse(n - u * 4.5, n - u * 4.5, u * 1.2, u * 1.2, color);
+            s.ellipse(n - u * 4.5, n - u * 4.5, u * 1.2, u * 1.2, paint);
             return s.outlined();
         case .Bomb:
-            int iron = chance(r, 0.6) ? 0x3c4258 : tone(color, -0.45);
+            int iron = chance(r, 0.6) ? 0x3c4258 : color.tone(paint, -0.45);
             float ball = u * r.next_range(4.6, 5.4);
             s.ellipse(c - u * 0.8, n - 1 - ball, ball, ball, iron);
-            s.box(int(c), int(n - 1 - ball * 2 - u * 0.6), one * 3, one * 2, tone(iron, 0.2));
+            s.box(int(c), int(n - 1 - ball * 2 - u * 0.6), one * 3, one * 2, color.tone(iron, 0.2));
             s = s.shaded(0.4);
             s.line(c + u * 1.5, n - 1 - ball * 2 - u, c + u * 4, u, 0xc8a878, one);
             s.dot(int(c + u * 5), int(u), 0xffe060); s.dot(int(c + u * 4), 0, 0xff8030);
@@ -644,7 +600,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
         case .Star:
             int points = r.next_int(4, 6);
             float inner = r.next_range(0.42, 0.55);
-            int shine = chance(r, 0.6) ? 0xffd23c : color;
+            int shine = chance(r, 0.6) ? 0xffd23c : paint;
             for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
                 float dx = x - c;
                 float dy = y - c;
@@ -658,7 +614,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             s.box(one, int(u), n - one * 2, one, wood);
             s = s.shaded(0.25, one);
             for (int x : [one * 2, n - one * 3]) for (int y = 0; y < n; y++) s.over(x, y, metal);
-            s.box(0, int(u * 2 + lid), n, one, tone(wood, -0.6));
+            s.box(0, int(u * 2 + lid), n, one, color.tone(wood, -0.6));
             s.box(int(c - u), int(u * 1 + lid), one * 3, one * 3, GOLD);
             s.dot(int(c - u) + one, int(u * 1 + lid) + one, INK);
             return s.outlined();
@@ -678,7 +634,7 @@ Sprite item(Item kind, int seed = 0, int size = 16) {
             for (int y = n / 2; y < n; y++) for (int x = 0; x < n; x++) if (abs(x - c) <= thick + (y == n - 1 ? 1 : 0)) s.dot(x, y, stem);
             float cap = n * r.next_range(0.5, 0.66);
             Sprite hat = blank(n, n);
-            hat.ellipse(c, cap - 1, n * 0.47, cap - 1, color);
+            hat.ellipse(c, cap - 1, n * 0.47, cap - 1, paint);
             for (int y = int(cap); y < n; y++) for (int x = 0; x < n; x++) hat.dot(x, y, CLEAR);
             s.stamp(hat, 0, 0);
             s = s.shaded();

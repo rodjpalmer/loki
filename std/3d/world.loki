@@ -23,6 +23,7 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:effects";
 import "std:vec3";
+import "std:art/color";
 import "std:game/weather";
 import "sky";
 import "std:audio/mixer";
@@ -81,10 +82,10 @@ class World {
     // The same, for who does something else with the picture.
     Texture draw(g3d.Camera cam, Scene s) {
         weather.Atmosphere a = above.now.air;
-        int r = sky.red(a.horizon);
-        int g = sky.green(a.horizon);
-        int b = sky.blue(a.horizon);
-        if (indoors) { r = sky.red(gloom); g = sky.green(gloom); b = sky.blue(gloom); }
+        int r = color.red(a.horizon);
+        int g = color.green(a.horizon);
+        int b = color.blue(a.horizon);
+        if (indoors) { r = color.red(gloom); g = color.green(gloom); b = color.blue(gloom); }
         bool dim = fancy && shadows && !indoors && ready(true);
         if (dim) {
             vec3.Vec3 at = eye(cam).add(forward(cam).scale(shadow_ahead));
@@ -123,7 +124,7 @@ class World {
         if (!indoors) { above.apply(fancy); return; }
         g3d.sun(0, -1, 0, 0, 0, 0, 0);
         float to = gloom_to > 0 ? gloom_to : 32.0;
-        g3d.fog(sky.red(gloom), sky.green(gloom), sky.blue(gloom), gloom_to > 0 ? gloom_from : 4.0, to);
+        g3d.fog(color.red(gloom), color.green(gloom), color.blue(gloom), gloom_to > 0 ? gloom_from : 4.0, to);
     }
     bool ready(bool shade) {
         if (shade && dark == null) dark = g3d.shadow_target(shadow_pixels) catch null;
