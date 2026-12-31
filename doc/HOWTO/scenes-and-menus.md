@@ -1,14 +1,14 @@
 # HOWTO — Title, Pause and Menus
 
-A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:scene`](../API/std/core.md#stdscene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `apps/platformer` uses all of it, `examples/2d/sdl/sdl.loki` is the shortest whole game with it, and `apps/roguelike`, `apps/loderunner`, `apps/speed`, `apps/noise_fly` and `apps/daft` have their titles, pauses and ends from it too.
+A game is more than its levels: it begins with a title, it can be paused, and it ends. [`std:game/scene`](../API/std/core.md#stdgamescene) keeps track of which of them is on, fades from one to the next, and has menus for keys, mouse and gamepad. `apps/platformer` uses all of it, `examples/2d/sdl/sdl.loki` is the shortest whole game with it, and `apps/roguelike`, `apps/loderunner`, `apps/speed`, `apps/noise_fly` and `apps/daft` have their titles, pauses and ends from it too.
 
 ## Which One is On
 
 Give your places an `enum`. A `Stage` knows the one that is on.
 
 ```c
-import "std:font";
-import "std:scene";
+import "std:art/font";
+import "std:game/scene";
 
 enum Place { Title, Game, Pause, Over }
 
@@ -124,10 +124,10 @@ The circle can close around the hero. Tell it where the hero is before `stage.dr
 
 `update` returns the first text of the entry that was pressed or changed, and `"back"` for Escape or the gamepad's East button. Give an entry that isn't there yet `menu.entry("load").off = true`.
 
-- It listens to the arrow keys and WASD, Return and Space, the D-pad, the left stick and South, and to the mouse. `menu.does` is a `Map` of [`std:actions`](2d-games.md#things-for-the-player-to-press), with the names "up", "down", "less", "more", "ok", "back" and "click", if you want others.
+- It listens to the arrow keys and WASD, Return and Space, the D-pad, the left stick and South, and to the mouse. `menu.does` is a `Map` of [`std:game/actions`](2d-games.md#things-for-the-player-to-press), with the names "up", "down", "less", "more", "ok", "back" and "click", if you want others.
 - For sounds: `if (menu.moved) sfx.play(.Blip);`, and `.Confirm` when `update` returned something.
 - A key that chooses "Continue" may also be the one that jumps. After `stage.close()`, forget it: `does.take("jump", 1)`.
-- A menu keeps its values, but a new one doesn't know the old ones: keep settings in variables of your own, and give them to each menu that shows them. [`std:saves`](file-io.md#settings-and-saved-games) keeps them until the next time.
+- A menu keeps its values, but a new one doesn't know the old ones: keep settings in variables of your own, and give them to each menu that shows them. [`std:game/saves`](file-io.md#settings-and-saved-games) keeps them until the next time.
 
 ## In a 3D game
 
@@ -144,4 +144,4 @@ w.update(min(dt, 0.05), cam);                   // not `step`: this also mixes t
 
 - Behind a title, let the game play itself: the autopilot of `apps/noise_fly` flies, and `apps/speed` races computer pilots.
 - `case .FocusLost:` is a good moment to open the pause.
-- If your game has a file called `scene.loki`, give the module another name: `import stages "std:scene";`, and then `stages.Stage<Place>`.
+- If your game has a file called `scene.loki`, give the module another name: `import stages "std:game/scene";`, and then `stages.Stage<Place>`.

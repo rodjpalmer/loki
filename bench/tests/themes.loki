@@ -1,7 +1,7 @@
 import "loki:themes";
 import "loki:ui";
 import "loki:ui_themes";
-import "std:tui";
+import "std:ui/tui";
 
 void readable(themes.Palette p, int text, int on, float least, string what) {
     float c = themes.contrast(text, on);

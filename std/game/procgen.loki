@@ -1,6 +1,6 @@
-// std:procgen - maps made up from a seed: rooms and corridors, caves, mines, and where to put things.
+// std:game/procgen - maps made up from a seed: rooms and corridors, caves, mines, and where to put things.
 //
-//     import "std:procgen";
+//     import "std:game/procgen";
 //     procgen.Map level = procgen.rooms(64, 40, seed);         // or caves(), mines()
 //     hero = level.start;                                      // as far from level.goal as it gets
 //     for (procgen.Spot s : level.scatter("rats", 6)) ...      // never closer than 6 to each other

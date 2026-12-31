@@ -2,7 +2,7 @@
 import "loki:audio";
 import "sdl:g3d";
 import "std:audio/mixer";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/sky";
 int probe() {
     weather.Weather w = weather.weather(weather.nordic(), 3);

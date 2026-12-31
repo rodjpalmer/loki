@@ -3,7 +3,7 @@
 // Interactive showcase of loki:ui's 3 rich content widgets:
 //   1. Custom Draw Canvas (ctx.canvas) — live waveform + freehand sketch + right-click menu
 //   2. Live Markdown Renderer (ctx.markdown) — edit Markdown & see live preview
-//   3. Interactive ANSI Terminal (ctx.terminal) — 24-bit TrueColor ANSI + std:tui themes
+//   3. Interactive ANSI Terminal (ctx.terminal) — 24-bit TrueColor ANSI + std:ui/tui themes
 //
 //     loki examples/ui/widgets/ui_rich_demo.loki
 
@@ -11,9 +11,9 @@ import "loki:term";
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
-import "std:font";
+import "std:art/font";
 import "std:strings";
-import "std:tui";
+import "std:ui/tui";
 
 ui_sdl.App app;
 float clock = 0.0;
@@ -32,14 +32,14 @@ string md_source =
     "## Features\n" +
     "- Headings, horizontal rules, and wrapped paragraphs\n" +
     "- Blockquotes, inline `font.mono()` code, and fenced code blocks\n" +
-    "- Zero external assets (uses std:font)\n\n" +
+    "- Zero external assets (uses std:art/font)\n\n" +
     "> Try editing the text above to see instant updates!\n\n" +
     "```\n" +
     "ui.Terminal sh = ui.create_terminal(\"$ \");\n" +
     "string cmd = ctx.terminal(\"sh\", sh, 240.0);\n" +
     "```\n" +
     "---\n" +
-    "Powered by loki:ui + std:tui + std:font.";
+    "Powered by loki:ui + std:ui/tui + std:art/font.";
 
 // --- 3. Interactive ANSI Terminal state ---
 ui.Terminal shell;
@@ -68,7 +68,7 @@ void print_help() {
     string msg = tui.highlight(t, "Commands:") + "\n" +
                  "  help          - show this box\n" +
                  "  status        - themed table + progress bar\n" +
-                 "  themes        - list all std:tui themes\n" +
+                 "  themes        - list all std:ui/tui themes\n" +
                  "  theme <name>  - switch theme (e.g. turbo, apple, plasma, dos, gruvbox)\n" +
                  "  clear         - clear terminal";
     shell.writeln(tui.box(t, msg, t.name, 1, 52));
@@ -201,8 +201,8 @@ bool frame(float dt) {
         ctx.end_window();
     }
 
-    // Window 3: Interactive ANSI Terminal (with std:tui 24-bit TrueColor themes!)
-    if (ctx.begin_window("term_win", "3. Interactive ANSI Terminal (std:tui)", ui.rect(596, 42, 606, 678))) {
+    // Window 3: Interactive ANSI Terminal (with std:ui/tui 24-bit TrueColor themes!)
+    if (ctx.begin_window("term_win", "3. Interactive ANSI Terminal (std:ui/tui)", ui.rect(596, 42, 606, 678))) {
         ctx.columns(6);
         if (ctx.button("Gruvbox"))   run_command("theme gruvbox dark");
         if (ctx.button("Turbo C"))   run_command("theme turbo c");

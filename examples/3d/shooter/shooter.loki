@@ -1,7 +1,7 @@
 // examples/3d/shooter/shooter.loki
 //
 // Interactive 3D Weapon Range showcasing std:3d/shooter3d with std:3d/world, std:3d/player3d,
-// std:3d/camera3d, std:audio/mixer, std:shiny, and loki:csg (zero external assets).
+// std:3d/camera3d, std:audio/mixer, std:art/shiny, and loki:csg (zero external assets).
 //
 //   loki examples/3d/shooter/shooter.loki
 //
@@ -28,7 +28,7 @@ import "std:3d/player3d";
 import "std:3d/shooter3d";
 import "std:vec3";
 import "std:3d/weapons";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/world";
 import "range.loki";
 

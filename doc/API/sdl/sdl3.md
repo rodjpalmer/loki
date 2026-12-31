@@ -112,7 +112,7 @@ Coordinates are pixels, y down. Nothing appears until `present()`. Drawing witho
 
 ## Fonts
 
-From a TTF or OTF file with SDL3_ttf, for any language and with colour emoji, or the built-in one. Both have the same methods as a [`font.Face`](../std/core.md#stdfont) of `std:font`, so one can take the place of another. How to use them: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md).
+From a TTF or OTF file with SDL3_ttf, for any language and with colour emoji, or the built-in one. Both have the same methods as a [`font.Face`](../std/core.md#stdartfont) of `std:art/font`, so one can take the place of another. How to use them: [HOWTO — text and fonts](../../HOWTO/text-and-fonts.md).
 
 | Signature | Notes |
 |---|---|
@@ -129,7 +129,7 @@ From a TTF or OTF file with SDL3_ttf, for any language and with colour emoji, or
 | `Texture! picture(string s)` | one line, in white, for materials and the GPU |
 | `void free()` | the same as `free_font(f)` |
 
-They draw in the colour they are given, not in that of `set_color`, and leave that as it is. Loki ships no font files: [`std:font`](../std/core.md#stdfont) makes letters by code, for Western European languages.
+They draw in the colour they are given, not in that of `set_color`, and leave that as it is. Loki ships no font files: [`std:art/font`](../std/core.md#stdartfont) makes letters by code, for Western European languages.
 
 The calls below that, each for one kind of font only and in the colour of `set_color`:
 
@@ -165,7 +165,7 @@ A GPU render target's `.texture` is an ordinary `Texture`, so 3D output draws wi
 import "sdl:textures";
 ```
 
-Textures from the recipes of [`loki:texture`](../media/texture.md) and [`std:shiny`](../std/core.md#stdshiny). See [HOWTO — generated textures](../../HOWTO/generated-textures.md).
+Textures from the recipes of [`loki:texture`](../media/texture.md) and [`std:art/shiny`](../std/core.md#stdartshiny). See [HOWTO — generated textures](../../HOWTO/generated-textures.md).
 
 | Signature | Notes |
 |---|---|

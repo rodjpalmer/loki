@@ -3,7 +3,7 @@
 // Neighbours share their border: it is cut where three areas meet, and each piece is made simpler once, in the
 // same direction for both sides. So there are no gaps between them.
 
-import "std:region";
+import "std:earth/region";
 
 // Small spots take the kind that is most common around them. `least`: squares that a spot needs to stay
 int[] calm(int[] kinds, int across, int down, int least) {

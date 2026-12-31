@@ -17,7 +17,7 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:input";
 import "sdl:textures";
-import "std:shiny";
+import "std:art/shiny";
 import "std:vec3";
 import "std:3d/camera3d";
 import "std:3d/player3d";
@@ -43,7 +43,7 @@ float spin = 0.0;
 string status_msg = "1 basic  2 first person  3 third person  4 Quake.  Shift, Ctrl, Alt, Space twice.  E exports .obj/.stl";
 string aim_info = "";
 
-// Resolve TrenchBroom / CSG material names directly to procedural std:shiny PBR textures!
+// Resolve TrenchBroom / CSG material names directly to procedural std:art/shiny PBR textures!
 g3d.Material resolve_material(string name) {
     texture.Recipe r = shiny.concrete();
     bool has_glow = false;

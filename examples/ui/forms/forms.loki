@@ -3,7 +3,7 @@
 //     loki examples/ui/forms
 //
 // The same in a window: loki examples/ui/forms/window.loki
-import "std:forms";
+import "std:ui/forms";
 import "server.loki";
 
 void! main() {

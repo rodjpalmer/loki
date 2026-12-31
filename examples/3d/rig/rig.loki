@@ -1,9 +1,9 @@
 // examples/3d/rig/rig.loki
 //
-// Interactive showcase of std:rig + loki:sdf + std:fauna + std:shiny normal maps:
+// Interactive showcase of std:3d/rig + loki:sdf + std:life/fauna + std:art/shiny normal maps:
 //   - Stylized humanoid walking/running over a sloped ramp with 2-bone IK foot
 //     planting, head look-at tracking an orbiting sphere, recoil, and jump squash
-//   - Seamlessly skinned SDF creatures driven by std:rig skeletons:
+//   - Seamlessly skinned SDF creatures driven by std:3d/rig skeletons:
 //     wolf (Walk / Trot / Gallop), eagle (flap / glide), shark (swim wave),
 //     and beetle (alternating tripod gait)
 //
@@ -22,8 +22,8 @@ import "sdl:g3d";
 import "sdl:textures";
 import "std:vec3";
 import "std:3d/camera3d";
-import "std:rig";
-import "std:fauna";
+import "std:3d/rig";
+import "std:life/fauna";
 
 Event ev = {};
 gpu.Target view;
@@ -179,7 +179,7 @@ void draw_scene(vec3.Vec3 look_target, bool update_verts) {
 }
 
 bool! init() {
-    try window_open_3d("std:rig + loki:sdf + std:fauna Showcase", 1280, 720);
+    try window_open_3d("std:3d/rig + loki:sdf + std:life/fauna Showcase", 1280, 720);
     view = try gpu.window_target(4);
     shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
     if (shadow_map.texture.id > 0) has_shadows = true;
@@ -332,7 +332,7 @@ bool frame(float dt) {
 
     string gait_s = qgait == rig.QuadGait.Walk ? "Walk" : qgait == rig.QuadGait.Trot ? "Trot" : "Gallop";
     set_color(230, 236, 245, 255);
-    draw_text("std:rig + loki:sdf + std:fauna  |  1/2/3: Idle/Walk/Run  Space: Jump  R: Recoil  G: " + gait_s + "  F: Glide  B: Bones", 16, 14);
+    draw_text("std:3d/rig + loki:sdf + std:life/fauna  |  1/2/3: Idle/Walk/Run  Space: Jump  R: Recoil  G: " + gait_s + "  F: Glide  B: Bones", 16, 14);
     present();
     return true;
 }

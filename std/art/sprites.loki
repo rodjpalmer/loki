@@ -1,6 +1,6 @@
-// std:sprites - pixel art without image files: from text, drawn by code, or made up from a seed.
+// std:art/sprites - pixel art without image files: from text, drawn by code, or made up from a seed.
 //
-//     import "std:sprites";
+//     import "std:art/sprites";
 //     import "sdl:textures";
 //     sprites.Sprite heart = sprites.text([
 //         ".88.88.",

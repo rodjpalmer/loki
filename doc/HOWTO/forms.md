@@ -1,11 +1,11 @@
 # HOWTO — Forms in the Terminal and in a Window
 
-`std:forms` asks for the fields of a struct and checks the answers. The same form runs in a terminal and, with `std:forms_ui`, in a window. The calls are in [API — `std:forms`](../API/std/core.md#stdforms). `examples/ui/forms` has one form in both.
+`std:ui/forms` asks for the fields of a struct and checks the answers. The same form runs in a terminal and, with `std:ui/forms_ui`, in a window. The calls are in [API — `std:ui/forms`](../API/std/core.md#stduiforms). `examples/ui/forms` has one form in both.
 
 ## A Struct Is Enough
 
 ```c
-import "std:forms";
+import "std:ui/forms";
 
 enum Mode { Coop, Versus }
 
@@ -36,7 +36,7 @@ Fields that are text, numbers, `bool` or an enum are asked for. Others, such as 
 ## In a Window
 
 ```c
-import "std:forms_ui";
+import "std:ui/forms_ui";
 
 Server s = try forms_ui.edit(server);           // opens a window and waits
 ```

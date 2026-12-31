@@ -231,7 +231,7 @@ CanvasRenderer! canvas_renderer(int width, int height, ui.Font font = null, ui.C
 // 3. GpuRenderer — Direct Batched sdl:gpu Target Renderer (MSAA-compatible)
 // ---------------------------------------------------------------------------
 
-// What the GPU renderer needs of a font: pictures of its texts. Those of SDL and of std:font have it
+// What the GPU renderer needs of a font: pictures of its texts. Those of SDL and of std:art/font have it
 interface PictureFont {
     float width(string s);
     float line_height();

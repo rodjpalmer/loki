@@ -1,5 +1,5 @@
-// std:weather: the clock, sun and moon, what the weather leaves on the ground, storms.
-import "std:weather";
+// std:game/weather: the clock, sun and moon, what the weather leaves on the ground, storms.
+import "std:game/weather";
 import "std:vec3";
 
 weather.Weather still(weather.Climate c, weather.Kind k, float hour = 12) {

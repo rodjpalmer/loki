@@ -4,8 +4,8 @@
 // birds.loki has those that fly.
 
 import "loki:math";
-import "std:fauna";
-import "std:region";
+import "std:life/fauna";
+import "std:earth/region";
 import "std:slices";
 import "std:strings";
 import "std:vec3";
@@ -15,7 +15,7 @@ import "country";
 // A cow is half a unit long at the scale of the land, a speck. So all are a little bigger than they should be
 const float SIZE = 1.7;
 
-// How often an animal of each preset of std:fauna was reported in the whole region. Empty: nobody asked
+// How often an animal of each preset of std:life/fauna was reported in the whole region. Empty: nobody asked
 map[string]int seen = {};
 string         asked = "";              // the folder that `seen` is of
 

@@ -1,7 +1,7 @@
-// std:3d/sky - shows what std:weather works out, with sdl:g3d: the sky with its clouds, stars and
+// std:3d/sky - shows what std:game/weather works out, with sdl:g3d: the sky with its clouds, stars and
 // moon, the light of the hour and its fog, rain, snow and lightning, and wet or white ground.
 //
-//     import "std:weather";
+//     import "std:game/weather";
 //     import "std:3d/sky";
 //     sky.Sky above = try sky.sky(weather.weather(weather.temperate(), 7));
 //     sky.Audio heard = sky.attach_audio();           // if you want to hear it: after mixer.init()
@@ -22,9 +22,9 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:effects";
 import "std:vec3";
-import "std:weather";
+import "std:game/weather";
 import "std:audio/mixer";
-import "foliage";
+import "std:life/foliage";
 
 const int BOLTS = 4;
 

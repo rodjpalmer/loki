@@ -1,7 +1,7 @@
-// std:region: writing and reading chunks, painting areas, and metres
+// std:earth/region: writing and reading chunks, painting areas, and metres
 import "loki:texture";
-import "std:geo";
-import "std:region";
+import "std:earth/geo";
+import "std:earth/region";
 
 string says(Any a) { return format("{}", a); }
 bool near(float a, float b, float off = 0.001) { return abs(a - b) < off; }

@@ -6,9 +6,9 @@
 // Uses:
 //   - Core language: enum + switch!, value structs + with, class, Iter<Move> generator (yield),
 //                    comprehensions, lambdas, defer, T!/try/catch, built-in test blocks
-//   - Graphics:      Noto Sans + Symbols 2 fallback chain via app.assets (with std:font fallback),
-//                    std:font serif title/menu typography, procedural tileable felt via loki:texture
-//                    + std:shiny, crisp 104x146 vector cards with multi-pip layouts & 4 ornate backs,
+//   - Graphics:      Noto Sans + Symbols 2 fallback chain via app.assets (with std:art/font fallback),
+//                    std:art/font serif title/menu typography, procedural tileable felt via loki:texture
+//                    + std:art/shiny, crisp 104x146 vector cards with multi-pip layouts & 4 ornate backs,
 //                    staggered deal & flight animations, drag-and-drop with legal-target glow,
 //                    classic Windows Solitaire bouncing card waterfall on win!
 //   - Feel:          std:2d/camera2d shake, std:2d/particles2d (glitter, ring, dust, confetti),
@@ -16,7 +16,7 @@
 //   - Audio:         std:audio/mixer + std:audio/sfx + std:audio/score + loki:audio lounge-jazz loop
 //                    (FM Rhodes, nylon guitar, upright bass, woodblock) + synthesized card Foley & chimes
 //   - UI & State:    loki:ui + loki:ui_sdl + loki:ui_themes top toolbar with second mono font,
-//                    std:scene Stage & Menu (Title / Play / Pause / Win), std:saves JSON persistence
+//                    std:game/scene Stage & Menu (Title / Play / Pause / Win), std:game/saves JSON persistence
 //                    backed by app.state (settings, stats, high scores, and resumable in-progress game)
 //
 // Controls:
@@ -39,10 +39,10 @@ import "std:2d/popups";
 import "std:audio/mixer";
 import "std:audio/score";
 import "std:audio/sfx";
-import "std:font";
-import "std:saves";
-import "std:scene";
-import "std:shiny";
+import "std:art/font";
+import "std:game/saves";
+import "std:game/scene";
+import "std:art/shiny";
 import "std:tween";
 import "std:vec2";
 
@@ -1652,7 +1652,7 @@ bool! init() {
     SavedGame sg = store.load("current", SavedGame{});
     has_saved_game = sg.active;
 
-    // Fonts: Noto Sans + Symbols 2 fallback, plus std:font serif & mono
+    // Fonts: Noto Sans + Symbols 2 fallback, plus std:art/font serif & mono
     f_rank   = load_noto(FONT_BOLD, 20);
     f_pip_sm = load_noto(FONT_BOLD, 20);
     f_pip_lg = load_noto(FONT_BOLD, 42);

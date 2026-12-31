@@ -5,12 +5,15 @@ Reusable modules, imported with the `std:` prefix:
 ```c
 import "std:strings";
 import "std:2d/physics2d";       // reached as physics2d.
+import "std:art/font";           // reached as font.
 import "std:3d/shooter3d";       // reached as shooter3d.
 import "std:audio/mixer";        // reached as mixer.
 import t "std:timer";            // reached as t.every(...)
 ```
 
-## Core (`std/`)
+What every kind of program uses is at the top, the rest in folders. A new folder also needs a row in `STD_FOLDERS` of `loki/modules/vm.odin`, which builds `std` into the program.
+
+## For Everything (`std/`)
 
 | module    | what's in it |
 |-----------|--------------|
@@ -24,29 +27,60 @@ import t "std:timer";            // reached as t.every(...)
 | `coro`    | scripts that wait, for cutscenes and enemies: `wait`, `until`, `over`, `all`, `any`; a `Group` runs them, a `Task` can be cancelled |
 | `vec2`    | `Vec2` with `add`, `sub`, `scale`, `dot`, `length`, `angle`, `normalized`, `rotated`, `reflect`, `str`; `of`, `zero`, `from_angle`, `distance`, `lerp`, `move_toward` |
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
-| `rig`     | bone trees, quaternions, `Mat4`, FK, 2-bone IK, foot planting, look-at, squash/stretch, breathing, recoil, humanoid & animal gaits |
-| `fauna`   | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
-| `genetics` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:fauna` & `std:shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |
-| `actions` | named actions from keys, mouse and gamepad: `keys`, `axis`, `stick`, `pressed`, `value`, `take`, `label`; `grace` for the moment after an edge |
-| `scene`   | title, game, pause and game over: a `Stage` with fades and one on top of the other, and a `Menu` for keys, mouse and gamepad |
-| `saves`   | settings, high scores and saved games: a `Store` with `load`, `save`, `names`, that survives missing and damaged files; `Scores` |
 | `tween`   | game feel: a `Tween` along a curve, a `Spring`, a `Clock` that stops at hits and slows down, a `Flash` |
-| `font`    | letters made by code: a `face(size, look)` with `draw`, `center`, `right`, `width`, `wrap`; weight, width, slant, outline and shadow |
-| `geo`     | places on the earth: `distance`, `length` of a way, the map of the web (`spot`, `place`, `tile_at`), `written` |
-| `tiles`   | squares of web maps, fetched politely and kept: `store`, `fetch` a region, `read`; needs no window |
-| `terrain` | how high the ground is anywhere: `height`, `profile` of a way, `climb`, a `grid` for a game |
-| `region` | pieces of the real world for games, from files: heights, land cover, water, roads, buildings, names and more |
-| `places` | finds places by their names |
-| `slippy`  | a map of the world from web tiles, to drag and zoom: `Pin`s, `Track`s, `read_gpx`; a view for a window or `loki:ui` |
-| `sprites` | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
-| `procgen` | maps from a seed: `rooms` and corridors, `caves`, `mines`, all of it reachable; `scatter` for props and enemies, `steps`, start and goal; `points` without cells |
-| `nav`     | finding the way on a grid: `route` (A*), a `Flow` for crowds that chase or flee, `Eyes` for what is seen and remembered, `line`, `sees` |
-| `shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
-| `weather` | the hour, seasons, sun and moon, weather with rain, snow and storms, and its colours: `weather(climate, seed)`, `sun_at`, `hour_at`. Needs no window |
-| `themes_ui` | reusable painter and theme combo dropdown for `loki:ui` apps: `switcher()`, `apply(ctx)`, `draw(ctx)`, `draw_row(ctx)` |
 | `lasm`    | programmatic emitter for Loki VM bytecode (`.lasm`): `module()`, `Fn`, `Module`, `quote`, `num_f` |
+
+## Living Things (`std/life/`)
+
+| module             | what's in it |
+|--------------------|--------------|
+| `life/fauna`       | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
+| `life/fauna_genes` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:life/fauna` & `std:art/shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
+| `life/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
+
+## Pictures and Letters (`std/art/`)
+
+| module        | what's in it |
+|---------------|--------------|
+| `art/shiny`   | recipes for generated textures (`loki:texture`): stone, bricks, wood, rust, lava, circuits, neon... |
+| `art/sprites` | pixel art without files: from `text`, drawn by code, or a `monster`, `ship` or `item` from a seed; `shaded`, `outlined`, `dyed`, `limited` to a palette; a `sheet` of many |
+| `art/font`    | letters made by code: a `face(size, look)` with `draw`, `center`, `right`, `width`, `wrap`; weight, width, slant, outline and shadow |
+
+## For Every Kind of Game (`std/game/`)
+
+| module         | what's in it |
+|----------------|--------------|
+| `game/actions` | named actions from keys, mouse and gamepad: `keys`, `axis`, `stick`, `pressed`, `value`, `take`, `label`; `grace` for the moment after an edge |
+| `game/scene`   | title, game, pause and game over: a `Stage` with fades and one on top of the other, and a `Menu` for keys, mouse and gamepad |
+| `game/saves`   | settings, high scores and saved games: a `Store` with `load`, `save`, `names`, that survives missing and damaged files; `Scores` |
+| `game/procgen` | maps from a seed: `rooms` and corridors, `caves`, `mines`, all of it reachable; `scatter` for props and enemies, `steps`, start and goal; `points` without cells |
+| `game/nav`     | finding the way on a grid: `route` (A*), a `Flow` for crowds that chase or flee, `Eyes` for what is seen and remembered, `line`, `sees` |
+| `game/weather` | the hour, seasons, sun and moon, weather with rain, snow and storms, and its colours: `weather(climate, seed)`, `sun_at`, `hour_at`. Needs no window |
+
+## The Real World (`std/earth/`)
+
+| module          | what's in it |
+|-----------------|--------------|
+| `earth/geo`     | places on the earth: `distance`, `length` of a way, the map of the web (`spot`, `place`, `tile_at`), `written` |
+| `earth/tiles`   | squares of web maps, fetched politely and kept: `store`, `fetch` a region, `read`; needs no window |
+| `earth/terrain` | how high the ground is anywhere: `height`, `profile` of a way, `climb`, a `grid` for a game |
+| `earth/places`  | finds places by their names |
+| `earth/region`  | pieces of the real world for games, from files: heights, land cover, water, roads, buildings, names and more |
+| `earth/slippy`  | a map of the world from web tiles, to drag and zoom: `Pin`s, `Track`s, `read_gpx`; a view for a window or `loki:ui` |
+
+## Terminals and Windows (`std/ui/`)
+
+| module         | what's in it |
+|----------------|--------------|
+| `ui/forms`     | asks for the fields of a struct, or for any list of values, in the terminal: `edit`, `Form`; checks them by the tags of the fields |
+| `ui/forms_ui`  | the same forms in a window |
+| `ui/cells`     | a grid of letters and coloured squares, for games and tools that run in a terminal (`play`) and in a window |
+| `ui/cells_ui`  | shows such a grid in a window: `player` |
+| `ui/tui`       | themed boxes, tables, menus and bars for the terminal |
+| `ui/themes_ui` | reusable painter and theme combo dropdown for `loki:ui` apps: `switcher()`, `apply(ctx)`, `draw(ctx)`, `draw_row(ctx)` |
+| `ui/vector_ui` | shows a drawing of `loki:vector` in a window: zoom, looking around, clicks |
 
 ## Audio (`std/audio/`)
 
@@ -72,14 +106,14 @@ import t "std:timer";            // reached as t.every(...)
 |------------------|--------------|
 | `3d/camera3d`    | cameras for `sdl:g3d`: `first_person`, `third_person`, `chase`, `flight`, `cockpit`, `orbit`, `isometric`, `top_down`...; a `Rig` that follows, glides, shakes and stays out of walls; `pick` |
 | `3d/player3d`    | how things move in 3D: a `Walker` (first and third person: running, jumping, climbing, swimming...), a `Pilot` and a `Racer`, each from the basics to everything |
-| `3d/grid3d`      | maps of `std:procgen` as rooms in 3D: walls, ceilings, pillars, sliding doors, lamps; `move`, `ray` and `sees` in them |
+| `3d/grid3d`      | maps of `std:game/procgen` as rooms in 3D: walls, ceilings, pillars, sliding doors, lamps; `move`, `ray` and `sees` in them |
 | `3d/shooter3d`   | data-driven 3D weapons (hitscan, beams, projectiles, 27 presets, homing, charge-up, alt-fire/Shock Combo, configurable 3D renderer & `std:audio/mixer` audio) |
 | `3d/weapons`     | animated 3D first-person weapon viewmodels (Left/Center/Right handedness, ADS zoom, recoil, reload, switch, walk bob, procedural parts & custom hooks) |
-| `3d/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |
 | `3d/groundcover` | grass, rushes, reeds, flowers and more on the ground around the camera, in the wind |
 | `3d/water`       | lakes and seas for `sdl:g3d`: `pond`, `lake`, `sea`, `storm`, `swamp`; a `Surface` around the camera that knows its depth, and `height` of the waves to float on |
 | `3d/sky`         | shows and sounds `weather` with `sdl:g3d`: `update`, `apply`, `draw_weather`, `attach_audio` |
 | `3d/world`       | the frame of a 3D game: `open`, `update`, `render(camera, Scene{...})` with shadows, mirror, weather and bloom |
+| `3d/rig`         | bone trees, quaternions, `Mat4`, FK, 2-bone IK, foot planting, look-at, squash/stretch, breathing, recoil, humanoid & animal gaits |
 
 Built-ins such as `sqrt`, `clamp`, `char_count` and `upper` need no import:
 they are part of every module.

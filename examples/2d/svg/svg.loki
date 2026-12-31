@@ -7,8 +7,8 @@
 import "loki:app";
 import "loki:sys";
 import "loki:vector";
-import "std:font";
-import "std:vector_ui";
+import "std:art/font";
+import "std:ui/vector_ui";
 
 const string MILL = `<svg viewBox="0 0 200 160">
   <defs>

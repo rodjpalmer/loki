@@ -1,7 +1,7 @@
-// std:slippy: the mouse on a map, and GPX, without a network
-import "std:geo";
-import "std:slippy";
-import "std:tiles";
+// std:earth/slippy: the mouse on a map, and GPX, without a network
+import "std:earth/geo";
+import "std:earth/slippy";
+import "std:earth/tiles";
 import "loki:vector";
 
 bool near(float a, float b, float off = 0.001) { return abs(a - b) < off; }

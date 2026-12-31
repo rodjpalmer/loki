@@ -1,6 +1,6 @@
-// std:terrain - how high the ground is, anywhere on Earth. It needs no window.
+// std:earth/terrain - how high the ground is, anywhere on Earth. It needs no window.
 //
-//     import "std:terrain";
+//     import "std:earth/terrain";
 //     terrain.Terrain land = terrain.open("my-program/1.0 (me@example.com)");
 //     print(try land.height(geo.Place{47.4211, 10.9853}));             // 2900 or so
 //     terrain.Climb c = terrain.climb(try land.profile(walk.way));     // c.up, c.down, c.high, c.low
@@ -13,8 +13,8 @@
 
 import "loki:app";
 import "loki:texture";
-import "std:geo";
-import "std:tiles";
+import "std:earth/geo";
+import "std:earth/tiles";
 
 struct Climb { float up, down, low, high; }
 

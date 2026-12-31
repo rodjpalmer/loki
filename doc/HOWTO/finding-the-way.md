@@ -1,10 +1,10 @@
 # HOWTO — Chasing, Fleeing and Seeing
 
-`std:nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:nav`](../API/std/core.md#stdnav). `examples/games/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
+`std:game/nav` finds ways on maps made of cells: for one that walks to a place, for a crowd that comes after you, and for what can be seen from where you stand. The calls are in [API — `std:game/nav`](../API/std/core.md#stdgamenav). `examples/games/nav/nav.loki` has sixty rats in a dark dungeon to try it with, and `apps/roguelike` is a [whole game](#a-whole-game) on it.
 
 ## The Ground
 
-It begins with a `Ground`, which knows where one can walk and what blocks the view. It is made from a level of [`std:procgen`](maps-from-a-seed.md), from the tiles of `std:2d/physics2d`, or from text:
+It begins with a `Ground`, which knows where one can walk and what blocks the view. It is made from a level of [`std:game/procgen`](maps-from-a-seed.md), from the tiles of `std:2d/physics2d`, or from text:
 
 ```c
 nav.Ground a = nav.on(level);
@@ -17,8 +17,8 @@ Rock (`#`) stops both. A door (`+`) can be walked through, but not seen through,
 ## One Way
 
 ```c
-import "std:nav";
-import "std:procgen";
+import "std:game/nav";
+import "std:game/procgen";
 
 void main() {
     procgen.Map level = procgen.rooms(60, 24, 2);
@@ -40,8 +40,8 @@ void main() {
 A route for each of a hundred rats is a hundred searches. A `Flow` is one: it knows for every cell how far it is to the goal, and each rat only looks at the cells next to it. Update it when the goal has moved to another cell, not in every frame.
 
 ```c
-import "std:nav";
-import "std:procgen";
+import "std:game/nav";
+import "std:game/procgen";
 
 void main() {
     procgen.Map level = procgen.caves(60, 24, 3);

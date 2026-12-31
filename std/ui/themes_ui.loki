@@ -1,6 +1,6 @@
-// std:themes_ui - reusable painter and theme dropdown switcher for loki:ui apps.
+// std:ui/themes_ui - reusable painter and theme dropdown switcher for loki:ui apps.
 //
-//     import "std:themes_ui";
+//     import "std:ui/themes_ui";
 //
 //     themes_ui.Switcher look = themes_ui.switcher("adwaita_dark");
 //     ...

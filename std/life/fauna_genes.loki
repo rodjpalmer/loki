@@ -1,8 +1,8 @@
-// std:genetics - 192-bit 3-chromosome procedural genetics for std:fauna & std:shiny.
+// std:life/fauna_genes - 192-bit 3-chromosome procedural genetics for std:life/fauna & std:art/shiny.
 //
 // Each creature is encoded in three independent 64-bit chromosomes:
 //   body     - anatomy, body plan, proportions, appendages, horns, ears, segments
-//   coat     - HSV pigments, markings, pattern tuning, std:shiny surface & effects
+//   coat     - HSV pigments, markings, pattern tuning, std:art/shiny surface & effects
 //   behavior - AI temperament, speed, agility, sociality, vigilance, diet, habitat
 //
 // Every possible bit pattern decodes to a valid creature, encode(decode(g)) == g
@@ -14,9 +14,9 @@
 import "loki:math";
 import "loki:texture";
 import "std:vec3";
-import "std:rig";
-import "std:shiny";
-import "std:fauna";
+import "std:3d/rig";
+import "std:art/shiny";
+import "std:life/fauna";
 
 // ---------------------------------------------------------------------------
 // Public enums, Genome struct, and decoded gene views
@@ -940,7 +940,7 @@ Genome! from_codons(string s) {
 }
 
 // ---------------------------------------------------------------------------
-// Phenotype Bridge: std:fauna & std:shiny
+// Phenotype Bridge: std:life/fauna & std:art/shiny
 // ---------------------------------------------------------------------------
 
 int fold_seed(Genome g) {
@@ -1337,7 +1337,7 @@ fauna.Agent spawn_agent(Genome g, fauna.Animal a, vec3.Vec3 home, int seed = 1) 
 }
 
 // ---------------------------------------------------------------------------
-// std:shiny Surface Recipe Bridge & Cache Key
+// std:art/shiny Surface Recipe Bridge & Cache Key
 // ---------------------------------------------------------------------------
 
 u64 texture_key(Genome g) {

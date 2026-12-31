@@ -1,5 +1,5 @@
-// Snake, for std:cells: it knows nothing about terminals or windows.
-import "std:cells";
+// Snake, for std:ui/cells: it knows nothing about terminals or windows.
+import "std:ui/cells";
 import "loki:math";
 import "loki:themes";
 

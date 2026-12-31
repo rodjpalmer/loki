@@ -12,8 +12,8 @@
 //   R / N            new game
 //   Escape            quit
 
-import "std:font";
-import "std:saves";
+import "std:art/font";
+import "std:game/saves";
 import "rules.loki";
 
 const float W = 1000;

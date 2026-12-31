@@ -1,7 +1,7 @@
-// std:tiles - squares of a web map, fetched and kept. It needs no window: std:slippy shows them, and
-// std:terrain reads heights from them.
+// std:earth/tiles - squares of a web map, fetched and kept. It needs no window: std:earth/slippy shows them, and
+// std:earth/terrain reads heights from them.
 //
-//     import "std:tiles";
+//     import "std:earth/tiles";
 //     tiles.Store store = tiles.store(tiles.heights(), "my-program/1.0 (me@example.com)");
 //     geo.Tile[] all = store.covering(geo.Place{47.5, 10.9}, geo.Place{47.4, 11.1}, 12);
 //     try store.fetch(all, void(int done, int of) => print(done, "of", of));
@@ -15,7 +15,7 @@
 import "loki:app";
 import "loki:http";
 import "loki:time";
-import "std:geo";
+import "std:earth/geo";
 
 struct Source {
     string id;                  // names the folder that keeps its tiles
@@ -40,7 +40,7 @@ Source from_space() {
     return Source{.id = "bluemarble", .name = "From space", .credit = "NASA EOSDIS GIBS, Blue Marble", .most = 8, .dark = true,
                   .url = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_ShadedRelief_Bathymetry/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg"};
 }
-// Not to look at: the colours are heights, which std:terrain reads
+// Not to look at: the colours are heights, which std:earth/terrain reads
 Source heights() {
     return Source{.id = "terrarium", .name = "Heights", .url = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
                   .credit = "Terrain Tiles (Mapzen, USGS, NASA, ESA and others)", .most = 15, .regions = true, .lasting = true, .at_once = 6};

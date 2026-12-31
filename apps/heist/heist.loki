@@ -12,10 +12,10 @@
 import "loki:audio";
 import "sdl:gamepad";
 import "sdl:textures";
-import "std:actions";
+import "std:game/actions";
 import "std:coro";
-import "std:font";
-import "std:sprites";
+import "std:art/font";
+import "std:art/sprites";
 import "std:vec2";
 import "std:2d/camera2d";
 import "std:2d/physics2d";

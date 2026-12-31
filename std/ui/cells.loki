@@ -1,8 +1,8 @@
-// std:cells - a grid of letters and coloured squares, for games and tools that look like a
+// std:ui/cells - a grid of letters and coloured squares, for games and tools that look like a
 // terminal. The same program runs in a terminal, with `play` here, and in a window, with
-// std:cells_ui.
+// std:ui/cells_ui.
 //
-//     import "std:cells";
+//     import "std:ui/cells";
 //
 //     class Walk {
 //         int x, y;
@@ -143,7 +143,7 @@ int one_cell(int r) {
     return term.visible_width(string(rune(r))) == 1 ? r : int('?');
 }
 
-// What `play` and std:cells_ui can run
+// What `play` and std:ui/cells_ui can run
 interface Game {
     // The keys pressed since the last time: "Up", "Down", "Left", "Right", "Enter", "Escape", "Space",
     // "Backspace", "Tab", "Delete", "Home", "End", "PageUp", "PageDown", or a letter: "a", "A", "7".

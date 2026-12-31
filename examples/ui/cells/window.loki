@@ -1,5 +1,5 @@
 // The games of cells.loki in a window. It can have any size: the letters grow with it.
-import "std:cells_ui";
+import "std:ui/cells_ui";
 import "arcade.loki";
 
 cells_ui.Player player;

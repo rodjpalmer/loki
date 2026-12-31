@@ -1,7 +1,7 @@
-// std:vector_ui - shows a scene of loki:vector in a window: zoom with the wheel, drag to look around,
+// std:ui/vector_ui - shows a scene of loki:vector in a window: zoom with the wheel, drag to look around,
 // and hear what is under the mouse, clicked or moved.
 //
-//     import "std:vector_ui";
+//     import "std:ui/vector_ui";
 //     vector_ui.View view = vector_ui.view(scene);
 //     ...
 //     while (poll_event(e)) view.feed(e);              // for the wheel

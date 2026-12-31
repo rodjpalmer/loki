@@ -1,4 +1,5 @@
 // loki:vm: what a script may do to the one that runs it, and what it may not.
+import "loki:fs";
 import "loki:vm";
 import "std:strings";
 
@@ -74,6 +75,32 @@ test "isolated: std, but no other files or modules" {
         };
     }
     assert(refused == 12);
+}
+
+// Every file below std/ is built into the program, or a new folder is missing in STD_FOLDERS of loki/modules/vm.odin
+string[]! modules_in(string folder, string name) {
+    string[] found = [];
+    for (fs.Path p : try (try fs.local(folder)).list("")) {
+        if (p.type == fs.PathType.Directory) for (string m : try modules_in(folder + "/" + p.name, name + p.name + "/")) found.push(m);
+        else if (strings.ends_with(p.name, ".loki")) found.push(name + p.name[:p.name.len - 5]);
+    }
+    return found;
+}
+
+test "isolated: every module of std is known, in its folders too" {
+    string[] all = try modules_in("std", "std:");
+    assert(all.len > 50, string(all.len));
+    int whole = 0;
+    for (string m : all) {
+        bool ok = true;
+        vm.exec("import m \"" + m + "\"; void main() {}", isolated()) catch (e) {
+            ok = false;
+            // what draws, sounds or reads files needs a module that an isolated VM hasn't
+            assert(!strings.contains(e.message, "collection") && !strings.contains(e.message, "no module \"std:"), m + ": " + e.message);
+        };
+        if (ok) whole += 1;
+    }
+    assert(whole > 25, string(whole));
 }
 
 test "a VM in a VM, but not without end" {

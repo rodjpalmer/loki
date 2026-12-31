@@ -4,7 +4,7 @@ import "loki:texture";
 import "sdl:g3d";
 import "sdl:textures";
 import "std:3d/shooter3d";
-import "std:shiny";
+import "std:art/shiny";
 import "std:vec3";
 
 class Dummy {

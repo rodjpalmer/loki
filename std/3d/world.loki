@@ -23,7 +23,7 @@ import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:effects";
 import "std:vec3";
-import "std:weather";
+import "std:game/weather";
 import "sky";
 import "std:audio/mixer";
 

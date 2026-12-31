@@ -1,4 +1,4 @@
-// procgen.loki - rooms, caves, mines and scattered points that std:procgen makes up from seeds.
+// procgen.loki - rooms, caves, mines and scattered points that std:game/procgen makes up from seeds.
 //
 //   loki examples/games/procgen/procgen.loki
 //
@@ -10,8 +10,8 @@
 // The line below shows the call that makes it. Yellow is the start, green the goal; red are rats and
 // blue is gold. Point at a cell to see how many steps it is from the start.
 
-import "std:procgen";
-import "std:font";
+import "std:game/procgen";
+import "std:art/font";
 import "std:vec2";
 
 const int W = 96;

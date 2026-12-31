@@ -1,10 +1,10 @@
-# API — `std:geo`, `std:tiles`, `std:terrain`, `std:places`, `std:slippy`
+# API — `std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/places`, `std:earth/slippy`
 
-Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom. Pieces of the world as files for games: [regions.md](regions.md). Only the last needs a window. Source of truth: [`std/geo.loki`](../../../std/geo.loki), [`std/tiles.loki`](../../../std/tiles.loki), [`std/terrain.loki`](../../../std/terrain.loki) and [`std/slippy.loki`](../../../std/slippy.loki).
+Places on the earth, squares of web maps, heights of the ground, and a map of the world to drag and zoom. Pieces of the world as files for games: [regions.md](regions.md). Only the last needs a window. Source of truth: [`std/earth/geo.loki`](../../../std/earth/geo.loki), [`std/earth/tiles.loki`](../../../std/earth/tiles.loki), [`std/earth/terrain.loki`](../../../std/earth/terrain.loki) and [`std/earth/slippy.loki`](../../../std/earth/slippy.loki).
 
 How to use it: [HOWTO — maps of the world](../../HOWTO/world-maps.md). A whole program: [`apps/atlas`](../../../apps/atlas/atlas.loki).
 
-## `std:geo`
+## `std:earth/geo`
 
 Needs no window. `Place{float lat, lon}` is in degrees, with north and east counting up. `Spot{float x, y}` is the same place on the usual map of the web (Mercator), from 0 to 1, with (0, 0) at the top left. `Tile{int z, x, y}` is a square of it: zoom `z` has 2^z by 2^z of them.
 
@@ -19,14 +19,14 @@ Needs no window. `Place{float lat, lon}` is in degrees, with north and east coun
 | `string written(Place p, int digits = 4)` | `"52.5200° N, 13.4050° E"` |
 | `string written_length(float metres)` | `"350 m"`, `"2.4 km"` |
 
-## `std:tiles`
+## `std:earth/tiles`
 
 Fetches squares of a map and keeps them. Needs a network, but no window.
 
 | Signature | Notes |
 |---|---|
 | `Source streets()`, `outdoors()`, `from_space()` | OpenStreetMap; CyclOSM, with hills and contour lines; Blue Marble of NASA |
-| `Source heights()` | the height of the ground, packed into colours for `std:terrain` |
+| `Source heights()` | the height of the ground, packed into colours for `std:earth/terrain` |
 | `Source{string id, name, url, credit, int least, most, bool dark, regions, lasting, int at_once}` | any other: `url` has `{z}`, `{x}` and `{y}`, `id` names the folder of its tiles, `regions` allows whole regions, `lasting` keeps tiles for good, `at_once` is how many connections (2) |
 | `Store store(Source source, string agent)` | `agent` names your program and a way to reach you, as those who run the servers ask |
 
@@ -41,7 +41,7 @@ Fetches squares of a map and keeps them. Needs a network, but no window.
 
 Tiles are kept in [`app.state`](../sys/app.md), under `tiles/`: lasting ones for good, others for one to two months. [`texture.decode`](texture.md) reads their pixels.
 
-## `std:terrain`
+## `std:earth/terrain`
 
 How high the ground is, anywhere. Needs a network the first time, but no window.
 
@@ -60,9 +60,9 @@ How high the ground is, anywhere. Needs a network the first time, but no window.
 
 The data is 5 to 30 m fine on land, by region, so sharp peaks are some metres low, and it is much coarser under the sea. Show `tiles.heights().credit` with it.
 
-## `std:places`
+## `std:earth/places`
 
-Finds places by their names with Nominatim, the search of OpenStreetMap. It waits for the network, so a program with a window asks in a thread, as [`apps/atlas`](../../../apps/atlas/atlas.loki) does. Its server is run by volunteers: ask when the user asks and not at every key, at most once a second, and show "© OpenStreetMap contributors". Source of truth: [`std/places.loki`](../../../std/places.loki).
+Finds places by their names with Nominatim, the search of OpenStreetMap. It waits for the network, so a program with a window asks in a thread, as [`apps/atlas`](../../../apps/atlas/atlas.loki) does. Its server is run by volunteers: ask when the user asks and not at every key, at most once a second, and show "© OpenStreetMap contributors". Source of truth: [`std/earth/places.loki`](../../../std/earth/places.loki).
 
 | Signature | Notes |
 |---|---|
@@ -70,13 +70,13 @@ Finds places by their names with Nominatim, the search of OpenStreetMap. It wait
 | `Found[]! read(string text)` | an answer that you fetched yourself |
 | `string for_url(string s)` | text for the query of an address |
 
-## `std:slippy`
+## `std:earth/slippy`
 
 Needs SDL3 and a network.
 
 | Signature | Notes |
 |---|---|
-| `View view(tiles.Source source, string agent)` | `agent` as in `std:tiles` |
+| `View view(tiles.Source source, string agent)` | `agent` as in `std:earth/tiles` |
 
 | `View` | Notes |
 |---|---|

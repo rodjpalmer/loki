@@ -1,5 +1,5 @@
 // geofetch.loki - makes pieces of the real world for games: heights, land cover, water, roads, buildings, names,
-// climate and more, as chunks for std:region. The format is in doc/API/media/regions.md.
+// climate and more, as chunks for std:earth/region. The format is in doc/API/media/regions.md.
 //
 //   loki apps/geofetch                                        a map to choose on
 //   loki apps/geofetch -- 47.42,10.98 --size 20 --name Zugspitze
@@ -24,13 +24,13 @@ import "loki:ui";
 import "loki:ui_sdl";
 import "loki:ui_themes";
 import "preview.loki";
-import "std:font";
-import "std:geo";
-import "std:places";
-import "std:region";
-import "std:slippy";
+import "std:art/font";
+import "std:earth/geo";
+import "std:earth/places";
+import "std:earth/region";
+import "std:earth/slippy";
 import "std:strings";
-import "std:tiles";
+import "std:earth/tiles";
 
 const string HELP = `Makes pieces of the real world for games.
 

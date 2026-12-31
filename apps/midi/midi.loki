@@ -27,11 +27,11 @@ import "sdl:desktop";
 import "sdl:files";
 import "std:audio/gm";
 import "std:audio/vis";
-import "std:font";
+import "std:art/font";
 import "std:path";
-import "std:saves";
+import "std:game/saves";
 import "std:strings";
-import "std:themes_ui";
+import "std:ui/themes_ui";
 import "song";
 
 const float LEFT = 340;             // the channels

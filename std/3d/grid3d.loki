@@ -1,7 +1,7 @@
-// std:3d/grid3d - the maps of std:procgen in 3D: walls, floors, ceilings, doors, pillars and lamps, and
+// std:3d/grid3d - the maps of std:game/procgen in 3D: walls, floors, ceilings, doors, pillars and lamps, and
 // what bumps into them.
 //
-//     import "std:procgen";
+//     import "std:game/procgen";
 //     import "std:3d/grid3d";
 //     procgen.Map level = procgen.rooms(48, 36, seed);
 //     grid3d.Grid place = grid3d.on(level);
@@ -20,7 +20,7 @@
 // Outside of the map all is rock. Nothing is drawn here, and it needs no window.
 
 import "loki:math";
-import "std:procgen";
+import "std:game/procgen";
 import "std:vec3";
 
 struct Shape {

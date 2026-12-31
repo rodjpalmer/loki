@@ -1,7 +1,7 @@
-// std:forms - asks for the fields of a struct, or for any list of values: text, numbers, yes or
-// no, one of several. In the terminal here, and with the same calls in a window in std:forms_ui.
+// std:ui/forms - asks for the fields of a struct, or for any list of values: text, numbers, yes or
+// no, one of several. In the terminal here, and with the same calls in a window in std:ui/forms_ui.
 //
-//     import "std:forms";
+//     import "std:ui/forms";
 //
 //     enum Mode { Coop, Versus }
 //     struct Server {
@@ -19,12 +19,12 @@
 //
 // `edit` gives a changed copy, or an error of the kind .Closed if it was left with Escape.
 //
-// A `Form` is also a game of std:cells, so a test can fill it in without a terminal:
+// A `Form` is also a game of std:ui/cells, so a test can fill it in without a terminal:
 // `form.update(0, ["Tab", "7"])`.
 
 import "loki:term";
 import "loki:themes";
-import "std:cells";
+import "std:ui/cells";
 import "std:strings";
 
 enum Kind { Text, Int, Float, Toggle, Choice }

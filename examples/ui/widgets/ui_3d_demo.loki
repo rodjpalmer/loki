@@ -12,7 +12,7 @@ import "sdl:g3d";
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
-import "std:font";
+import "std:art/font";
 import "std:vec3";
 import "std:3d/camera3d";
 

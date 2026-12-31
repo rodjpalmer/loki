@@ -1,4 +1,4 @@
-// std:rig - stiff-part bone trees, forward & 2-bone analytical IK, look-at,
+// std:3d/rig - stiff-part bone trees, forward & 2-bone analytical IK, look-at,
 // squash & stretch, breathing, recoil, and procedural humanoid/animal gaits.
 //
 // Zero SDL dependency: works headless in tests/servers and draws in 3D via

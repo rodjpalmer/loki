@@ -33,10 +33,10 @@
 | `this.x = 5;` inside a `struct` method | `this` is read-only in `struct` methods: return `this with { x = 5 };` (use `class` to mutate) |
 | `switch (x) { case 1: a(); break; }` | `switch` **never falls through** (no `break` needed; multi-match: `case 1, 2:`) |
 | `#include <stdio.h>` or `import fs;` | `import "loki:fs";` (double-quoted string + `;`; prefix is the last path segment: `fs.`) |
-| `import "std:physics2d";` | Subfolder modules need the full path: `import "std:2d/physics2d";` (still accessed as `physics2d.`) |
+| `import "std:physics2d";`, `import "std:font";` | Subfolder modules need the full path: `import "std:2d/physics2d";`, `import "std:art/font";` (still accessed as `physics2d.`, `font.`) |
 | `fs.read_file("a.txt")` | `string s = try app.state.read_text("a.txt");` (`import "loki:app";`), or for any path: `auto p = try fs.local("a.txt"); auto f = try p.open("r"); defer f.close(); string s = try io.text(f).read_all();` |
 | `import "sdl";` for 2D drawing | 2D SDL3 globals (`window_open`, `poll_event`, `clear`, `present`, `fill_rect`, `key_down`) need **no import** |
-| `load_texture("hero.png")` in zero-asset games | Generate art/fonts/audio with `std:sprites`, `std:font`, `std:shiny`, `std:audio/sfx` |
+| `load_texture("hero.png")` in zero-asset games | Generate art/fonts/audio with `std:art/sprites`, `std:art/font`, `std:art/shiny`, `std:audio/sfx` |
 
 ---
 
@@ -334,6 +334,9 @@ test "addition works" {
 Always import with `import "collection:path";` — access via the **last segment** (or alias with `import alias "collection:path";`).
 
 ### `std:` Core & Shared Game Modules
+
+Folders: `std:life/` (`fauna`, `fauna_genes`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
+
 | Import | Prefix | Key API |
 |---|---|---|
 | `std:strings` | `strings.` | `trim`, `split`, `join`, `replace`, `starts_with`, `ends_with`, `contains`, `lines`, `words`, `pad_left`, `pad_right`, `pad_int`, `before`, `after` |
@@ -343,22 +346,22 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:iter` | `iter.` | Lazy `Iter<T>` steps: `of`, `range`, `where`, `each`, `take`, `skip`, `take_while`, `chain`, `zip`, `chunks`; sinks: `all`, `count`, `fold`, `any`, and with an error if there is none: `try iter.first(it)`, `try iter.find(it, x => x > 5)`; `flat_map`. For a `TryIter<T>`: `try_where`, `try_each`, `try_all`... |
 | `std:coro` | `coro.` | Coroutine scripts (`coro.Script`): `wait(s)`, `until(cond)`, `over(s, void(float))`, `all([..])`, `any([..])`, `group()` (`start`/`step`/`clear`) |
 | `std:vec2` / `std:vec3` / `std:spline` | `vec2.` / `vec3.` / `spline.` | 2D/3D vectors and smooth Catmull-Rom paths (`spline.closed`, `spline.path`) |
-| `std:actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
-| `std:sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
-| `std:font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24)`, `font.face(24, font.serif())`, also `font.sans()`, `font.mono()` (fixed width), `font.look() with { outline = 2 }`. Same methods as the fonts of SDL; `font.Font` is any of them, and `scene.menu(f)`, `pops.face = f`, `ui_sdl.renderer_2d(f)` take any |
-| `std:tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |
-| `std:cells` | `cells.` | Grid games, terminal and window: a class with `bool update(float dt, string[] keys)` (`"Up"`, `"Space"`, `"a"`; false = end) and `void draw(cells.Grid g)` (`g.text(x, y, "hi", 0xFFFFFF)`, `g.put(x, y, '@')`, `g.fill`, `g.box`, `g.pixel`). Terminal: `void! main() { try cells.play(Walk{}, 40, 20); }` |
-| `std:cells_ui` | `cells_ui.` | The same in a window: `player = try cells_ui.player(Walk{}, 40, 20, "Title");` in `init`, `return player.frame(dt);` in `frame` |
-| `std:forms` | `forms.` | Asks for the fields of a struct in the terminal: `Server s = try forms.edit(Server{ .port = 7777 });`. Tags: `@label("Players")`, `@help("...")`, `@range(1, 64)`, `@needed`, `@secret`, `@skip`. In a window: `import "std:forms_ui"; forms_ui.edit(...)` |
-| `std:themes_ui` | `themes_ui.` | Painter + theme dropdown switcher for `loki:ui` apps: `look = themes_ui.switcher("adwaita_dark");`, `look.apply(ctx);`, `look.draw(ctx)` / `look.draw_row(ctx, 26)` (no SDL needed) |
+| `std:game/actions` | `actions.` | Input mapping: `map_of()`, `keys("jump", [.Space])`, `button("jump", .South)`, `update(dt)`, `pressed("jump")`, `down("jump")`, `value(...)` |
+| `std:art/sprites` | `sprites.` | Procedural pixel art: `text(rows)`, `monster(seed)`, `ship(seed)`, `item(.Key)`, `.shaded().outlined()`, `sheet(all)` → `textures.of(s.image())` |
+| `std:art/font` | `font.` | Procedural font (no `.ttf`): `f = font.face(24)`, `font.face(24, font.serif())`, also `font.sans()`, `font.mono()` (fixed width), `font.look() with { outline = 2 }`. Same methods as the fonts of SDL; `font.Font` is any of them, and `scene.menu(f)`, `pops.face = f`, `ui_sdl.renderer_2d(f)` take any |
+| `std:ui/tui` | `tui.` | Terminal widgets: `t = tui.nord()`, `print(tui.box(t, text, "Title"))`, `tui.table(t, heads, rows)`, `tui.progress(t, 0.5)`, `tui.select(t, "Which?", choices)` |
+| `std:ui/cells` | `cells.` | Grid games, terminal and window: a class with `bool update(float dt, string[] keys)` (`"Up"`, `"Space"`, `"a"`; false = end) and `void draw(cells.Grid g)` (`g.text(x, y, "hi", 0xFFFFFF)`, `g.put(x, y, '@')`, `g.fill`, `g.box`, `g.pixel`). Terminal: `void! main() { try cells.play(Walk{}, 40, 20); }` |
+| `std:ui/cells_ui` | `cells_ui.` | The same in a window: `player = try cells_ui.player(Walk{}, 40, 20, "Title");` in `init`, `return player.frame(dt);` in `frame` |
+| `std:ui/forms` | `forms.` | Asks for the fields of a struct in the terminal: `Server s = try forms.edit(Server{ .port = 7777 });`. Tags: `@label("Players")`, `@help("...")`, `@range(1, 64)`, `@needed`, `@secret`, `@skip`. In a window: `import "std:ui/forms_ui"; forms_ui.edit(...)` |
+| `std:ui/themes_ui` | `themes_ui.` | Painter + theme dropdown switcher for `loki:ui` apps: `look = themes_ui.switcher("adwaita_dark");`, `look.apply(ctx);`, `look.draw(ctx)` / `look.draw_row(ctx, 26)` (no SDL needed) |
 | `loki:themes` | `themes.` | Colours only (ints `0xRRGGBB`): `p = try themes.by_name("Nord")`, `p.bg`, `p.fg`, `p.accent`, `themes.all()`; then `tui.from_palette(p)` or `ui_themes.from_palette(p)` |
-| `std:shiny` | `shiny.` | Procedural texture recipes for `loki:texture` (stone, brick, wood, rust, neon, biomes) |
-| `std:procgen` | `procgen.` | Seeded maps: `rooms(w, h, seed)`, `caves`, `mines`, `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()`, `m.scatter(tag, n)` |
-| `std:nav` | `nav.` | Grid pathfinding: `g = nav.on(level)`, `g.route(from, to)`, `g.flow(target)`, `g.eyes(range)`, `g.sees(a, b)` |
-| `std:scene` | `scene.` | `Stage<Place>` (`go`, `open`, `close`, `update`, `draw`) and `Menu` (`add`, `range`, `choice`, `onoff`, `update`, `draw`) |
-| `std:saves` | `saves.` | `store("Studio", "Game")` (`load(key, default)`, `save(key, val)`), `scores(10)`. Works in a bundle too |
+| `std:art/shiny` | `shiny.` | Procedural texture recipes for `loki:texture` (stone, brick, wood, rust, neon, biomes) |
+| `std:game/procgen` | `procgen.` | Seeded maps: `rooms(w, h, seed)`, `caves`, `mines`, `m.start`, `m.goal`, `m.open(x, y)`, `m.rows()`, `m.scatter(tag, n)` |
+| `std:game/nav` | `nav.` | Grid pathfinding: `g = nav.on(level)`, `g.route(from, to)`, `g.flow(target)`, `g.eyes(range)`, `g.sees(a, b)` |
+| `std:game/scene` | `scene.` | `Stage<Place>` (`go`, `open`, `close`, `update`, `draw`) and `Menu` (`add`, `range`, `choice`, `onoff`, `update`, `draw`) |
+| `std:game/saves` | `saves.` | `store("Studio", "Game")` (`load(key, default)`, `save(key, val)`), `scores(10)`. Works in a bundle too |
 | `std:tween` / `std:timer` | `tween.` / `timer.` | `tween(from, to, s, .BackOut)`, `spring(at)`, `clock()` (`stop`/`slow`), countdown timers |
-| `std:weather` | `weather.` | Time of day, seasons, weather state (`weather.temperate()`, `now.set(.Storm)`) |
+| `std:game/weather` | `weather.` | Time of day, seasons, weather state (`weather.temperate()`, `now.set(.Storm)`) |
 
 ### `std:2d/*`, `std:3d/*`, `std:audio/*` Subfolder Modules
 | Import | Prefix | Key API |
@@ -373,7 +376,7 @@ Always import with `import "collection:path";` — access via the **last segment
 | `std:3d/grid3d` | `grid3d.` | 3D dungeons from `procgen.Map`: `place = grid3d.on(level)`, `place.pieces()`, `place.update(dt, [pos])` |
 | `std:3d/shooter3d` / `std:3d/weapons` | `shooter3d.` / `weapons.` | Hitscan/beam/projectile 3D weapons + animated first-person viewmodels with ADS zoom |
 | `std:3d/sky` / `std:3d/water` | `sky.` / `water.` | Dynamic sky/rain/lightning (`above.apply()`, `above.draw_weather()`); wave/depth water (`water.surface(...)`) |
-| `std:3d/foliage` / `std:3d/groundcover` | `foliage.` / `groundcover.` | Procedural L-system trees (`foliage.oak(seed)`); instanced grass/flowers (`groundcover.cover(height)`) |
+| `std:life/foliage` / `std:3d/groundcover` | `foliage.` / `groundcover.` | Procedural L-system trees (`foliage.oak(seed)`); instanced grass/flowers (`groundcover.cover(height)`) |
 | `std:audio/mixer` | `mixer.` | Buses: `mixer.init()`, `audio.route(TR, mixer.SFX)`, `mixer.update(dt)` (own tracks from `mixer.FIRST`) |
 | `std:audio/gm` | `gm.` | General MIDI: `gm.play(clip)` plays any `.mid` from `audio.load_midi(path)`; `gm.program(n)` gives one of 128 instruments (from 0), `gm.name(n)` its name |
 | `std:audio/sfx` / `std:audio/score` | `sfx.` / `score.` | One-call arcade SFX (`sfx.init()`, `sfx.play(.Jump)`); text-based music sequencer (`score.`) |
@@ -387,11 +390,11 @@ Always import with `import "collection:path";` — access via the **last segment
 | `loki:json` / `loki:pack` / `loki:toml` | `json.` / `pack.` / `toml.` | `encode(v)`, `json.encode_pretty(v)`, `T(try json.decode(text, type_of(T)))` |
 | `loki:data` / `loki:stats` | `data.` / `stats.` | `data.open(path)` (SQLite), `data.column_table(...)`; `stats.mean`, `median`, `stddev`, `corr`, `histogram` |
 | `loki:math` | `math.` | `noise2`, `fbm2`, `worley2`, `ease(.QuadOut, t)`, `rng(seed)` (`next_int`, `next_float`, `next_range`) |
-| `loki:vector` | `vector.` | Sharp shapes in a tree: `s = vector.scene(400, 300, 0xffffff)`; `n = s.root.rect(x, y, w, h)` / `circle(x, y, r)` / `path("M0 0 L9 9")` / `line(x1, y1, x2, y2, width, color)` / `text(str, x, y, size, font.letters())` / `group(x, y)`; `n.fill = 0xff0000; n.stroke = 0; n.width = 2; n.angle = 45;`, no fill: `vector.NONE`; `s.image(w, h)` gives a `texture.Image` (`textures.of(img)` shows it), `s.pick(x, y)` the node there; `s = try vector.load_svg(text, font.letters())`, `s.find("id")`. In a window: `std:vector_ui`: `v = vector_ui.view(s)`, per frame `v.feed(e)` for each event, `v.show(x, y, w, h)` (or `v.widget(ctx, height)` in `loki:ui`), then `v.clicked`, `v.hovered`, `v.moved` (node or null); wheel zooms, drag pans, `v.can_move = true` drags nodes |
-| `std:slippy` / `std:geo` | `slippy.` / `geo.` | Web map: `v = slippy.view(tiles.streets(), "my-app/1.0 (mail)")` (`import "std:tiles"`; or `outdoors()`, `from_space()`), `v.go(geo.Place{lat, lon}, 12)`; per frame `v.feed(e)` for each event, `v.show(x, y, w, h, dt)`; then `v.clicked`, `v.mouse` (Place), `v.clicked_pin`; `v.pins.push(slippy.Pin{.at = p, .name = "A", .color = 0xff0000})`; `slippy.read_gpx(text)`; `v.close()` at the end. `geo.distance(a, b)` in metres, `geo.written(p)` |
-| `std:terrain` | `terrain.` | Real heights, no window: `land = terrain.open("my-app/1.0 (mail)")`; `try land.height(geo.Place{47.42, 10.98})` in metres; `terrain.climb(try land.profile(way))` (`up`, `down`); `g = try land.grid(place, 8000, 257)`, `g.at(x, z)`; `land.close()` |
-| `std:region` | `region.` | Real world from files, no network: `r = try region.open("zugspitze")` (folder in assets, made by `loki apps/geofetch -- 47.42,10.98 --size 20 --out FOLDER`); metres, x east, z south: `r.height(x, z)`; `for (region.Chunk c : r.around(x, z, 3000))`; `t = try c.things("roads")` (also `buildings`, `water`, `streams`, `cover`, `places`), `t.count`, `t.kind(i)`, `r.line(c, t, i, 0)` = x, z, x, z..., `t.number(i, "width")` (NaN: unknown), `t.text(i, "name")`; `region.painted(try c.things("cover"), 256, 256)`; show `r.credits()` |
-| `std:places` | `places.` | `try places.find("Paris", "my-app/1.0 (mail)")`: `.name`, `.at` (Place), waits for the network |
+| `loki:vector` | `vector.` | Sharp shapes in a tree: `s = vector.scene(400, 300, 0xffffff)`; `n = s.root.rect(x, y, w, h)` / `circle(x, y, r)` / `path("M0 0 L9 9")` / `line(x1, y1, x2, y2, width, color)` / `text(str, x, y, size, font.letters())` / `group(x, y)`; `n.fill = 0xff0000; n.stroke = 0; n.width = 2; n.angle = 45;`, no fill: `vector.NONE`; `s.image(w, h)` gives a `texture.Image` (`textures.of(img)` shows it), `s.pick(x, y)` the node there; `s = try vector.load_svg(text, font.letters())`, `s.find("id")`. In a window: `std:ui/vector_ui`: `v = vector_ui.view(s)`, per frame `v.feed(e)` for each event, `v.show(x, y, w, h)` (or `v.widget(ctx, height)` in `loki:ui`), then `v.clicked`, `v.hovered`, `v.moved` (node or null); wheel zooms, drag pans, `v.can_move = true` drags nodes |
+| `std:earth/slippy` / `std:earth/geo` | `slippy.` / `geo.` | Web map: `v = slippy.view(tiles.streets(), "my-app/1.0 (mail)")` (`import "std:earth/tiles"`; or `outdoors()`, `from_space()`), `v.go(geo.Place{lat, lon}, 12)`; per frame `v.feed(e)` for each event, `v.show(x, y, w, h, dt)`; then `v.clicked`, `v.mouse` (Place), `v.clicked_pin`; `v.pins.push(slippy.Pin{.at = p, .name = "A", .color = 0xff0000})`; `slippy.read_gpx(text)`; `v.close()` at the end. `geo.distance(a, b)` in metres, `geo.written(p)` |
+| `std:earth/terrain` | `terrain.` | Real heights, no window: `land = terrain.open("my-app/1.0 (mail)")`; `try land.height(geo.Place{47.42, 10.98})` in metres; `terrain.climb(try land.profile(way))` (`up`, `down`); `g = try land.grid(place, 8000, 257)`, `g.at(x, z)`; `land.close()` |
+| `std:earth/region` | `region.` | Real world from files, no network: `r = try region.open("zugspitze")` (folder in assets, made by `loki apps/geofetch -- 47.42,10.98 --size 20 --out FOLDER`); metres, x east, z south: `r.height(x, z)`; `for (region.Chunk c : r.around(x, z, 3000))`; `t = try c.things("roads")` (also `buildings`, `water`, `streams`, `cover`, `places`), `t.count`, `t.kind(i)`, `r.line(c, t, i, 0)` = x, z, x, z..., `t.number(i, "width")` (NaN: unknown), `t.text(i, "name")`; `region.painted(try c.things("cover"), 256, 256)`; show `r.credits()` |
+| `std:earth/places` | `places.` | `try places.find("Paris", "my-app/1.0 (mail)")`: `.name`, `.at` (Place), waits for the network |
 | `loki:tokens` | `tokens.` | Mini languages: `tokens.Reader r = try tokens.read(src, tokens.rules(["let"], ["=", "+"]));`, then `r.accept("let")`, `try r.expect("=")`, `(try r.word()).text`, `(try r.take(.Int)).whole`, `r.done()`, `try r.fail("expected x")` |
 | `loki:time` / `loki:uuid` | `time.` / `uuid.` | `time.now()`, `time.date(y, m, d)`, `.format(...)`, `.to_iso()`; `uuid.v4()`, `uuid.v7()` |
 | `loki:encode` / `loki:compress` / `loki:regex` | `encode.` / `compress.` / `regex.` | `base64_*`, `hex_*`, `csv_*`, `sha256_hex`; `gzip_*`, `lz4_*`; `regex.compile(pat)` |
@@ -474,12 +477,12 @@ void main() {
 }
 ```
 
-### Template C: Zero-Asset 2D Game (`std:sprites` + `std:font` + `std:actions`)
+### Template C: Zero-Asset 2D Game (`std:art/sprites` + `std:art/font` + `std:game/actions`)
 ```c
 import "sdl:textures";
-import "std:actions";
-import "std:font";
-import "std:sprites";
+import "std:game/actions";
+import "std:art/font";
+import "std:art/sprites";
 
 Event ev = {};
 actions.Map does;
@@ -632,8 +635,8 @@ test "a point for each crossing" {
 ```
 `apps/critter/critter.loki`
 ```c
-import "std:font";
-import "std:saves";
+import "std:art/font";
+import "std:game/saves";
 import "rules.loki";
 
 rules.Game  game = rules.Game{};

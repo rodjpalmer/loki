@@ -1,8 +1,8 @@
 // The question of ask.loki in a window, for a bundle that wasn't started from a terminal
 
 import "ask";
-import "std:forms";
-import "std:forms_ui";
+import "std:ui/forms";
+import "std:ui/forms_ui";
 
 string! ask(string file, string id, string why, string wants) {
     forms.Form f = ask.question(file, id, why, wants);

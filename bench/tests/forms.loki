@@ -1,5 +1,5 @@
-import "std:cells";
-import "std:forms";
+import "std:ui/cells";
+import "std:ui/forms";
 import "std:strings";
 
 enum Mode { Coop, FreeForAll, Versus }

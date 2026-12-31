@@ -1,5 +1,5 @@
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 
 int apart(texture.Image a, int ax, int ay, texture.Image b, int bx, int by) {
     int p = (ay * a.w + ax) * 4;

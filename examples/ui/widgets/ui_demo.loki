@@ -12,8 +12,8 @@
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
-import "std:font";
-import "std:themes_ui";
+import "std:art/font";
+import "std:ui/themes_ui";
 
 // ---------------------------------------------------------------------------
 // Custom user-defined Draw Plugin (uses composable ui.custom_painter — only 3 hooks!)

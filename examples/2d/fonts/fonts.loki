@@ -1,11 +1,11 @@
-// fonts.loki - the letters of std:font, and what a Look does to them.
+// fonts.loki - the letters of std:art/font, and what a Look does to them.
 //
 //   loki examples/2d/fonts/fonts.loki
 //
 //   up, down      which setting         left, right   change it
 //   and type to change the text at the top. The line at the bottom is the call for it.
 
-import "std:font";
+import "std:art/font";
 
 Event ev = {};
 font.Face shown;                // the text that you type, with your settings
@@ -43,7 +43,7 @@ const string ALL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ  abcdefghijklmnopqrstuvwxyz\n0123
 const string SAMPLE = "The quick brown fox 0123456789 H E B D F L b";
 
 bool! init() {
-    try window_open("std:font", 1280, 760);
+    try window_open("std:art/font", 1280, 760);
     small = font.face(18);
     middle = font.face(30);
     presets = [font.face(20, preset_look(i)) for i in [0, 1, 2, 3]];

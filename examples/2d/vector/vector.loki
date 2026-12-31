@@ -2,8 +2,8 @@
 // mouse, moved and turned. Drag anything. The right button turns it, the wheel zooms, dragging the
 // sky looks around, and Home shows all of it again.
 import "loki:vector";
-import "std:font";
-import "std:vector_ui";
+import "std:art/font";
+import "std:ui/vector_ui";
 
 vector.Scene scene;
 vector.Node hands;          // of the clock on the house

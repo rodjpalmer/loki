@@ -1,6 +1,6 @@
 import "loki:ui";
-import "std:forms";
-import "std:forms_ui";
+import "std:ui/forms";
+import "std:ui/forms_ui";
 
 // Draws nothing, and remembers where each text went
 class Nowhere {

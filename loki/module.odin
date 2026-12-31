@@ -174,8 +174,15 @@ resolve_import :: proc(l: ^Loader, from: ^Module, spec: string) -> (path: string
 	p := spec
 	// in-memory modules: "sdl:gpu"; inside one, "audio" means "sdl:audio"
 	if from.virtual && strings.index_byte(p, ':') < 0 {
-		coll := from.path[:strings.index_byte(from.path, ':') + 1]
-		p = fmt.aprintf("%s%s", coll, p)
+		// from the folder of the module that asks: "std:2d/camera2d" gets "physics2d" from std:2d/
+		root := strings.index_byte(from.path, ':') + 1
+		dir := from.path[:max(root, strings.last_index_byte(from.path, '/') + 1)]
+		p = strings.trim_prefix(p, "./")
+		for strings.has_prefix(p, "../") && len(dir) > root {
+			p = p[3:]
+			dir = dir[:max(root, strings.last_index_byte(dir[:len(dir) - 1], '/') + 1)]
+		}
+		p = fmt.aprintf("%s%s", dir, p)
 	}
 	if v := strings.trim_suffix(p, ".loki"); v in l.vm.modules do return strings.clone(v), ""
 	if from.virtual {

@@ -4,7 +4,7 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 
 | Module | What it does |
 |---|---|
-| [`std:weather`](../API/std/core.md#stdweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
+| [`std:game/weather`](../API/std/core.md#stdgameweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
 | [`std:3d/sky`](../API/std/3d.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
 | [`std:3d/world`](../API/std/3d.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
@@ -17,7 +17,7 @@ import "sdl:g3d";
 import "std:vec3";
 import "std:3d/camera3d";
 import "std:audio/mixer";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/world";
 
 world.World w;
@@ -72,7 +72,7 @@ void shutdown() { w.free(); }
 ## Time
 
 ```c
-import "std:weather";
+import "std:game/weather";
 
 void set_the_clock(weather.Weather now) {
     now.clock.hour = 6.5;
@@ -94,7 +94,7 @@ bool lamps_on(weather.Weather now) { return now.air.daylight < 0.3; }
 It changes by itself, by the odds of its climate, and the same seed always gives the same. To choose:
 
 ```c
-import "std:weather";
+import "std:game/weather";
 
 void the_storm_begins(weather.Weather now) {
     now.set(.Storm, false, 12);         // 12 seconds until it is there (5), and it stays, until now.free()
@@ -113,7 +113,7 @@ void no_flashes(weather.Weather now) { now.flashes = 0; }
 ## A Climate of Your Own
 
 ```c
-import "std:weather";
+import "std:game/weather";
 
 weather.Climate mars() {
     weather.Climate c = weather.desert();
@@ -135,7 +135,7 @@ After `w.update`, what will be shown is in `w.above.now.air`. A race whose track
 
 ```c
 import "std:vec3";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/world";
 
 void light_from_above(world.World w) {          // between w.update and w.render
@@ -152,7 +152,7 @@ void light_from_above(world.World w) {          // between w.update and w.render
 import "sdl:gpu";
 import "sdl:g3d";
 import "std:vec3";
-import "std:weather";
+import "std:game/weather";
 import "std:3d/sky";
 
 sky.Sky above;

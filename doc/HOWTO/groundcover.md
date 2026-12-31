@@ -2,7 +2,7 @@
 
 `std:3d/groundcover` grows plants on the ground around the camera, as many as there is room for: grass, rushes, reeds, wheat, flowers. They bend in the wind and away from whoever walks through them. Every call is in [API — `std:3d/groundcover`](../API/std/3d.md#std3dgroundcover). `examples/3d/scenes/playground.loki` has a meadow and a lake with it (key V), and `apps/noise_fly` gives each of its natural lands plants of its own.
 
-For trees and single plants there is [`std:3d/foliage`](foliage.md).
+For trees and single plants there is [`std:life/foliage`](foliage.md).
 
 ## A Meadow
 

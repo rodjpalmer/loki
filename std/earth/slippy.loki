@@ -1,15 +1,15 @@
-// std:slippy - a map of the world to drag and zoom, made of the tiles of a web map, with pins and tracks.
+// std:earth/slippy - a map of the world to drag and zoom, made of the tiles of a web map, with pins and tracks.
 //
-//     import "std:slippy";
-//     import "std:geo";
-//     import "std:tiles";
+//     import "std:earth/slippy";
+//     import "std:earth/geo";
+//     import "std:earth/tiles";
 //     slippy.View map_view = slippy.view(tiles.streets(), "my-program/1.0 (me@example.com)");
 //     map_view.go(geo.Place{52.52, 13.405}, 12);
 //     ...
 //     while (poll_event(e)) map_view.feed(e);              // for the wheel
 //     map_view.show(0, 0, window_width(), window_height(), dt);
 //
-// Where the tiles come from, and what those who run the servers ask of you: std:tiles.
+// Where the tiles come from, and what those who run the servers ask of you: std:earth/tiles.
 //
 // A bundle has to ask for the hosts in its meta.toml: net = ["tile.openstreetmap.org:443"]
 
@@ -18,9 +18,9 @@ import "loki:texture";
 import "loki:ui";
 import "loki:vector";
 import "sdl:textures";
-import "std:font";
-import "std:geo";
-import "std:tiles";
+import "std:art/font";
+import "std:earth/geo";
+import "std:earth/tiles";
 
 // --- Their pictures -------------------------------------------------------------------------
 

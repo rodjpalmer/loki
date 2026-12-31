@@ -1,5 +1,5 @@
-// Modules: maps from a seed, rooms, caves and mines: `std:procgen`
-import "std:procgen";
+// Modules: maps from a seed, rooms, caves and mines: `std:game/procgen`
+import "std:game/procgen";
 int sum(procgen.Map m) {
     int h = 7;
     for (int c : m.cells) h = (h * 31 + c) % 1000000007;

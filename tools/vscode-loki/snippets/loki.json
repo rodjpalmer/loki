@@ -639,7 +639,7 @@
       "${1:does}.button(\"${3:jump}\", .South);",
       "// every frame: ${1:does}.update(dt); then ${1:does}.value(\"${2:move}\"), ${1:does}.pressed(\"${3:jump}\")$0"
     ],
-    "description": "std:actions: named actions from keys, mouse and gamepad"
+    "description": "std:game/actions: named actions from keys, mouse and gamepad"
   },
   "physics2d": {
     "prefix": "physics2d",
@@ -671,7 +671,7 @@
       "Texture ${5:tex} = try textures.of(${1:foe}.image());   // import \"sdl:textures\";",
       "smooth_texture(${5:tex}, false);$0"
     ],
-    "description": "std:sprites: a monster or ship from a seed"
+    "description": "std:art/sprites: a monster or ship from a seed"
   },
   "sprite text": {
     "prefix": "spritetext",
@@ -685,7 +685,7 @@
       "    \"...8...\",",
       "]).shaded().outlined();$0"
     ],
-    "description": "std:sprites: pixel art from text, 0 to f as in PICO-8"
+    "description": "std:art/sprites: pixel art from text, 0 to f as in PICO-8"
   },
   "particles2d": {
     "prefix": "particles2d",
@@ -702,7 +702,7 @@
       "procgen.Map ${1:level} = procgen.${2|rooms,caves,mines|}(${3:64}, ${4:40}, ${5:seed});",
       "for (procgen.Spot s : ${1:level}.scatter(\"${6:rats}\", ${7:6}, ${8:20})) $0"
     ],
-    "description": "std:procgen: a map from a seed, and things scattered in it"
+    "description": "std:game/procgen: a map from a seed, and things scattered in it"
   },
   "nav": {
     "prefix": "nav",
@@ -711,7 +711,7 @@
       "nav.Flow ${3:scent} = ${1:ground}.flow(${4:hero});          // ${3:scent}.update(${4:hero}) when it has moved",
       "procgen.Spot ${5:to} = ${3:scent}.next(${6:rat});$0"
     ],
-    "description": "std:nav: a crowd that finds its way"
+    "description": "std:game/nav: a crowd that finds its way"
   },
   "grid3d": {
     "prefix": "grid3d",
@@ -738,7 +738,7 @@
       "${1:eyes}.look(${4:hero});",
       "if (${1:eyes}.sees(${5:spot})) $0"
     ],
-    "description": "std:nav: what is seen from a cell"
+    "description": "std:game/nav: what is seen from a cell"
   },
   "stage": {
     "prefix": "stage",
@@ -748,7 +748,7 @@
       "// tick():  if (stage.update(dt)) enter(stage.now);",
       "// frame(): stage.draw();   last$0"
     ],
-    "description": "std:scene: title, game, pause, over, with fades"
+    "description": "std:game/scene: title, game, pause, over, with fades"
   },
   "menu": {
     "prefix": "menu",
@@ -760,7 +760,7 @@
       "    case \"play\": $0",
       "}"
     ],
-    "description": "std:scene: a menu for keys, mouse and gamepad"
+    "description": "std:game/scene: a menu for keys, mouse and gamepad"
   },
   "saves": {
     "prefix": "saves",
@@ -769,7 +769,7 @@
       "${4:Settings} ${5:now} = ${1:store}.load(\"${6:settings}\", ${4:Settings}{${7:.music = 8}});",
       "${1:store}.save(\"${6:settings}\", ${5:now});$0"
     ],
-    "description": "std:saves: settings, high scores and saved games"
+    "description": "std:game/saves: settings, high scores and saved games"
   },
   "font": {
     "prefix": "font",
@@ -777,7 +777,7 @@
       "font.Face ${1:letters} = font.face(${2:24}, font.look() with { weight = ${3:0.12}, outline = ${4:2}, outline_color = ${5:0x203060} });",
       "// every frame: ${1:letters}.draw(\"${6:Score}\", ${7:16}, ${8:12});$0"
     ],
-    "description": "std:font: letters made by code, without a font file"
+    "description": "std:art/font: letters made by code, without a font file"
   },
   "tween": {
     "prefix": "tween",
@@ -810,7 +810,7 @@
       "${1:now}.clock.hour = ${4:9};",
       "${1:now}.set(.${5|Clear,Cloudy,Overcast,Foggy,Rain,Storm,Snow,Sandstorm,Ash|}, true);$0"
     ],
-    "description": "std:weather: time, seasons and weather"
+    "description": "std:game/weather: time, seasons and weather"
   },
   "foliage": {
     "prefix": "foliage",
@@ -819,7 +819,7 @@
       "g3d.Mesh ${5:trunk} = g3d.mesh(${1:plant}.wood.vertices, ${1:plant}.wood.indices);",
       "g3d.Mesh ${6:canopy} = g3d.mesh(${1:plant}.leaves.vertices, ${1:plant}.leaves.indices);$0"
     ],
-    "description": "std:3d/foliage: procedural 3D L-system tree or plant for sdl:g3d"
+    "description": "std:life/foliage: procedural 3D L-system tree or plant for sdl:g3d"
   },
   "shooter3d": {
     "prefix": "shooter3d",
@@ -842,7 +842,7 @@
   "import": {
     "prefix": "import",
     "body": [
-      "import \"${1|loki:app,loki:audio,loki:ui,loki:themes,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:vector,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:toml,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:tokens,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:iter,std:coro,std:audio/score,std:3d/camera3d,std:3d/player3d,std:3d/grid3d,std:3d/shooter3d,std:3d/weapons,std:3d/foliage,std:3d/groundcover,std:shiny,std:spline,std:timer,std:tween,std:font,std:cells,std:cells_ui,std:forms,std:forms_ui,std:vector_ui,std:geo,std:tiles,std:terrain,std:region,std:places,std:slippy,std:tui,std:procgen,std:nav,std:scene,std:saves,std:vec2,std:vec3,std:3d/water,std:audio/mixer,std:weather,std:3d/sky,std:3d/world,std:actions,std:2d/physics2d,std:2d/camera2d,std:2d/popups,std:sprites,std:audio/sfx,std:2d/particles2d|}\";"
+      "import \"${1|loki:app,loki:audio,loki:ui,loki:themes,loki:ui_themes,loki:ui_sdl,loki:math,loki:stats,loki:texture,loki:vector,loki:csg,loki:data,loki:fs,loki:json,loki:pack,loki:toml,loki:asm,loki:markdown,loki:time,loki:uuid,loki:term,loki:argparse,loki:http,loki:net,loki:mqtt,loki:nats,loki:redis,loki:regex,loki:tokens,loki:compress,loki:encode,loki:io,loki:sys,loki:vm,sdl:g3d,sdl:gpu,sdl:textures,sdl:effects,sdl:audio,sdl:gamepad,sdl:desktop,sdl:files,sdl:input,std:strings,std:slices,std:path,std:set,std:queue,std:signal,std:iter,std:coro,std:audio/score,std:3d/camera3d,std:3d/player3d,std:3d/grid3d,std:3d/shooter3d,std:3d/weapons,std:life/foliage,std:3d/groundcover,std:art/shiny,std:spline,std:timer,std:tween,std:art/font,std:ui/cells,std:ui/cells_ui,std:ui/forms,std:ui/forms_ui,std:ui/vector_ui,std:earth/geo,std:earth/tiles,std:earth/terrain,std:earth/region,std:earth/places,std:earth/slippy,std:ui/tui,std:game/procgen,std:game/nav,std:game/scene,std:game/saves,std:vec2,std:vec3,std:3d/water,std:audio/mixer,std:game/weather,std:3d/sky,std:3d/world,std:game/actions,std:2d/physics2d,std:2d/camera2d,std:2d/popups,std:art/sprites,std:audio/sfx,std:2d/particles2d|}\";"
     ],
     "description": "Import a Loki, SDL3, or std module"
   },

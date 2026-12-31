@@ -196,7 +196,7 @@ Theme default_theme() {
     };
 }
 
-// What a renderer needs of a font: a font.Face of std:font, or a font of SDL, load_font() or
+// What a renderer needs of a font: a font.Face of std:art/font, or a font of SDL, load_font() or
 // builtin_font(). (x, y) is the top left of the line, which is line_height() high.
 interface Font {
     float width(string s);

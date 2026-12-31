@@ -1,6 +1,6 @@
-// Modules: settings, high scores and saved games: `std:saves`
+// Modules: settings, high scores and saved games: `std:game/saves`
 import "sdl:files";
-import "std:saves";
+import "std:game/saves";
 struct Settings { int music, sound; }
 int probe() {
     saves.Store s = saves.store_in("saves_probe_folder");

@@ -1,5 +1,5 @@
 // A menu, and the game that was chosen. It is a cells.Game itself.
-import "std:cells";
+import "std:ui/cells";
 import "loki:themes";
 import "snake.loki";
 import "blocks.loki";

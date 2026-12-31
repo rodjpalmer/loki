@@ -1,6 +1,6 @@
-// std:forms_ui - the forms of std:forms in a window.
+// std:ui/forms_ui - the forms of std:ui/forms in a window.
 //
-//     import "std:forms_ui";
+//     import "std:ui/forms_ui";
 //
 //     Server s = try forms_ui.edit(server);            // a window that waits for the answer
 //
@@ -13,8 +13,8 @@
 import "loki:ui";
 import "loki:ui_sdl";
 import "loki:ui_themes";
-import "std:font";
-import "std:forms";
+import "std:art/font";
+import "std:ui/forms";
 import "std:strings";
 
 // The fields and the buttons, where the next widget of `ctx` would go. True when the form is done:

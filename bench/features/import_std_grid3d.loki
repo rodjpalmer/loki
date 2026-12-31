@@ -1,5 +1,5 @@
 // Modules: a map as rooms in 3D, with doors and lamps: `std:3d/grid3d`
-import "std:procgen";
+import "std:game/procgen";
 import "std:vec3";
 import "std:3d/grid3d";
 import "std:3d/player3d";

@@ -1,7 +1,7 @@
-// std:font - letters made by code: a font of strokes, sharp at the size you ask for, as thick,
+// std:art/font - letters made by code: a font of strokes, sharp at the size you ask for, as thick,
 // wide, round and slanted as you like, with an outline and a shadow. No font file.
 //
-//     import "std:font";
+//     import "std:art/font";
 //     font.Face small = font.face(20);                 // a capital is 0.7 of that high, in pixels
 //     font.Face title = font.face(72, font.look() with { weight = 0.16, outline = 4, outline_color = 0x203060 });
 //     ...

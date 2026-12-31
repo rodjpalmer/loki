@@ -1,10 +1,10 @@
-// texture.decode, std:tiles and std:terrain, without a network: the tiles are painted here
+// texture.decode, std:earth/tiles and std:earth/terrain, without a network: the tiles are painted here
 import "loki:app";
 import "loki:encode";
 import "loki:texture";
-import "std:geo";
-import "std:terrain";
-import "std:tiles";
+import "std:earth/geo";
+import "std:earth/terrain";
+import "std:earth/tiles";
 
 bool near(float a, float b, float off = 0.01) { return abs(a - b) < off; }
 

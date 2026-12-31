@@ -12,7 +12,7 @@ import "sdl:g3d";
 import "sdl:textures";
 import "sdl:effects";
 import "loki:texture";
-import "std:shiny";
+import "std:art/shiny";
 
 Font letters = builtin_font();
 

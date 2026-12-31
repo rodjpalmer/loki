@@ -1,9 +1,9 @@
 // apps/speed/hud.loki
 // Everything flat on top of the picture: dials, map, messages, menu, results.
-// The letters are those of std:font, leaning forward.
+// The letters are those of std:art/font, leaning forward.
 
 import "loki:math";
-import "std:font";
+import "std:art/font";
 import "std:strings";
 import "std:tween";
 import "std:vec3";

@@ -1,6 +1,6 @@
 // loki:vector: reading SVG
 import "loki:vector";
-import "std:font";
+import "std:art/font";
 import "std:strings";
 
 vector.Scene! load(string inside, string size = "viewBox='0 0 100 100'") {

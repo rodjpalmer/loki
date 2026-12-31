@@ -4,7 +4,7 @@
 
 import "sdl:g3d";
 import "loki:math";
-import "std:fauna";
+import "std:life/fauna";
 import "std:vec3";
 import "terrain";
 import "country";

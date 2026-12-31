@@ -63,7 +63,7 @@ Fields:
 
 ### `ui.Font`
 
-What the renderers need of a font. A `font.Face` of [`std:font`](../std/core.md#stdfont) and the fonts of SDL, [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts), have it, so all of them can be given as they are.
+What the renderers need of a font. A `font.Face` of [`std:art/font`](../std/core.md#stdartfont) and the fonts of SDL, [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts), have it, so all of them can be given as they are.
 
 - `interface Font`: `float width(string s)`, `float line_height()`, `void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1)`, where `x`, `y` is the top left of the line
 
@@ -174,7 +174,7 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 |---|---|---|
 | `ui_sdl.renderer_2d(ui.Font font = null, ui.Font mono = null)` -> `Renderer2D` | 2D windows & 2D HUD over 3D | Uses SDL3 `RenderGeometry` rounded shapes, gradients, clipping, and any `ui.Font` (`null`: the built-in 8×8 letters). Optional `mono` powers Markdown code and `ctx.terminal` with row-aligned `font.mono()` box joins |
 | `ui_sdl.canvas_renderer(int w, int h, ui.Font font = null, Color clear = transparent, ui.Font mono = null)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
-| `ui_sdl.gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, Color clear_color = transparent, PictureFont mono = null)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown). A `PictureFont` has `width`, `line_height` and `Texture! picture(string s)`: every font of SDL and `std:font` |
+| `ui_sdl.gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, Color clear_color = transparent, PictureFont mono = null)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown). A `PictureFont` has `width`, `line_height` and `Texture! picture(string s)`: every font of SDL and `std:art/font` |
 | `ui_sdl.app(Painter painter = null, Theme theme = default_theme(), ui.Font font = null, float scale = 1.0, ui.Font mono = null)` -> `App` | 2D app scaffold | Wraps `ui.Context`, `Renderer2D`, `HostSync`, and event polling |
 | `ui_sdl.feed_event(ui.Context ctx, Event ev)` | Input bridge | Translates SDL mouse, wheel, keyboard, text, and Ctrl+C/V/X/A clipboard events |
 | `ui_sdl.HostSync` (`.sync(ctx)`) | Host sync | Automatically syncs OS clipboard output, `text_input(bool)` IME state, and `sdl:input.set_cursor` |

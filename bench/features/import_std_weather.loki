@@ -1,5 +1,5 @@
-// Modules: time, sun, moon and weather: `std:weather`
-import "std:weather";
+// Modules: time, sun, moon and weather: `std:game/weather`
+import "std:game/weather";
 int probe() {
     weather.Weather w = weather.weather(weather.temperate(), 7);
     w.clock.hour = 12;

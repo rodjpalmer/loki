@@ -1,4 +1,4 @@
-# API — `std:region`, and the `.chunk` file
+# API — `std:earth/region`, and the `.chunk` file
 
 Pieces of the real world for games: heights, land cover, water, roads, buildings, names. A **chunk** is a tenth of a degree of latitude and longitude, 11 km from south to north and 11 km or less from west to east. A **region** is a folder with chunks that belong to a game. It goes into `assets`, and needs no network. `apps/geofetch` makes them.
 
@@ -12,7 +12,7 @@ zugspitze/
 ## Using a Region
 
 ```c
-import "std:region";
+import "std:earth/region";
 
 region.Region here = try region.open("zugspitze");      // the folder in assets
 float y = here.height(120, -300);                       // 120 m east and 300 m north of its start
@@ -23,7 +23,7 @@ for (region.Chunk c : here.around(0, 0, 5000)) {
 for (string s : here.credits()) print(s);               // show them somewhere
 ```
 
-`std:region` needs no window and no network. Source of truth: [`std/region.loki`](../../../std/region.loki). A program that uses every layer: [`apps/geofetch/preview.loki`](../../../apps/geofetch/preview.loki). How to make regions: [HOWTO — maps of the world](../../HOWTO/world-maps.md).
+`std:earth/region` needs no window and no network. Source of truth: [`std/earth/region.loki`](../../../std/earth/region.loki). A program that uses every layer: [`apps/geofetch/preview.loki`](../../../apps/geofetch/preview.loki). How to make regions: [HOWTO — maps of the world](../../HOWTO/world-maps.md).
 
 | Signature | Notes |
 |---|---|
@@ -143,7 +143,7 @@ What grows in the chunk, for games that want the right trees. GBIF doesn't say h
 
 ### `animals`
 
-The wild animals that people have seen in the chunk, up to 40 birds and 15 to 25 of each other group. `fauna.preset_for(name)` of [`std:fauna`](../std/core.md#stdfauna) finds a body for a `latin` name, a `genus` or a `family`, in this order. Cattle, sheep and pets aren't in it: a game puts them on the grass of `cover`.
+The wild animals that people have seen in the chunk, up to 40 birds and 15 to 25 of each other group. `fauna.preset_for(name)` of [`std:life/fauna`](../std/core.md#stdlifefauna) finds a body for a `latin` name, a `genus` or a `family`, in this order. Cattle, sheep and pets aren't in it: a game puts them on the grass of `cover`.
 
 ## Builders
 

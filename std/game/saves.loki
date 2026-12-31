@@ -1,6 +1,6 @@
-// std:saves - settings, high scores and saved games, in the folder that the system has for them.
+// std:game/saves - settings, high scores and saved games, in the folder that the system has for them.
 //
-//     import "std:saves";
+//     import "std:game/saves";
 //     struct Settings { int music, sound; }
 //     saves.Store store = saves.store("My Studio", "My Game");
 //     Settings now = store.load("settings", Settings{.music = 8, .sound = 8});    // or these

@@ -1,4 +1,4 @@
-// loki:themes - the colours of the themes of std:tui and loki:ui, for anything else
+// loki:themes - the colours of the themes of std:ui/tui and loki:ui, for anything else
 // that wants them: a game, a report, a drawing program. No drawing in here.
 //
 //     import "loki:themes";

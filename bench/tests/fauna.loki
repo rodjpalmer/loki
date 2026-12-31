@@ -1,6 +1,6 @@
 import "std:vec3";
-import "std:rig";
-import "std:fauna";
+import "std:3d/rig";
+import "std:life/fauna";
 import "loki:texture";
 
 bool is_finite(float x) {

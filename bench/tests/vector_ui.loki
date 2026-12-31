@@ -1,6 +1,6 @@
-// std:vector_ui: the mouse in a view, without a window
+// std:ui/vector_ui: the mouse in a view, without a window
 import "loki:vector";
-import "std:vector_ui";
+import "std:ui/vector_ui";
 
 bool near(float a, float b) { return abs(a - b) < 0.001; }
 

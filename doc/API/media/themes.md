@@ -1,11 +1,11 @@
 # API — `loki:themes`
 
-The colours of 52 themes, without anything that draws: modern ones, classics from the Apple II to Mac OS X, and two for people who don't see well. [`std:tui`](../std/core.md#stdtui) and [`loki:ui_themes`](ui.md#draw-plugins--themes-lokiui_themes) make their themes from them, so a program can look the same in a terminal and in a window. It needs no window. Source: [`loki/ui/themes.loki`](../../../loki/ui/themes.loki).
+The colours of 52 themes, without anything that draws: modern ones, classics from the Apple II to Mac OS X, and two for people who don't see well. [`std:ui/tui`](../std/core.md#stduitui) and [`loki:ui_themes`](ui.md#draw-plugins--themes-lokiui_themes) make their themes from them, so a program can look the same in a terminal and in a window. It needs no window. Source: [`loki/ui/themes.loki`](../../../loki/ui/themes.loki).
 
 ```c
 import "loki:themes";
 import "loki:ui_themes";
-import "std:tui";
+import "std:ui/tui";
 
 themes.Palette p = try themes.by_name("Gruvbox Dark");
 

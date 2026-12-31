@@ -7,8 +7,8 @@
 // "state = 3" in it.
 
 import "std:coro";
-import "std:nav";
-import "std:procgen";
+import "std:game/nav";
+import "std:game/procgen";
 import "std:vec2";
 import "std:2d/physics2d";
 

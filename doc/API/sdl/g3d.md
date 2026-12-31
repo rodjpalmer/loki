@@ -131,7 +131,7 @@ Draw between `begin` and `end`. Lights and fog go back to their defaults at ever
 | `void environment(Texture panorama, float strength = 1, bool visible = false)` | what `.reflect` shows: a picture of the world all around, twice as wide as high, with the horizon in the middle. `mipmap_texture` it for `.blur`. `visible` also draws it as the sky: then call it right after `begin` |
 | `void end()` | |
 | `void draw(Mesh m, Transform t, Material mat)` | |
-| `void draw_matrix(Mesh m, float[] matrix, Material mat)` | draws with a column-major 16-float matrix (supports rotated children under non-uniformly scaled parents, e.g. `std:rig`) |
+| `void draw_matrix(Mesh m, float[] matrix, Material mat)` | draws with a column-major 16-float matrix (supports rotated children under non-uniformly scaled parents, e.g. `std:3d/rig`) |
 | `void line(float x1, float y1, float z1, float x2, float y2, float z2, int r, int g, int b)` | |
 | `void grid(float size, int cells, int r, int g, int b)` | on the ground, centred |
 | `void sun(float dx, float dy, float dz, int r, int g, int b, float intensity)` | `dx dy dz`: the direction it shines |

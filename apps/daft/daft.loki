@@ -5,7 +5,7 @@
 //
 // Run from the repository root:
 //     loki apps/daft/daft.loki
-//     loki apps/daft/daft.loki neon_city     in the textures of a sub-category of std:shiny
+//     loki apps/daft/daft.loki neon_city     in the textures of a sub-category of std:art/shiny
 //
 // Controls:
 //   Mouse            look around
@@ -17,7 +17,7 @@
 //   Right click      place selected block
 //   Middle click / Q pick block under crosshair
 //   1..9 / Wheel     select hotbar block
-//   [ / ]            last / next textures: the 33 sub-categories of std:shiny, and the game's own
+//   [ / ]            last / next textures: the 33 sub-categories of std:art/shiny, and the game's own
 //   PgUp / PgDn      last / next main category of them
 //   T                time flies: to morning, noon, sunset or night
 //   N                another weather
@@ -40,10 +40,10 @@ import "loki:texture";
 import "loki:sys";
 import "std:vec2";
 import "std:vec3";
-import "std:actions";
-import "std:font";
-import "std:saves";
-import "std:scene";
+import "std:game/actions";
+import "std:art/font";
+import "std:game/saves";
+import "std:game/scene";
 import "std:tween";
 import "std:audio/mixer";
 import blips "std:audio/sfx";          // for the menus

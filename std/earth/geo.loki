@@ -1,6 +1,6 @@
-// std:geo - places on the Earth, how far they are apart, and the tiles of web maps.
+// std:earth/geo - places on the Earth, how far they are apart, and the tiles of web maps.
 //
-//     import "std:geo";
+//     import "std:earth/geo";
 //     geo.Place berlin = geo.Place{52.52, 13.405};
 //     print(geo.distance(berlin, geo.Place{48.857, 2.352}) / 1000, "km");      // to Paris: 878
 //     geo.Tile t = geo.tile_at(berlin, 12);                                    // 12/2200/1343
