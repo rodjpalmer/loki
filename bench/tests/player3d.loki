@@ -791,3 +791,11 @@ test "boats are the same at any frame rate" {
         assert(close(vec3.distance(b.pos, driven), 0, 1), b.pos.str());
     }
 }
+
+test "a kerb doesn't throw a car into the air" {
+    player3d.World w = player3d.World{ .ground = (x, z) => z < -40 ? 0.4 : 0.0 };
+    player3d.Racer r = player3d.racer(player3d.full_race(), w, vec3.zero());
+    float most = 0;
+    for (int i = 0; i < 360; i++) { r.update(player3d.Wheel{ .gas = 1 }, DT); most = max(most, r.pos.y); }
+    assert(r.pos.z < -80 && most < 1.0, format("{}", most));
+}

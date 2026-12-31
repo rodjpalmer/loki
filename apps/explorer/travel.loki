@@ -1,0 +1,820 @@
+// apps/explorer/travel.loki
+// The ways to get about but for flying: on foot, by car and by boat, all of them models of std:3d/player3d.
+//
+// They think in real metres, while a world counts in units of `metres` each: only the functions at the
+// beginning, which say what the world is like, and place() know of both. What the land is comes
+// from explorer.loki, in units, through the hooks below.
+
+import "loki:csg";
+import "loki:math";
+import "sdl:g3d";
+import "sdl:textures";
+import "std:vec3";
+import "std:audio/sfx";
+import "std:3d/camera3d";
+import "std:3d/player3d";
+import "std:life/humanoid";
+import "std:life/humanoid_genes";
+import "terrain";
+import "prefabs";
+
+enum Way { Fly "Flying", First "On foot", Third "On foot, from behind", Car "Driving", Boat "Boating" }
+
+Way   way = .Fly;
+float metres = 5.0;                     // in a unit
+bool  inside = false;                   // looks out of the car or the boat
+player3d.Walker walker;
+player3d.Racer  car;
+player3d.Boat   boat;
+
+// --- what the world is like, in units -----------------------------------------------------
+
+float(float, float) land = (x, z) => 0.0;           // as it is drawn, without the roads
+float(float, float) water = (x, z) => player3d.NOWHERE;    // with its waves; NOWHERE: there is none
+bool(float, float)  within = (x, z) => true;        // of the map
+float(float, float) rough = (x, z) => 0.5;          // for wheels, beside the roads: 0 to 1
+bool  ice = false;                      // the water carries
+bool  hot = false;                      // nobody goes into it
+terrain.PropCol[] close = [];           // what stands near, see gather()
+terrain.Strip[]   roads = [];
+
+const float REACH = 16.0;               // so far around, in units
+const float STEEP = 1.5;                // nobody climbs more than that
+const float FORD = 0.5;                 // metres of water that a car drives through
+
+float seen_x = 1.0e9; float seen_z = 0.0; int seen_when = -1;
+// Is it time for gather()? `when` changes with the chunks that are there
+bool moved_on(int when) {
+    vec3.Vec3 p = place();
+    return when != seen_when || abs(p.x - seen_x) > 5.0 || abs(p.z - seen_z) > 5.0;
+}
+void gather(int when, terrain.PropCol[][] props, terrain.Strip[][] strips) {
+    vec3.Vec3 p = place();
+    seen_x = p.x; seen_z = p.z; seen_when = when;
+    close = [];
+    roads = [];
+    for (terrain.PropCol[] all : props) for (terrain.PropCol q : all) {
+        float r = REACH + max(q.hx, q.hz) * 1.5;
+        if (abs(q.x - p.x) < r && abs(q.z - p.z) < r) close.push(q);
+    }
+    for (terrain.Strip[] all : strips) for (terrain.Strip s : all) {
+        float r = REACH + s.long;
+        if (abs(s.x0 - p.x) < r && abs(s.z0 - p.z) < r) roads.push(s);
+    }
+}
+
+// How high the road is here, or NOWHERE
+float road_at(terrain.Strip s, float x, float z) {
+    float dx = x - s.x0; float dz = z - s.z0;
+    float across = dz * s.ux - dx * s.uz;               // to the right of it
+    if (abs(across) > s.half) return player3d.NOWHERE;
+    float along = dx * s.ux + dz * s.uz;
+    if (along < 0.0 || along > s.long) return player3d.NOWHERE;
+    float t = along / s.long;
+    return lerp(lerp(s.left0, s.left1, t), lerp(s.right0, s.right1, t), across / s.half * 0.5 + 0.5);
+}
+float top_road(float x, float z) {
+    float y = player3d.NOWHERE;
+    for (terrain.Strip s : roads) y = max(y, road_at(s, x, z));
+    return y;
+}
+// The same for wheels: with a shoulder that slopes down to the land
+float road_for_wheels(float x, float z, float y) {
+    const float SHOULDER = 0.7;
+    float best = y;
+    for (terrain.Strip s : roads) {
+        float dx = x - s.x0; float dz = z - s.z0;
+        float along = dx * s.ux + dz * s.uz;
+        if (along < 0.0 || along > s.long) continue;
+        float across = dz * s.ux - dx * s.uz;
+        float beside = abs(across) - s.half;
+        if (beside > SHOULDER) continue;
+        float t = along / s.long;
+        float h = lerp(lerp(s.left0, s.left1, t), lerp(s.right0, s.right1, t), clamp(across / s.half * 0.5 + 0.5, 0.0, 1.0));
+        best = max(best, beside > 0.0 ? lerp(h, y, beside / SHOULDER) : h);
+    }
+    return ice ? max(best, water(x, z)) : best;
+}
+// What one stands on, and drives on
+float ground(float x, float z) {
+    float y = max(land(x, z), top_road(x, z));
+    return ice ? max(y, water(x, z)) : y;
+}
+float depth(float x, float z) { return ice ? 0.0 : max(water(x, z) - ground(x, z), 0.0); }
+
+// Those one walks through or under: only their trunk is in the way
+bool grows(terrain.Prop p) { return p == .Pine || p == .Tree || p == .Palm || p == .LightTree; }
+
+// ------------------------------------------------------------------------------------------
+// In metres: what std:3d/player3d asks
+// ------------------------------------------------------------------------------------------
+
+// Out of a wall whose normal is nx, nz, by `far` metres
+player3d.Moved shoved(player3d.Moved m, float nx, float nz, float far) {
+    m.pos.x += nx * far; m.pos.z += nz * far;
+    float into = m.vel.x * nx + m.vel.z * nz;
+    if (into < 0.0) { m.vel.x -= nx * into; m.vel.z -= nz * into; }
+    m.wall = true;
+    m.normal = vec3.of(nx, 0, nz);
+    return m;
+}
+
+// Halls and ruins: in the coordinates of their own solid, so that their gates are open
+player3d.Moved through_prefab(terrain.PropCol q, vec3.Vec3 from, player3d.Moved m, float radius, float height, float dt, float step) {
+    float c = cos(q.turn); float s = sin(q.turn);
+    float wide = q.size * metres; float tall = q.size * q.tall * metres;
+    float dx = from.x - q.x * metres; float dz = from.z - q.z * metres;
+    csg.Slide r = csg.slide_solid(prefabs.get(prefabs.all[q.prefab].name).solid,
+        (dx * c - dz * s) / wide, (from.y - q.y * metres) / tall, (dx * s + dz * c) / wide,
+        (m.vel.x * c - m.vel.z * s) / wide, m.vel.y / tall, (m.vel.x * s + m.vel.z * c) / wide,
+        radius / wide, height / tall, dt, step / tall);
+    if (!r.on_ground && !r.on_wall && !r.on_ceiling) return m;
+    m.pos = vec3.of(q.x * metres + (r.x * c + r.z * s) * wide, q.y * metres + r.y * tall, q.z * metres + (r.z * c - r.x * s) * wide);
+    m.vel = vec3.of((r.vx * c + r.vz * s) * wide, r.vy * tall, (r.vz * c - r.vx * s) * wide);
+    m.ground = m.ground || r.on_ground;
+    m.ceiling = m.ceiling || r.on_ceiling;
+    if (r.on_wall) { m.wall = true; m.normal = vec3.of(r.nx * c + r.nz * s, r.ny, r.nz * c - r.nx * s); }
+    return m;
+}
+
+// How a prop is in the way of something `radius` wide at x, z (all in metres): the way out, or far <= 0
+struct Out { float nx, nz, far; bool over; }        // over: its middle is above it
+Out out_of(terrain.PropCol q, float x, float z, float radius, float share) {
+    float dx = x - q.x * metres; float dz = z - q.z * metres;
+    if (terrain.solid(q.kind) == .Box) {
+        float hx = q.hx * metres; float hz = q.hz * metres;
+        float c = 1.0; float s = 0.0;
+        if (q.size > 0.0 && q.tall > 0.0) { c = cos(q.turn); s = sin(q.turn); hx = q.size * metres; hz = q.tall * metres; }
+        float a = dx * c + dz * s; float b = dz * c - dx * s;
+        float out_a = hx + radius - abs(a); float out_b = hz + radius - abs(b);
+        if (out_a <= 0.0 || out_b <= 0.0) return Out{};
+        bool over = abs(a) < hx && abs(b) < hz;
+        float to_a = a < 0.0 ? -1.0 : 1.0; float to_b = b < 0.0 ? -1.0 : 1.0;
+        if (out_a < out_b) return Out{ c * to_a, s * to_a, out_a, over };
+        return Out{ -s * to_b, c * to_b, out_b, over };
+    }
+    float r = q.trunk > 0.0 ? q.trunk : q.kind == .Pine ? q.hx * 0.16 : terrain.solid(q.kind) == .Cone ? q.hx * lerp(1.04, 0.22, share) : q.hx;
+    r *= metres;
+    float far = sqrt(dx * dx + dz * dz);
+    if (far >= r + radius) return Out{};
+    if (far < 0.001) return Out{ 1.0, 0.0, r + radius, true };
+    return Out{ dx / far, dz / far, r + radius - far, far < r };
+}
+
+player3d.Moved move(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step) { return go(pos, vel, radius, height, dt, step, false); }
+player3d.Moved drive(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step) { return go(pos, vel, radius, height, dt, step, true); }
+
+player3d.Moved go(vec3.Vec3 pos, vec3.Vec3 vel, float radius, float height, float dt, float step, bool wheels) {
+    player3d.Moved m = player3d.Moved{ .pos = pos.along(vel, dt), .vel = vel, .normal = vec3.up() };
+    float floor_y = player3d.NOWHERE;
+    for (terrain.PropCol q : close) {
+        float reach = max(q.hx, q.hz) * 1.45 * metres + radius + 1.0;
+        if (abs(m.pos.x - q.x * metres) > reach || abs(m.pos.z - q.z * metres) > reach) continue;
+        float foot = q.y * metres; float top = (q.y + q.h) * metres;
+        if (m.pos.y > top + 1.0 || m.pos.y + height < foot) continue;
+        if (q.kind == .Kelp || q.kind == .Coral || q.kind == .Geyser) continue;         // soft, or steam
+        if (q.kind == .Prefab) { m = through_prefab(q, pos, m, radius, height, dt, step); continue; }
+        Out o = out_of(q, m.pos.x, m.pos.z, radius, clamp((m.pos.y - foot) / max(top - foot, 1.0), 0.0, 1.0));
+        if (o.far <= 0.0) continue;
+        if (pos.y >= top - max(step, 0.05) && !grows(q.kind)) { if (o.over && vel.y <= 0.1) floor_y = max(floor_y, top); continue; }
+        if (pos.y + height <= foot + 0.05) { m.pos.y = foot - height; m.vel.y = min(m.vel.y, 0.0); m.ceiling = true; continue; }
+        m = shoved(m, o.nx, o.nz, o.far);
+    }
+
+    float x = m.pos.x / metres; float z = m.pos.z / metres;
+    float old_x = pos.x / metres; float old_z = pos.z / metres;
+    float here = land(x, z) * metres;
+    float rises = here - land(old_x, old_z) * metres;
+    if (rises > 0.0 && pos.y < here + 0.5) {
+        // too steep: only along it
+        float dx = (land(x + 0.2, z) - land(x - 0.2, z)) / 0.4; float dz = (land(x, z + 0.2) - land(x, z - 0.2)) / 0.4;
+        float steep = sqrt(dx * dx + dz * dz);
+        if (steep > STEEP && top_road(x, z) <= player3d.NOWHERE) {
+            m.pos.x = pos.x; m.pos.z = pos.z;
+            m = shoved(m, -dx / steep, -dz / steep, 0.0);
+            m.pos.x += m.vel.x * dt; m.pos.z += m.vel.z * dt;
+            x = m.pos.x / metres; z = m.pos.z / metres;
+        }
+    }
+    bool barred = !within(x, z) && within(old_x, old_z);
+    if ((wheels || hot) && !barred) {
+        float deep = depth(x, z) * metres;
+        barred = deep > (hot ? 0.05 : FORD) && deep > depth(old_x, old_z) * metres;
+    }
+    if (barred) {
+        m.pos.x = pos.x; m.pos.z = pos.z;
+        vec3.Vec3 back = player3d.level(vel).normalized().scale(-1);
+        m = shoved(m, back.x, back.z, 0.0);
+        x = old_x; z = old_z;
+    }
+    floor_y = max(floor_y, ground(x, z) * metres);
+    if (m.pos.y <= floor_y) {
+        m.pos.y = floor_y;
+        m.vel.y = max(m.vel.y, 0.0);
+        m.ground = true;
+    }
+    return m;
+}
+
+float metres_ground(float x, float z) { return road_for_wheels(x / metres, z / metres, land(x / metres, z / metres)) * metres; }
+float metres_water(vec3.Vec3 p) {
+    if (ice || hot) return player3d.NOWHERE;
+    float y = water(p.x / metres, p.z / metres);
+    return y > player3d.NOWHERE ? y * metres : y;
+}
+float metres_rough(vec3.Vec3 p) { return top_road(p.x / metres, p.z / metres) > player3d.NOWHERE ? 0.0 : rough(p.x / metres, p.z / metres); }
+// Which way the road goes here, in the direction that the car has
+vec3.Vec3 metres_road(vec3.Vec3 p) {
+    float x = p.x / metres; float z = p.z / metres;
+    for (terrain.Strip s : roads) if (!s.rail && road_at(s, x, z) > player3d.NOWHERE) {
+        vec3.Vec3 f = car.forward();
+        float k = f.x * s.ux + f.z * s.uz < 0.0 ? -1.0 : 1.0;
+        return vec3.of(s.ux * k, 0, s.uz * k);
+    }
+    return vec3.zero();
+}
+// The shores, and the end of the map
+float bed(float x, float z) { return within(x / metres, z / metres) ? land(x / metres, z / metres) * metres : 100000.0; }
+
+void init() {
+    player3d.World firm = player3d.World{ .move = move, .water = metres_water };
+    walker = player3d.walker(player3d.first_person(), firm, vec3.zero());
+    car = player3d.racer(player3d.full_race() with {
+        top = 46, accel = 10, gravity = 16, jump = 0, draft = 0, rough = 0.38, turbo = 16, assist = 0.7, drift_boost = 6, radius = 1.1,
+    }, player3d.World{ .move = drive, .ground = metres_ground, .rough = metres_rough, .road = metres_road }, vec3.zero());
+    car.walls = true;
+    boat = player3d.boat(player3d.full_boat(), player3d.World{ .water = metres_water, .ground = bed }, vec3.zero());
+}
+
+// ------------------------------------------------------------------------------------------
+// From one way to another
+// ------------------------------------------------------------------------------------------
+
+bool on_foot() { return way == .First || way == .Third; }
+
+// Where the player is, in units
+vec3.Vec3 place() {
+    switch! (way) {
+        case .Fly: return vec3.zero();
+        case .First, .Third: return walker.place().scale(1.0 / metres);
+        case .Car: return car.place().scale(1.0 / metres);
+        case .Boat: return boat.place().scale(1.0 / metres);
+    }
+}
+float yaw() { return way == .Car ? car.yaw : way == .Boat ? boat.yaw : walker.yaw; }
+float pitch() { return on_foot() ? walker.pitch : 0.0; }
+float speed() { return way == .Car ? abs(car.ahead) : way == .Boat ? boat.speed() : walker.speed(); }
+float hurry() { return way == .Car ? clamp(car.hurry, 0.0, 1.0) : way == .Boat ? clamp(boat.hurry, 0.0, 1.0) : 0.0; }
+
+// Is there room for something `radius` metres wide?
+bool room(terrain.PropCol[] all, float x, float z, float radius) {
+    float y = ground(x, z) * metres;
+    for (terrain.PropCol q : all) {
+        if (q.kind == .Prefab) {
+            if (terrain.hits_prefab(q, x, y / metres + radius * 1.2 / metres, z, radius / metres)) return false;
+            continue;
+        }
+        if (y > (q.y + q.h) * metres || y + 2.0 < q.y * metres) continue;
+        if (out_of(q, x * metres, z * metres, radius, 0.0).far > 0.0) return false;
+    }
+    return true;
+}
+
+float flat(float x, float z) { return sqrt(x * x + z * z); }
+struct Spot { bool found; float x, z, yaw; }
+
+// The nearest place for it, in rings around x, z
+Spot nearest(float x, float z, float step, float far, bool(float, float) good) {
+    if (good(x, z)) return Spot{ true, x, z, 0.0 };
+    for (float r = step; r <= far; r += step) {
+        int n = imax(int(TAU * r / step), 6);
+        for (int i = 0; i < n; i++) {
+            float a = TAU * i / n;
+            float px = x + sin(a) * r; float pz = z - cos(a) * r;
+            if (good(px, pz)) return Spot{ true, px, pz, 0.0 };
+        }
+    }
+    return Spot{};
+}
+bool dry(float x, float z) { return within(x, z) && depth(x, z) * metres < 0.3; }
+bool level_enough(float x, float z) {
+    float d = 1.5 / metres;
+    return abs(land(x + d, z) - land(x - d, z)) < d && abs(land(x, z + d) - land(x, z - d)) < d;
+}
+// Is it deep here, and `round` metres away?
+bool floats(float x, float z, float round = 5.0) {
+    if (ice || hot) return false;
+    float d = round / metres;
+    for (int i = 0; i < 5; i++) {
+        float px = x + (i == 1 ? d : i == 2 ? -d : 0.0); float pz = z + (i == 3 ? d : i == 4 ? -d : 0.0);
+        if (!within(px, pz) || water(px, pz) <= player3d.NOWHERE || (water(px, pz) - land(px, pz)) * metres < 1.0) return false;
+    }
+    return true;
+}
+
+// Begins at x, z, looking to `to`. `props` and `strips`: all there are. False: there is no place for it, and all stays as it was
+bool begin(Way next, float x, float z, float to, terrain.PropCol[][] props, terrain.Strip[][] strips) {
+    if (next == .Fly) { way = next; return true; }
+    // everything as far as one looks
+    terrain.PropCol[] all = [];
+    for (terrain.PropCol[] some : props) for (terrain.PropCol q : some) if (abs(q.x - x) < 70.0 && abs(q.z - z) < 70.0) all.push(q);
+    terrain.Strip[] before = roads;
+    roads = [];
+    Spot s = Spot{};
+    switch (next) {
+        case .First, .Third:
+            s = nearest(x, z, 2.0 / metres, 300.0 / metres, (px, pz) => dry(px, pz) && level_enough(px, pz) && room(all, px, pz, 0.7));
+            // far out one swims
+            if (!s.found && !hot) s = nearest(x, z, 2.0 / metres, 100.0 / metres, (px, pz) => within(px, pz) && room(all, px, pz, 0.7));
+        case .Car:
+            float least = 130.0;                // a road, if there is one
+            for (terrain.Strip[] some : strips) for (terrain.Strip r : some) {
+                if (r.rail || r.half * metres < 1.2) continue;
+                float mx = r.x0 + r.ux * r.long * 0.5; float mz = r.z0 + r.uz * r.long * 0.5;
+                float far = flat(mx - x, mz - z);
+                if (far >= least || !dry(mx, mz) || !room(all, mx, mz, 1.2)) continue;
+                least = far;
+                s = Spot{ true, mx, mz, atan2(-r.ux, -r.uz) };
+                if (cos(s.yaw - to) < 0.0) s.yaw = wrap(s.yaw + PI, -PI, PI);
+            }
+            if (!s.found) { s = nearest(x, z, 1.0, 90.0, (px, pz) => dry(px, pz) && level_enough(px, pz) && room(all, px, pz, 2.5)); s.yaw = to; }
+        case .Boat:
+            s = nearest(x, z, 6.0, 220.0, (px, pz) => floats(px, pz, 40.0));
+            if (!s.found) s = nearest(x, z, 4.0, 220.0, (px, pz) => floats(px, pz));
+            s.yaw = to;
+            if (s.found && flat(s.x - x, s.z - z) > 8.0) {         // away from the shore
+                float most = -1.0;
+                for (int i = 0; i < 12; i++) {
+                    float a = TAU * i / 12; float free = 0.0;
+                    while (free < 40.0 && floats(s.x - sin(a) * free, s.z - cos(a) * free)) free += 4.0;
+                    if (free > most) { most = free; s.yaw = a; }
+                }
+            }
+    }
+    roads = before;
+    if (!s.found) return false;
+    vec3.Vec3 at = vec3.of(s.x * metres, 0, s.z * metres);
+    walker.pos = at; walker.before = at; car.pos = at; boat.pos = at;
+    way = next;
+    gather(-1, props, strips);
+    switch (next) {
+        case .First, .Third:
+            at.y = max(metres_ground(at.x, at.z), metres_water(at) - 1.4);
+            walker.can = next == .First ? player3d.first_person() : on_legs();
+            walker.put(at);
+            walker.yaw = to; walker.facing = to; walker.pitch = -0.05;
+        case .Car:  car.put(at, s.yaw);
+        case .Boat: boat.put(at, s.yaw);
+    }
+    return true;
+}
+player3d.Walking on_legs() { return player3d.third_person() with { glide = 0, pound = 0, soft_eyes = 10 }; }
+
+// First and third person, or into the car
+void turn_view() {
+    if (way == .First) { way = .Third; walker.can = on_legs(); walker.facing = walker.yaw; }
+    else if (way == .Third) { way = .First; walker.can = player3d.first_person(); }
+    else inside = !inside;
+}
+
+// ------------------------------------------------------------------------------------------
+// Every frame
+// ------------------------------------------------------------------------------------------
+
+struct Keys {
+    float ahead, side;                  // -1 to 1; `side` steers, too
+    float look, tilt;                   // of sticks and arrow keys: left and up, -1 to 1
+    float lean;
+    bool  fast, jump, duck;
+}
+
+float phase = 0.0;                      // of the steps
+float clock = 0.0;
+float spin = 0.0;                       // of the wheels
+float spray = 0.0;
+
+void update(Keys k, float dt) {
+    clock += dt;
+    switch (way) {
+        case .First, .Third:
+            walker.look(k.look * 2.4 * dt, k.tilt * 1.6 * dt);
+            walker.update(player3d.Walk{ .ahead = k.ahead, .right = k.side, .lean = k.lean, .sprint = k.fast, .jump = k.jump, .crouch = k.duck }, dt);
+            phase += (1.2 + walker.speed() * 0.95) * dt;
+            for (player3d.Event e : walker.events) switch (e.what) {
+                case .Step:     sfx.play(.Footstep, walker.depth > 0.1 ? 0.5 : 0.35);
+                case .Land:     sfx.play(.Land, clamp(e.force / 12.0, 0.1, 0.7));
+                case .Jump, .AirJump, .WallJump: sfx.play(.Jump, 0.25);
+                case .Splash, .Dive: sfx.play(.Whoosh, 0.6);
+                case .Hurt:     sfx.play(.Hurt, 0.5);
+            }
+        case .Car:
+            car.update(player3d.Wheel{ .gas = max(k.ahead, 0.0), .brake = max(-k.ahead, 0.0), .steer = k.side, .hand_brake = k.jump, .turbo = k.fast }, dt);
+            spin += car.ahead / 0.36 * dt;
+            for (player3d.Event e : car.events) switch (e.what) {
+                case .Bump:  sfx.play(.Hit, 0.4);
+                case .Crash: sfx.play(.Crumble, 0.7);
+                case .Land:  if (e.force > 3.0) sfx.play(.Land, 0.5);
+            }
+        case .Boat:
+            boat.update(player3d.Helm{ .gas = k.ahead, .rudder = k.side, .turbo = k.fast }, dt);
+            for (player3d.Event e : boat.events) switch (e.what) {
+                case .Bump:   sfx.play(.Hit, 0.4);
+                case .Splash: sfx.play(.Whoosh, 0.5);
+            }
+    }
+}
+// Of the mouse, in pixels
+void mouse(float dx, float dy) { if (on_foot()) walker.look(-dx * 0.0028, -dy * 0.0028); }
+
+// How far one sees from a point to another, in units: for the camera behind somebody
+float sight(vec3.Vec3 from, vec3.Vec3 to) {
+    vec3.Vec3 d = to.sub(from);
+    float all = d.length();
+    for (int i = 1; i <= 10; i++) {
+        vec3.Vec3 p = from.along(d, i / 10.0);
+        for (terrain.PropCol q : close) {
+            if (p.y < q.y || p.y > q.y + q.h || grows(q.kind)) continue;
+            bool there = q.kind == .Prefab ? terrain.hits_prefab(q, p.x, p.y, p.z, 0.2 / metres) : out_of(q, p.x * metres, p.z * metres, 0.2, 0.0).far > 0.0;
+            if (there) return all * (i - 1) / 10.0;
+        }
+    }
+    return all + 1.0;
+}
+
+camera3d.Shot shot() {
+    camera3d.Shot s;
+    float near = 0.1;
+    switch! (way) {
+        case .First, .Fly:
+            s = camera3d.first_person(walker.eye(), walker.yaw, walker.pitch, walker.tilt);
+            near = 0.05;
+        case .Third:
+            s = camera3d.third_person(walker.place(), walker.yaw, walker.pitch, 3.6, walker.gait == .Swim ? 1.9 : 1.6, 0.45);
+        case .Car:
+            vec3.Vec3 f = car.forward();
+            if (inside) {
+                s = camera3d.cockpit(car.body().along(car.up, 1.18).along(f, 0.35), f, 0.0);
+                s.up = car.up;
+                near = 0.05;
+            } else s = camera3d.chase(car.place(), f, car.up, 7.5, 2.7);
+            s = s.wider(car.hurry, 14);
+        case .Boat:
+            vec3.Vec3 f = boat.forward();
+            if (inside) {
+                s = camera3d.cockpit(boat.place().along(boat.up, 2.0).along(f, -0.6), f, 0.0);
+                s.up = vec3.lerp(vec3.up(), boat.up, 0.6).normalized();
+                near = 0.05;
+            } else s = camera3d.chase(boat.place(), f, vec3.up(), 10.5, 3.6);
+            s = s.wider(boat.hurry, 12);
+    }
+    s.eye = s.eye.scale(1.0 / metres);
+    s.target = s.target.scale(1.0 / metres);
+    s.anchor = s.anchor.scale(1.0 / metres);
+    s.near = near;
+    return s;
+}
+
+// ------------------------------------------------------------------------------------------
+// What is seen of it
+// ------------------------------------------------------------------------------------------
+
+// Moving the skin of somebody takes some milliseconds, so each pose is made once, when it first comes up
+class Pose { g3d.Mesh[] skins; float[][] bones; }
+const int BEATS = 20;                 // poses of two steps
+const float[] PACES = [0.0, 0.35, 0.7, 1.1];
+
+humanoid.Human  human;
+g3d.Mesh[]      parts = [];            // those that don't bend; null for the others
+map[int]Pose    poses = {};
+Pose            shown;
+g3d.Material[]  wears = [];
+g3d.Mesh        car_mesh; g3d.Mesh wheel_mesh; g3d.Mesh boat_mesh;
+g3d.Material    paint; g3d.Material rubber;
+
+// Six sides, from the four corners of the floor and of the top, front first: wide and long below and above
+void hull(g3d.Builder b, float y0, float y1, float w0, float w1, float front0, float front1, float back0, float back1) {
+    // front is -z
+    float[] x = [-w0, w0, w0, -w0, -w1, w1, w1, -w1];
+    float[] y = [y0, y0, y0, y0, y1, y1, y1, y1];
+    float[] z = [front0, front0, back0, back0, front1, front1, back1, back1];
+    int[] sides = [1, 0, 4, 5,  3, 2, 6, 7,  0, 3, 7, 4,  2, 1, 5, 6,  7, 6, 5, 4,  0, 1, 2, 3];
+    for (int i = 0; i < sides.len; i += 4) {
+        int p = sides[i]; int q = sides[i + 1]; int r = sides[i + 2]; int s = sides[i + 3];
+        b.quad(x[p], y[p], z[p], x[q], y[q], z[q], x[r], y[r], z[r], x[s], y[s], z[s]);
+    }
+}
+void block(g3d.Builder b, float x, float y, float z, float w, float h, float d) {
+    float l = x - w * 0.5; float r = x + w * 0.5; float t = y + h; float n = z - d * 0.5; float f = z + d * 0.5;
+    b.quad(r, y, n, l, y, n, l, t, n, r, t, n);
+    b.quad(l, y, f, r, y, f, r, t, f, l, t, f);
+    b.quad(l, y, n, l, y, f, l, t, f, l, t, n);
+    b.quad(r, y, f, r, y, n, r, t, n, r, t, f);
+    b.quad(l, t, f, r, t, f, r, t, n, l, t, n);
+    b.quad(l, y, n, r, y, n, r, y, f, l, y, f);
+}
+
+g3d.Mesh make_car() {
+    g3d.Builder b = g3d.Builder{};
+    b.color(196, 60, 38);
+    hull(b, 0.30, 0.62, 0.86, 0.92, -2.02, -2.10, 2.02, 2.08);
+    hull(b, 0.62, 0.90, 0.92, 0.84, -2.10, -1.95, 2.08, 2.04);
+    b.color(26, 32, 40);
+    hull(b, 0.90, 1.38, 0.80, 0.62, -0.95, -0.25, 1.72, 1.22);
+    b.color(196, 60, 38);
+    hull(b, 1.38, 1.44, 0.64, 0.58, -0.28, -0.20, 1.26, 1.18);
+    b.color(34, 36, 40);
+    block(b, 0, 0.32, -2.10, 1.70, 0.18, 0.14);
+    block(b, 0, 0.32, 2.08, 1.70, 0.18, 0.14);
+    for (int s = -1; s <= 1; s += 2) {
+        block(b, s * 0.98, 0.92, -0.62, 0.18, 0.13, 0.12);
+        b.color(255, 246, 214);
+        block(b, s * 0.62, 0.62, -2.07, 0.36, 0.15, 0.08);
+        b.color(220, 30, 24);
+        block(b, s * 0.66, 0.66, 2.06, 0.32, 0.13, 0.06);
+        b.color(34, 36, 40);
+    }
+    return b.mesh();
+}
+// Its axle is y
+g3d.Mesh make_wheel() {
+    g3d.Builder b = g3d.Builder{};
+    const int N = 18;
+    for (int i = 0; i < N; i++) {
+        float a = TAU * i / N; float c = TAU * (i + 1) / N;
+        for (int k = 0; k < 2; k++) {
+            float r = k == 0 ? 0.36 : 0.22; float h = k == 0 ? 0.12 : 0.13;
+            if (k == 0) b.color(28, 28, 30); else if (i % 3 == 0) b.color(90, 94, 100); else b.color(196, 200, 206);
+            float x0 = cos(a) * r; float z0 = sin(a) * r; float x1 = cos(c) * r; float z1 = sin(c) * r;
+            b.face(0, h, 0, x1, h, z1, x0, h, z0);
+            b.face(0, -h, 0, x0, -h, z0, x1, -h, z1);
+            if (k == 0) b.quad(x0, -h, z0, x0, h, z0, x1, h, z1, x1, -h, z1);
+        }
+    }
+    return b.mesh();
+}
+g3d.Mesh make_boat() {
+    g3d.Builder b = g3d.Builder{};
+    // the hull, from the bow to the stern: z, half its width above and below, and how high its edge is
+    float[] at = [-3.0, 0.03, 0.02, 1.05,  -2.4, 0.52, 0.16, 0.95,  -1.4, 0.92, 0.42, 0.84,  0.0, 1.08, 0.62, 0.76,  2.6, 1.02, 0.68, 0.74];
+    for (int i = 0; i + 4 < at.len; i += 4) {
+        float z0 = at[i]; float w0 = at[i + 1]; float k0 = at[i + 2]; float h0 = at[i + 3];
+        float z1 = at[i + 4]; float w1 = at[i + 5]; float k1 = at[i + 6]; float h1 = at[i + 7];
+        float in0 = max(w0 - 0.12, 0.01); float in1 = w1 - 0.12;
+        for (int s = -1; s <= 1; s += 2) {
+            b.color(238, 240, 242);
+            two(b, s, w0, h0, z0, w1, h1, z1, k1, -0.25, z1, k0, i == 0 ? 0.35 : -0.25, z0);
+            b.color(24, 74, 122);
+            two(b, s, w0 + 0.012, h0 - 0.02, z0, w1 + 0.012, h1 - 0.02, z1, w1 + 0.002, h1 - 0.16, z1, w0 + 0.002, h0 - 0.16, z0);
+            b.color(206, 200, 188);
+            two(b, s, in0, h0 + 0.02, z0, in1, h1 + 0.02, z1, w1, h1, z1, w0, h0, z0);
+            two(b, s, in0, 0.3, z0, in1, 0.3, z1, in1, h1 + 0.02, z1, in0, h0 + 0.02, z0);
+        }
+        b.color(150, 108, 68);
+        b.quad(-in0, 0.3, z0, -in1, 0.3, z1, in1, 0.3, z1, in0, 0.3, z0);
+    }
+    b.color(238, 240, 242);
+    b.quad(-0.68, -0.25, 2.6, 0.68, -0.25, 2.6, 1.02, 0.74, 2.6, -1.02, 0.74, 2.6);
+    // the deck at the bow, the wheel, a bench and the motor
+    b.quad(-0.5, 0.94, -1.6, 0.5, 0.94, -1.6, 0.25, 1.0, -2.5, -0.25, 1.0, -2.5);
+    block(b, 0.4, 0.3, -1.0, 0.8, 0.72, 0.4);
+    b.color(40, 44, 52);
+    block(b, 0.4, 1.02, -0.88, 0.5, 0.06, 0.24);
+    block(b, 0, 0.55, 2.78, 0.44, 0.62, 0.5);
+    block(b, 0, -0.5, 2.8, 0.16, 1.1, 0.24);
+    b.color(168, 52, 44);
+    block(b, 0, 0.3, 1.5, 1.6, 0.36, 0.5);
+    b.color(150, 200, 220);
+    b.quad(0.0, 1.0, -1.18, 0.8, 1.0, -1.18, 0.74, 1.42, -1.0, 0.06, 1.42, -1.0);
+    b.quad(0.8, 1.0, -1.17, 0.0, 1.0, -1.17, 0.06, 1.42, -0.99, 0.74, 1.42, -0.99);
+    return b.mesh();
+}
+// The same on the left and, turned round, on the right; seen from both sides
+void two(g3d.Builder b, int s, float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, float x3, float y3, float z3) {
+    b.quad(s * x0, y0, z0, s * x1, y1, z1, s * x2, y2, z2, s * x3, y3, z3);
+    b.quad(s * x3, y3, z3, s * x2, y2, z2, s * x1, y1, z1, s * x0, y0, z0);
+}
+
+void! dress() {
+    if (car_mesh == null) {
+        car_mesh = make_car(); wheel_mesh = make_wheel(); boat_mesh = make_boat();
+        paint = g3d.material(255, 255, 255) with { specular = 0.5, shininess = 60, reflect = 0.12, bare = 0.8 };
+        rubber = g3d.material(255, 255, 255) with { specular = 0.15, bare = 0.8 };
+    }
+    if (human != null) return;
+    human = humanoid_genes.build(humanoid_genes.preset(FIGURE), 1);
+    map[string]textures.Maps surfaces = {};
+    for (humanoid.Part p : human.parts) {
+        string key = humanoid.surface_key(p, human.spec);
+        if (!surfaces.has(key)) surfaces[key] = try textures.maps(humanoid.surface(p, human.spec), 256);
+        g3d.Material m = p.stuff == .Eyes ? g3d.material(255, 255, 255) : g3d.mapped(surfaces[key].color, surfaces[key].normal);
+        m.specular = p.specular;
+        m.shininess = p.shininess;
+        m.bare = 0.9;
+        parts.push(p.skinned ? null : g3d.mesh(p.mesh.vertices, p.mesh.indices));
+        wears.push(m);
+    }
+}
+const string FIGURE = "nomad";
+
+// Where a thing of `size` stands, given its own x, y and z
+float[] frame_of(vec3.Vec3 at, vec3.Vec3 x, vec3.Vec3 y, vec3.Vec3 z, float size) {
+    return [x.x * size, x.y * size, x.z * size, 0, y.x * size, y.y * size, y.z * size, 0, z.x * size, z.y * size, z.z * size, 0, at.x, at.y, at.z, 1];
+}
+
+// a * b, of 16 numbers each
+float[] times(float[] a, float[] b) {
+    float[] m = make(float[], 16);
+    for (int c = 0; c < 4; c++) for (int r = 0; r < 4; r++) {
+        m[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    }
+    return m;
+}
+
+float[] stands;                         // where the figure is; its poses are made at 0, 0, 0
+
+Pose pose_of(int pace, int beat) {
+    int key = pace * 100 + beat;
+    if (poses.has(key)) return poses[key];
+    float at = TAU * beat / BEATS;
+    human.animate(at, PACES[pace], pace == 0 ? at : 0.0);
+    Pose made = Pose{ .skins = [], .bones = [] };
+    for (int i, humanoid.Part p : human.parts) {
+        made.skins.push(p.skinned ? g3d.mesh(human.deform_part(i), p.mesh.indices) : null);
+        made.bones.push(p.skinned ? [] : human.sk.matrix(p.bone));
+    }
+    poses[key] = made;
+    return made;
+}
+
+// Once a frame, before draw()
+void pose() {
+    if (human == null || way == .Car || way == .Fly) return;
+    float small = 1.0 / metres;
+    if (way == .Boat) {
+        vec3.Vec3 f = boat.forward();
+        vec3.Vec3 right = f.cross(boat.up).normalized();
+        stands = frame_of(boat.place().along(boat.up, 0.3).along(right, 0.4).along(f, 0.35).scale(small), right, boat.up, f.scale(-1), small);
+    } else {
+        vec3.Vec3 at = walker.place();
+        float to = way == .First ? walker.yaw : walker.facing;
+        bool swims = walker.gait == .Swim;
+        float lying = swims ? clamp(walker.speed() / 2.0, 0.0, 1.0) * -1.25 : walker.gait == .Slide ? 0.7 : 0.0;
+        if (swims) at.y += 1.45 * clamp(walker.speed() / 2.0, 0.0, 1.0);
+        vec3.Vec3 right = player3d.right_of(to);
+        vec3.Vec3 up = vec3.up().rotated(right, lying);
+        stands = frame_of(at.scale(small), right, up, right.cross(up), small * clamp(walker.tall / 1.8, 0.62, 1.0));
+    }
+    bool moves = way != .Boat && (walker.on_ground || walker.gait == .Swim) && walker.speed() > 0.3;
+    float go = walker.speed() / 7.0;
+    int pace = !moves ? 0 : go < 0.5 ? 1 : go < 0.9 ? 2 : 3;
+    float beat = moves ? phase / TAU : clock * 0.16;                                // or it breathes
+    if (way != .Boat && !walker.on_ground && walker.gait != .Swim) { pace = 2; beat = 0.2; }      // a jump
+    shown = pose_of(pace, int((beat - floor(beat)) * BEATS) % BEATS);
+}
+
+// `shade`: into the shadows, where one sees oneself in the first person, too
+void draw(bool shade) {
+    if (way == .Fly || car_mesh == null) return;
+    float small = 1.0 / metres;
+    if (way == .Car) {
+        if (inside && !shade) return;
+        vec3.Vec3 f = car.forward();
+        vec3.Vec3 up = car.up;
+        vec3.Vec3 right = f.cross(up).normalized();
+        vec3.Vec3 up_body = up.rotated(f, car.lean);
+        vec3.Vec3 nose = f.rotated(right, car.squat);
+        vec3.Vec3 side = nose.cross(up_body).normalized();
+        vec3.Vec3 top = side.cross(nose);
+        g3d.draw_matrix(car_mesh, frame_of(car.body().scale(small), side, top, nose.scale(-1), small), paint);
+        for (int i = 0; i < 4; i++) {
+            float x = i % 2 == 0 ? -0.8 : 0.8; float z = i < 2 ? 1.32 : -1.28;
+            vec3.Vec3 axle = i < 2 ? right.rotated(up, -car.wheel * 0.45) : right;
+            vec3.Vec3 out = f.rotated(right, -spin);
+            if (i < 2) out = f.rotated(up, -car.wheel * 0.45).rotated(axle, -spin);
+            vec3.Vec3 at = car.place().along(right, x).along(f, z).along(up, 0.36);
+            g3d.draw_matrix(wheel_mesh, frame_of(at.scale(small), out, axle, out.cross(axle), small), rubber);
+        }
+        return;
+    }
+    if (way == .Boat) {
+        vec3.Vec3 f = boat.forward();
+        vec3.Vec3 right = f.cross(boat.up).normalized();
+        g3d.draw_matrix(boat_mesh, frame_of(boat.place().scale(small), right, boat.up, f.scale(-1), small), paint);
+    }
+    if (way == .First && !shade || way == .Boat && inside && !shade || shown == null) return;
+    for (int i, humanoid.Part p : human.parts) {
+        g3d.draw_matrix(p.skinned ? shown.skins[i] : parts[i], p.skinned ? stands : times(stands, shown.bones[i]), wears[i]);
+    }
+}
+
+void shutdown() {
+    for (g3d.Mesh m : parts) if (m != null) g3d.free_mesh(m);
+    for (int key, Pose p : poses) for (g3d.Mesh m : p.skins) if (m != null) g3d.free_mesh(m);
+    poses = {}; shown = null;
+    if (human != null) human.free();
+    for (g3d.Mesh m : [car_mesh, wheel_mesh, boat_mesh]) if (m != null) g3d.free_mesh(m);
+    human = null; parts = []; car_mesh = null;
+}
+
+// ------------------------------------------------------------------------------------------
+
+// A plain with a lake in the east, a slope in the north, a house, a tree and a road
+void set_stage() {
+    metres = 5.0;
+    ice = false; hot = false;
+    land = (x, z) => z < -40.0 ? (-40.0 - z) * 3.0 : x > 40.0 ? -1.0 : 0.0;
+    water = (x, z) => x > 40.0 ? -0.1 : player3d.NOWHERE;
+    within = (x, z) => abs(x) < 150.0 && abs(z) < 150.0;
+    init();
+    seen_when = -1;
+}
+terrain.PropCol[][] some_props() {
+    return [[
+        terrain.PropCol{ .x = 0, .y = 0, .z = -4, .hx = 2, .hz = 2, .h = 2, .kind = .House, .turn = 0.0, .size = 2.0, .tall = 1.0 },
+        terrain.PropCol{ .x = 10, .y = 0, .z = -4, .hx = 1.5, .hz = 1.5, .h = 4, .kind = .Tree, .trunk = 0.08 },
+    ]];
+}
+terrain.Strip[][] some_roads() { return [[terrain.Strip{ .x0 = -60, .z0 = 20, .ux = 1, .uz = 0, .long = 90, .half = 0.8, .left0 = 0.1, .left1 = 0.1, .right0 = 0.1, .right1 = 0.1 }]]; }
+bool start(Way w, float x, float z, float to) {
+    if (!begin(w, x, z, to, some_props(), some_roads())) return false;
+    gather(1, some_props(), some_roads());
+    return true;
+}
+void run_on(Keys k, float seconds) {
+    for (int i = 0; i < int(seconds * 60.0); i++) {
+        if (moved_on(1)) gather(1, some_props(), some_roads());
+        update(k, 1.0 / 60.0);
+    }
+}
+
+test "a walker stops at a house and at a trunk, but walks under a crown" {
+    set_stage();
+    assert(start(.First, 0, 0, 0));
+    run_on(Keys{ .ahead = 1 }, 6);
+    float wall = place().z + 3.0;
+    assert(wall > 0.0 && wall < 0.15, format("{} from the wall", wall));
+    assert(start(.First, 9.5, 0, 0));
+    run_on(Keys{ .ahead = 1 }, 6);
+    assert(place().z < -5.0, "beside the trunk");
+    assert(start(.First, 10, 0, 0));
+    run_on(Keys{ .ahead = 1 }, 1.5);
+    float y = place().y;
+    assert(place().z < -1.0 && y < 0.01, format("{}", y));
+    run_on(Keys{ .ahead = 1 }, 4);
+    assert(place().z > -4.0, "at the trunk");
+}
+test "nobody climbs a cliff, or leaves the map" {
+    set_stage();
+    assert(start(.Third, -20, -36, 0));
+    run_on(Keys{ .ahead = 1, .fast = true }, 12);
+    assert(place().z > -41.0 && place().y < 3.0, format("{}", place()));
+    assert(start(.Third, -148, 0, PI * 0.5));
+    run_on(Keys{ .ahead = 1 }, 6);
+    assert(place().x > -150.1, format("{}", place()));
+}
+test "one swims in the lake, and stands on its ice" {
+    set_stage();
+    assert(start(.First, 38, 0, -PI * 0.5));
+    run_on(Keys{ .ahead = 1 }, 10);
+    assert(walker.gait == .Swim && place().x > 41.0, format("{} {}", walker.gait, place()));
+    ice = true;
+    assert(start(.First, 45, 0, 0));
+    run_on(Keys{}, 1);
+    assert(abs(place().y + 0.1) < 0.01, format("{}", place()));
+}
+test "a car begins on the road, is slower beside it and doesn't drive into the lake" {
+    set_stage();
+    assert(start(.Car, 0, 10, -PI * 0.5));
+    assert(abs(place().z - 20.0) < 0.1 && abs(place().y - 0.1) < 0.01, format("{}", place()));
+    run_on(Keys{ .ahead = 1 }, 4);
+    float road = car.ahead;
+    assert(road > 20.0 && abs(place().y - 0.1) < 0.02, format("{} {}", road, place()));
+    assert(start(.Car, 0, 10, -PI * 0.5));
+    car.yaw = 0.0;                          // off the road and back, over its edge
+    float most = 0.0;
+    for (int i = 0; i < 300; i++) {
+        if (i == 90) { car.yaw = PI; car.vel = vec3.zero(); car.split(); }
+        if (moved_on(1)) gather(1, some_props(), some_roads());
+        update(Keys{ .ahead = 1 }, 1.0 / 60.0);
+        most = max(most, car.pos.y);
+    }
+    assert(most < 1.5, format("{:.1f} m into the air", most));
+    set_stage();
+    roads = [];
+    assert(begin(.Car, 0, 10, -PI * 0.5, some_props(), []));
+    for (int i = 0; i < 240; i++) update(Keys{ .ahead = 1 }, 1.0 / 60.0);
+    assert(car.ahead < road * 0.95, format("{} and {}", car.ahead, road));
+    for (int i = 0; i < 900; i++) update(Keys{ .ahead = 1 }, 1.0 / 60.0);
+    assert(place().x > 35.0 && place().x < 40.6, format("{}", place()));
+}
+test "a boat needs a lake, and stays in it" {
+    set_stage();
+    assert(start(.Boat, 0, 0, 0));
+    assert(place().x > 40.0, format("{}", place()));
+    boat.yaw = PI * 0.5;
+    run_on(Keys{ .ahead = 1 }, 20);
+    assert(place().x > 39.9 && abs(place().y + 0.1) < 0.02, format("{}", place()));
+    water = (x, z) => player3d.NOWHERE;
+    assert(!start(.Boat, 0, 0, 0) && way == .Boat, "there is none");
+    way = .Fly;
+}

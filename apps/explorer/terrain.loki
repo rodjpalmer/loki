@@ -180,7 +180,15 @@ struct PropCol {
     float hx, hz, h;         // half-extents (or radius in hx for cones/cylinders) & height
     Prop  kind;
     int   prefab;            // of .Prefab: which of prefabs.table()
-    float turn, size, tall;  // and how it stands there: see Place
+    float turn, size, tall;  // and how it stands there: see Place. Of a .House: its angle, and half its length and width
+    float trunk;             // of a tree: the radius that stops who walks. 0: hx does
+}
+
+// A piece of a road, as it is drawn: from x0, z0 towards ux, uz
+struct Strip {
+    float x0, z0, ux, uz, long, half;
+    float left0, left1, right0, right1;     // how high its corners are: left of the way, at the beginning and at the end
+    bool  rail;
 }
 
 // Does a ball touch this copy of a prefab? In its solid's own coordinates, so that the
@@ -233,6 +241,8 @@ class ChunkData {
     Lamp[]    lamps;
     PropCol[] props;
     u8[]      kinds;         // of .Real: what the ground is at each corner, see country.KINDS
+    f32[]     levels;        // and how high the water stands there. NaN: it is dry
+    Strip[]   roads;
     Stand[]   stands;        // of .Random and .Real: growth.loki has the meshes
     Herd[]    herds;
 }
@@ -721,6 +731,7 @@ Habit habit(Plant p) {
 
 // Everything that stands on one chunk. Shapes are in its own coordinates, props and lamps in the world's.
 class Grove {
+    Strip[]   roads;
     Pile      pile;
     PropCol[] props;
     Lamp[]    lamps;
@@ -731,8 +742,8 @@ class Grove {
     // Always the same for one plant and one `k`
     float pick(int k, float low, float high) { return low + (high - low) * float(cell_hash(this.hash, k, 77)) / 65535.0; }
 
-    void hit(Prop kind, float x, float y, float z, float radius, float h) {
-        this.props.push(PropCol{ .x = this.ox + x, .y = y, .z = this.oz + z, .hx = radius, .hz = radius, .h = h, .kind = kind });
+    void hit(Prop kind, float x, float y, float z, float radius, float h, float trunk = 0.0) {
+        this.props.push(PropCol{ .x = this.ox + x, .y = y, .z = this.oz + z, .hx = radius, .hz = radius, .h = h, .kind = kind, .trunk = trunk });
     }
 
     void stand(Place p, bool near) {

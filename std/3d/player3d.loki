@@ -1438,7 +1438,8 @@ class Racer {
                     pos.y = from.y + climb * dt;
                     say(.TakeOff, max(climb, 0));
                 } else {
-                    climb = rises;
+                    // its tyres swallow a kerb: only a slope gives it speed upwards
+                    climb = math.damp(climb, rises, 12, dt);
                     pos.y = g;
                 }
             } else {

@@ -99,7 +99,7 @@ void grow(terrain.ChunkData c, biome.Kit k, int most, terrain.TerrainConfig cfg)
         Bulk b = bulk(k, s.species);
         float high = b.high * big;
         float r = b.wide * big * 0.55;
-        if (high > 1.0) c.props.push(terrain.PropCol{ .x = s.x / M, .y = y, .z = s.z / M, .hx = r, .hz = r, .h = high, .kind = prop_of(k.trees[s.species]) });
+        if (high > 1.0) c.props.push(terrain.PropCol{ .x = s.x / M, .y = y, .z = s.z / M, .hx = r, .hz = r, .h = high, .kind = prop_of(k.trees[s.species]), .trunk = high * 0.022 });
     }
     for (terrain.Stand s : stands) if (s.places.len > 0) c.stands.push(s);
 
@@ -138,7 +138,8 @@ void people(terrain.ChunkData c, biome.Kit k, float ox, float oz, float hs) {
         }
         if (c.lod != 0) continue;
         float r = (b.wide + b.deep) * 0.25 / M;
-        c.props.push(terrain.PropCol{ .x = h.x / M, .y = foot, .z = h.z / M, .hx = r, .hz = r, .h = b.high / M * 0.85, .kind = .House });
+        c.props.push(terrain.PropCol{ .x = h.x / M, .y = foot, .z = h.z / M, .hx = r, .hz = r, .h = b.high / M * 0.85, .kind = .House,
+            .turn = -a, .size = b.wide * 0.5 / M, .tall = b.deep * 0.5 / M });
     }
     for (string n, terrain.Part p : of) c.parts.push(p);
 }

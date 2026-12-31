@@ -120,12 +120,13 @@ Animals: the layer `animals` has what people have seen there, by `latin`, `genus
 
 ## Fly over It
 
-[`apps/explorer`](../../apps/explorer/explorer.loki) flies over any region. It comes with the Zugspitze, and finds others in its folder `state/places`:
+[`apps/explorer`](../../apps/explorer/explorer.loki) has any region to fly over, walk, drive and sail in. It comes with the Zugspitze, and finds others in its folder `state/places`:
 
 ```
 loki apps/geofetch -- Sydney --size 20 --name Sydney --out apps/explorer/state/places/sydney
 loki apps/explorer sydney
 loki apps/explorer zugspitze fly 47.459,10.969                           without the title, and begins there
+loki apps/explorer zugspitze walk                                    on foot; or: car, boat
 ```
 
 `country.loki` there shows how to read a region into maps that are quick to ask, and `settle.loki` how to build land, trees, houses, roads and lakes from them, near and far.

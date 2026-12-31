@@ -72,6 +72,32 @@ void hire_ship(terrain.Theme theme) {
     audio.note(TR_SHIP, 60, 0.8);
 }
 
+// Of a car or a boat, in place of the ship. 0: none
+void hire_motor(int kind) {
+    audio.release(TR_SHIP);
+    if (kind == 0) return;
+    audio.set_instrument(TR_SHIP, band.player(kind == 1 ? audio.motor_car() : audio.motor_instrument(.Combustion, 3, 750, 4600, 0.35, 0.2), 0.09, 0.1));
+    audio.note(TR_SHIP, 60, 0.8);
+}
+
+// On the ground. `speed` in metres a second, `revs` and `gas` of the motor from 0 to 1, `height` over the water
+void update_ground(float dt, float speed, float revs, float gas, int sky_mode, float height) {
+    band.silence(!audio_enabled || !music_enabled);
+    if (!audio_enabled) {
+        for (int t : [TR_WIND, TR_SHIP, TR_WEATHER, TR_BELOW]) audio.channel_volume(t, 0.0);
+        return;
+    }
+    float rush = clamp(speed / 50.0, 0.0, 1.0);
+    audio.throttle(TR_WIND, 0.08 + rush * 0.6, 0.2 + rush * 0.4, 0.2);
+    audio.channel_volume(TR_WIND, 0.4 + rush * 0.6);
+    audio.throttle(TR_SHIP, revs, 0.2 + gas * 0.7, 0.1);
+    audio.channel_volume(TR_SHIP, 1.0);
+    audio.channel_volume(TR_WEATHER, 1.0);
+    float near = clamp(1.0 - height / 45.0, 0.0, 1.0);
+    audio.channel_volume(TR_BELOW, near * near);
+    band.update(dt, 0, dullness, sky_mode);
+}
+
 void set_theme(terrain.Theme theme) {
     if (theme == .Real || theme == .Random) theme = .Natural;
     cur_theme = theme;

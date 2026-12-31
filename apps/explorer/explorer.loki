@@ -1,6 +1,8 @@
 // apps/explorer/explorer.loki
 //
-// Endless Fly — scenic 3D procedural landscape showcase for Loki:
+// Explorer: real places, random biomes and made-up worlds, to fly over, walk through, drive and sail:
+//   - X goes from one way to the next, 1 to 5 straight to one: flying, on foot in first and third
+//     person, a car and a boat (std:3d/player3d, see travel.loki). Tab: the other view
 //   - 7x7 2-level LOD terrain streaming via spawn() worker thread
 //   - Domain-warped canyons, terraced red-rock mesas, emerald valleys, pine
 //     highlands, golden beaches, turquoise lakes, granite cliffs & snow peaks
@@ -21,6 +23,8 @@
 //   - Effects of sdl:g3d and sdl:effects (F): bumps, glow, shadows, lakes, wet streets
 //     and polished floors that mirror the world, lamps, rain, snow, embers, smoke, bloom
 //   - Multi-layer clouds, a painted sky, night starfield & sun/moon
+//   - On the ground all is as large as it is: metres, plants, animals, houses to stand on, roads that
+//     are quicker than fields, cliffs nobody climbs, lakes to swim in
 //   - 3rd-person banking/pitching 3D glider with glowing wingtip ribbons (Tab)
 //   - Barrel rolls (Q and E), a boost, a brake and an autopilot (std:3d/player3d)
 //   - Optional "Sky Rings" arcade ring-rush mode with combo notes & boost (R)
@@ -35,7 +39,7 @@
 //     loki apps/explorer desert
 //     loki apps/explorer zugspitze             a real place, with the trees and animals of its region
 //     loki apps/explorer biome                 the last random biome; or: biome savanna, or a code
-// `fly` after that: without the title. 47.4926,11.0855: begin there, if that is on this land.
+// `fly` after that: without the title; `walk`, `behind`, `car` or `boat`: and in that way. 47.4926,11.0855: begin there, if that is on this land.
 
 import "loki:audio";
 import "sdl:g3d";
@@ -68,11 +72,13 @@ import "skies";
 import "sound";
 import "glider";
 import "hud";
+import "travel";
 import "biomes";
 import "growth";
 import "wildlife";
 import "std:life/biome";
 import "sdl:desktop";
+import "sdl:input";
 
 const float BOOST_SPEED = 88.0;
 
@@ -96,6 +102,11 @@ struct Kept {
     string biome;               // the code of the last one
 }
 Kept         kept;
+travel.Way   start_way = .Fly;          // what the title or the command line asked for
+travel.Way   arriving = .Fly;           // on the ground, as soon as that is there
+string       note = "";                 // for a moment, at the bottom
+float        noted = -10.0;
+int          uploads = 0;               // of chunks, ever: whoever stands on them asks
 saves.Store  store;
 
 // Aircraft / camera state
@@ -160,7 +171,12 @@ class Chunk {
     Built[]           built;        // of a random biome: its houses, trees and animals
     growth.Grown[]    grown;
     growth.Group[]    herds;
-    f32[]             heights;           // of real land, as its mesh has them, at the corners of `kinds`
+    f32[]             heights;      // as its mesh has them, at the corners of a grid; of flat land there are none
+    f32[]             levels;       // of real land: how high the water stands at those corners. NaN: dry
+    terrain.Strip[]   roads;
+    terrain.Part[]    raw;          // what its ground is made of, close by
+    Piece[]           fine;         // the same with a finer texture, for those on the ground: see refine()
+    bool              refined;
 }
 
 struct CloudPuff {
@@ -216,7 +232,11 @@ void drop(Chunk c) {
     if (c.mesh != null) g3d.free_mesh(c.mesh);
     for (Piece p : c.pieces) g3d.free_mesh(p.mesh);
     for (Built b : c.built) g3d.free_mesh(b.mesh);
+    for (Piece p : c.fine) g3d.free_mesh(p.mesh);
     growth.fell(c.grown);
+    c.fine = [];
+    c.raw = [];
+    c.refined = false;
     c.mesh = null;
     c.pieces = [];
     c.built = [];
@@ -240,7 +260,7 @@ int kind_below(float x, float z) {
     int i = int((x / terrain.TILE + 0.5 - gx) * n + 0.5); int j = int((z / terrain.TILE + 0.5 - gz) * n + 0.5);
     return int(c.kinds[imax(0, imin(j, n)) * (n + 1) + imax(0, imin(i, n))]);
 }
-// How high real land is, on the two triangles of a square of its mesh: for what stands on it
+// How high the land is, on the two triangles of a square of its mesh: for what stands on it
 float height_below(float x, float z) {
     Chunk c = chunks[chunk_slot(country.square_of(x), country.square_of(z))];
     if (!c.has_mesh || c.gx != country.square_of(x) || c.gz != country.square_of(z) || c.heights.len == 0) return terrain.terrain_height(x, z, st.cfg);
@@ -253,6 +273,20 @@ float height_below(float x, float z) {
     if (fx >= fz) { float b = float(c.heights[at + 1]); return a + (b - a) * fx + (d - b) * fz; }
     float b = float(c.heights[at + n + 1]);
     return a + (b - a) * fz + (d - b) * fx;
+}
+// How high the water stands, with its waves; travel's NOWHERE: there is none
+float water_at(float x, float z) {
+    const float NOWHERE = -1000000.0;
+    if (!terrain.has_water(st.cfg.theme)) return NOWHERE;
+    if (st.cfg.theme != .Real) return waters.level(x, z, clock, st.cfg);
+    int gx = country.square_of(x); int gz = country.square_of(z);
+    Chunk c = chunks[chunk_slot(gx, gz)];
+    if (c.has_mesh && c.gx == gx && c.gz == gz && c.levels.len > 0) {
+        int n = int(sqrt(float(c.levels.len)) + 0.5) - 1;
+        int i = int(clamp((x / terrain.TILE + 0.5 - gx) * n, 0.0, n - 0.001)); int j = int(clamp((z / terrain.TILE + 0.5 - gz) * n, 0.0, n - 0.001));
+        for (int k = 0; k < 4; k++) { float y = float(c.levels[(j + k / 2) * (n + 1) + i + k % 2]); if (y == y) return y; }
+    }
+    return country.here.sea ? -0.5 : NOWHERE;
 }
 bool over_water(float x, float z) {
     if (st.cfg.theme == .Real) return kind_below(x, z) == country.WATER;
@@ -274,8 +308,19 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     c.props    = cd.props;
     c.lamps    = cd.lamps;
     c.kinds    = cd.kinds;
+    c.levels   = cd.levels;
+    c.roads    = cd.roads;
     c.heights  = [];
-    for (int i = 0; i < cd.kinds.len; i++) c.heights.push(f32(cd.verts[i * 12 + 1]));
+    uploads   += 1;
+    bool hilly = terrain.is_wild(cd.theme) || cd.theme == .Industrial;
+    if (hilly) {
+        int wide = cd.kinds.len > 0 ? int(sqrt(float(cd.kinds.len)) + 0.5) : (cd.lod == 0 ? terrain.RES_HI : terrain.RES_LO) + 1;
+        for (int i = 0; i < wide * wide; i++) c.heights.push(f32(cd.verts[i * 12 + 1]));
+        if (cd.lod == 0) {
+            if (cd.theme != .Real) c.raw.push(terrain.Part{ .slot = terrain.GROUND, .verts = cd.verts, .tris = cd.tris.len > 0 ? cd.tris : shared_tris_hi });
+            for (terrain.Part p : cd.parts) if (p.slot == terrain.GROUND || p.slot >= 0 && p.slot != terrain.LIQUID && look.is_cover(p.slot)) c.raw.push(p);
+        }
+    }
     if (cd.tris.len > 0) {
         c.mesh = g3d.mesh(cd.verts, cd.tris);
     } else if (cd.lod == 0) {
@@ -294,6 +339,32 @@ void upload_chunk_data(Chunk c, terrain.ChunkData cd) {
     if (cd.theme != .Real) return;
     if (was) horizon.changed(old_gx, old_gz, true);
     horizon.changed(c.gx, c.gz, true);
+}
+
+// The ground of a chunk with a texture that repeats every few metres: seen from the air it would shimmer
+void refine(Chunk c) {
+    c.refined = true;
+    for (terrain.Part p : c.raw) {
+        if (p.verts.len < 24) continue;
+        float du = abs(p.verts[18] - p.verts[6]); float dx = abs(p.verts[12] - p.verts[0]);
+        if (du < 0.0001 || dx < 0.0001) continue;
+        float times = max(round(dx * travel.metres / du / 5.0), 1.0);
+        float[] v = [f for f in p.verts];
+        for (int o = 6; o < v.len; o += 12) { v[o] = v[o] * times; v[o + 1] = v[o + 1] * times; }
+        c.fine.push(Piece{ .slot = p.slot, .mesh = g3d.mesh(v, p.tris) });
+    }
+}
+void draw_fine() {
+    float to = 140.0 / travel.metres;
+    float half = terrain.TILE * 0.5;
+    for (Chunk c : chunks) {
+        if (c.theme != st.cfg.theme || !c.has_mesh || c.raw.len == 0) continue;
+        g3d.Transform at = place_of(c);
+        float dx = max(abs(at.x - seen_from.x) - half, 0.0); float dz = max(abs(at.z - seen_from.z) - half, 0.0);
+        if (dx * dx + dz * dz > to * to) continue;
+        if (!c.refined) refine(c);
+        for (Piece p : c.fine) g3d.draw(p.mesh, at, look.skin(p.slot, c.gx, c.gz).get() with { a = 254, fade_from = to * 0.1, fade_to = to });
+    }
 }
 
 // Are the nine chunks around us there?
@@ -420,6 +491,86 @@ void find_avenue() {
     const float APART = 6.0 * terrain.LOT;      // see terrain.city_lot
     px  = round(px / APART) * APART;
     yaw = (cos(yaw) >= 0.0) ? 0.0 : PI;
+}
+
+void say(string what) { note = what; noted = clock; }
+
+// Flying, on foot, by car or by boat, from where we are
+void go_by(travel.Way next) {
+    bool flew = travel.way == .Fly;
+    travel.metres = st.cfg.theme == .Real ? country.metres : st.cfg.theme == .Random ? biomes.METRES : 3.0;
+    st.metres = travel.metres;
+    travel.ice = look.worn.liquid == .Ice || look.worn.liquid == .Dry;
+    travel.hot = look.worn.liquid == .Lava;
+    float to = flew ? -yaw : travel.yaw();
+    terrain.PropCol[][] props = [c.props for c in chunks if c.has_mesh && c.theme == st.cfg.theme];
+    terrain.Strip[][] roads = [c.roads for c in chunks if c.has_mesh && c.theme == st.cfg.theme];
+    if (!travel.begin(next, px, pz, to, props, roads)) {
+        say(next == .Boat ? "There is no water for a boat near here" : "There is no room for that here");
+        if (flew) return;
+        next = travel.way;
+    } else say(next.description + (next == .Fly ? "" : "   -   X: the next way, Tab: the other view"));
+    bool fly = next == .Fly;
+    if (fly && !flew) {
+        yaw = -to;
+        py = max(start_height(22.0), py + 12.0); prev_py = py;
+        pitch = 0.0; bank = 0.0;
+        speed = st.cruise_speed;
+        craft.put(vec3.of(px, py, pz), to);
+        invuln_t = 2.0;
+        glider.clear_trail();
+        if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
+        sound.hire_ship(sound.cur_theme);
+    }
+    if (fly) st.autopilot = false;
+    else { travel.dress() catch (e) { print("no figure:", e.message); }; sound.hire_motor(next == .Car ? 1 : next == .Boat ? 2 : 0); }
+    meadow.real = fly ? 0.0 : travel.metres;
+    growth.larger = fly ? growth.FROM_ABOVE : 1.0;
+    skies.w.shadow_size = fly ? 230.0 : 170.0 / travel.metres;
+    skies.w.shadow_ahead = fly ? 70.0 : 60.0 / travel.metres;
+    rig.sight = fly ? null : travel.sight;
+    rig.shake_size = fly ? 1.2 : 0.2;
+    if (flew != fly) rig.cut();
+    force_map = true;
+    if (!fly) ride(0.0, false);         // this frame already shows it
+}
+
+// A frame on the ground: `steers` if the player does
+void ride(float dt, bool steers) {
+    if (travel.moved_on(uploads)) {
+        travel.gather(uploads, [c.props for c in chunks if c.has_mesh && c.theme == st.cfg.theme], [c.roads for c in chunks if c.has_mesh && c.theme == st.cfg.theme]);
+    }
+    travel.Keys k = travel.Keys{};
+    if (steers) {
+        bool foot = travel.on_foot();
+        k.ahead = foot ? -does.value("walk") : -does.value("climb");
+        k.side = foot ? does.value("side") : does.value("turn");
+        k.look = -does.value("look");
+        k.tilt = -does.value("tilt");
+        k.lean = (does.down("roll right") ? 1.0 : 0.0) - (does.down("roll left") ? 1.0 : 0.0);
+        k.fast = does.down("boost");
+        k.jump = does.down("jump") || !foot && does.down("brake");
+        k.duck = does.down("duck");
+    }
+    travel.update(k, dt);
+    vec3.Vec3 at = travel.place();
+    px = at.x; pz = at.z; py = at.y + (travel.on_foot() ? 1.65 : 1.0) / travel.metres;
+    yaw = -travel.yaw();
+    pitch = travel.pitch();
+    speed = travel.speed();
+    hurry = travel.hurry() * 0.35;
+    ground_below = travel.ground(px, pz);
+    float wet = water_at(px, pz);
+    if (travel.way == .Boat && speed > 3.0) {
+        wake_wait -= dt;
+        if (wake_wait <= 0.0) {
+            wake_wait = 0.08;
+            if (waters.here()) g3d.splash(px, pz, clock, 0.5);
+        }
+    }
+    bool car = travel.way == .Car;
+    float revs = car ? travel.car.revs : travel.hurry();
+    sound.update_ground(dt, speed, (car ? 0.12 : 0.1) + revs * 0.8, max(k.ahead, 0.0), skies.sky_now(), wet > -1000.0 ? abs(py - wet) * travel.metres : 1000.0);
 }
 
 void restart_flight() {
@@ -574,6 +725,7 @@ float start_height(float above) {
 }
 
 void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
+    if (travel.way != .Fly) { arriving = travel.way; leave_ground(); }
     bool real = theme == .Real;
     if (real) {
         if (!country.enter(st.cfg.place)) { print(format("no land in {}: {}", st.cfg.place, country.here.problem)); theme = .Natural; real = false; }
@@ -673,7 +825,7 @@ math.Rng dice = math.rng(int(time() * 1000.0));
 
 bool! init() {
     rig.shake_size = 1.2;
-    rig.ground = (x, z) => max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level);
+    rig.ground = (x, z) => travel.way != .Fly ? max(travel.ground(x, z), water_at(x, z)) : max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level);
     window_open_3d("Explorer", 1280, 720) catch (e) {
         print("could not open a 3D window:", e.message);
         return false;
@@ -698,11 +850,27 @@ bool! init() {
     does.button("roll right", .RightShoulder);
     does.keys("camera", [.Tab]);
     does.button("camera", .North);
+    does.axis("walk", [.W], [.S]);
+    does.stick("walk", .LeftY);
+    does.axis("side", [.A], [.D]);
+    does.stick("side", .LeftX);
+    does.axis("look", [.Left], [.Right]);
+    does.stick("look", .RightX);
+    does.axis("tilt", [.Up], [.Down]);
+    does.stick("tilt", .RightY);
+    does.keys("jump", [.Space]);
+    does.button("jump", .South);
+    does.keys("duck", [.LCtrl, .RCtrl]);
+    does.button("duck", .East);
+    does.keys("way", [.X]);
+    does.button("way", .Back);
     does.keys("pause", [.P, .Escape]);
     does.button("pause", .Start);
-    store = saves.store("Loki", "Fly");
-    // the game had another name once
-    kept = store.load("settings", saves.store("Loki", "Noise Fly").load("settings", Kept{.music = 8, .sound = 8, .effects = true, .rings = true, .strange = 2}));
+    store = saves.store("Loki", "Explorer");
+    // it had other names once
+    kept = Kept{ .music = 8, .sound = 8, .effects = true, .rings = true, .strange = 2 };
+    for (string old : ["Noise Fly", "Fly"]) kept = saves.store("Loki", old).load("settings", kept);
+    kept = store.load("settings", kept);
 
     start_biome = biome.from_code(kept.biome) catch any_biome();
     terrain.Theme start_theme = pick_startup_theme();
@@ -745,6 +913,15 @@ bool! init() {
     sound.set_land(land_name());
     skies.w.hear(0.7);
     glider.init();
+    travel.land = (x, z) => height_below(x, z);
+    travel.water = (x, z) => water_at(x, z);
+    travel.within = (x, z) => st.cfg.theme != .Real || country.inside(x, z, country.EDGE * 0.25);
+    travel.rough = (x, z) => st.cfg.theme == .Oldschool || st.cfg.theme == .Cyberpunk ? 0.0 : st.cfg.theme != .Real ? 0.6 : country.wooded(kind_below(x, z)) ? 1.0 : 0.7;
+    travel.init();
+    if (asked_for("walk")) start_way = .First;
+    if (asked_for("behind")) start_way = .Third;
+    if (asked_for("car")) start_way = .Car;
+    if (asked_for("boat")) start_way = .Boat;
     try apply_world_theme(start_theme, true);
 
     worker_io = spawn(settle.chunk_worker, null);
@@ -754,7 +931,7 @@ bool! init() {
     apply();
     stage = stages.stage<Place>(.Title);
     stage.color = 0x101828;
-    if (asked_for("fly")) stage.go(.Flight);
+    if (asked_for("fly") || start_way != .Fly) stage.go(.Flight);
     return true;
 }
 
@@ -764,12 +941,15 @@ bool! init() {
 
 // What is on the stage is new, and all is dark
 void enter() {
+    leave_ground();
     restart_flight();
+    if (stage.now == .Flight) arriving = start_way;
     st.show_panel = false;
     if (stage.now != .Title) return;
     st.autopilot = true;            // behind the menu it flies by itself
     menu = stages.menu(hud.middle);
-    menu.add("fly", "Fly");
+    menu.add("fly", "Go");
+    menu.choice("way", "Travel", [w.description for w in travel.Way.values], int(start_way));
     menu.choice("world", "World", terrain.world_names(), terrain.world_of(st.cfg));
     menu.add("biome", "New random biome");
     settings();
@@ -811,6 +991,7 @@ void choose(float dt) {
         case "title": stage.go(.Title);
         case "back":  stage.close();
         case "quit":  leaving = true;
+        case "way":   start_way = travel.Way(menu.value("way"));
         case "world":
             st.cfg = terrain.to_world(st.cfg, menu.value("world"));
             st.theme_changed = true;
@@ -836,7 +1017,7 @@ void draw_flat() {
         hud.large.center(stage.now == .Title ? "Explorer" : "Paused", w / 2, h * 0.12, stage.now == .Title ? 0xFFE08A : 0xFFFFFF);
         if (stage.now == .Title && kept.best > 0) hud.middle.center(format("Best score: {}", kept.best), w / 2, h * 0.12 + 84, 0xB0E0FF);
         menu.draw(w / 2, h * 0.31 - 10);
-        hud.draw_keys(h - 172 - (country.here.credits.len > 0 ? 44 : 0));
+        hud.draw_keys(h * 0.36);
         hud.draw_credits(h - 8);
     }
     if (stage.now == .Wreck || stage.now == .Flight && crashed) {
@@ -866,7 +1047,7 @@ float clock_real = 0.0;
 void draw_lights() {
     look.light();
     waters.on_land();
-    if (look.fancy && !crashed) {
+    if (look.fancy && !crashed && travel.way == .Fly) {
         // the engine lights what the ship flies over
         g3d.point_light(px - sin(yaw) * 2.2, py + 0.3, pz + cos(yaw) * 2.2,
                         int(lerp(110.0, 255.0, hurry)), 190, int(lerp(255.0, 110.0, hurry)), 1.2 + hurry * 1.6, 16.0);
@@ -902,10 +1083,12 @@ void draw_solid() {
         // shadows only fall near by, and what lies in the water is seen dimly
         if (skies.w.pass == .Shadow && c.lod != 0) continue;
         if (skies.w.pass != .Shadow && !growth.in_view(seen_from, ct.x, ct.z, terrain.TILE * 0.75)) continue;
-        growth.draw(c.grown, c.lod == 0 && skies.w.pass != .Mirror);
+        bool under = travel.way != .Fly && skies.w.pass != .Mirror && c.lod == 0 && max(abs(px - ct.x), abs(pz - ct.z)) < terrain.TILE * 0.5 + 40.0 / travel.metres;
+        growth.draw(c.grown, c.lod == 0 && skies.w.pass != .Mirror, under);
         if (skies.w.pass != .Mirror) growth.draw_herds(c.herds, clock, seen_from.x, seen_from.y, seen_from.z);
     }
     if (real) birds.draw();
+    if (travel.way != .Fly) { travel.draw(skies.w.pass == .Shadow); return; }
     if (!crashed && st.chase_cam) {
         glider.draw_glider(px, py, pz, yaw, pitch, bank, hurry);
     }
@@ -1042,6 +1225,7 @@ void draw_pass() {
 }
 void draw_low() {
     draw_covers();
+    if (travel.way != .Fly && !st.wireframe) draw_fine();
     if (look.fancy && !st.wireframe) meadow.draw();
 }
 void draw_clear() {
@@ -1052,6 +1236,53 @@ void draw_clear() {
     draw_clouds();
 }
 void draw_air() { look.drifting(seen_from, ground_below, clock); }
+
+// The next one that there is a place for
+void next_way() {
+    int all = travel.Way.values.len;
+    travel.Way now = travel.way;
+    for (int i = 1; i < all; i++) {
+        travel.Way w = travel.Way((int(now) + i) % all);
+        go_by(w);
+        if (travel.way == w) return;
+    }
+}
+// To begin again somewhere else
+void leave_ground() {
+    if (travel.way == .Fly) return;
+    travel.way = .Fly;
+    meadow.real = 0.0;
+    growth.larger = growth.FROM_ABOVE;
+    skies.w.shadow_size = 230.0;
+    skies.w.shadow_ahead = 70.0;
+    rig.sight = null;
+    rig.shake_size = 1.2;
+    rig.cut();
+    sound.hire_ship(sound.cur_theme);
+}
+// The land is there: sets us down on it. Who wants to walk or drive and is out at sea begins in the nearest village
+void arrive() {
+    travel.Way to = arriving;
+    arriving = .Fly;
+    if (to == .Boat || moved || st.cfg.theme != .Real || !over_water(px, pz)) go_by(to);
+    if (travel.way != .Fly || to == .Boat || moved || st.cfg.theme != .Real) { moved = false; return; }
+    float least = 1.0e12;
+    float x = px; float z = pz;
+    for (country.Mark m : country.marks()) {
+        if (m.kind != "city" && m.kind != "town" && m.kind != "village" && m.kind != "hamlet" || !country.inside(m.x, m.z, country.EDGE)) continue;
+        float far = (m.x - px) * (m.x - px) + (m.z - pz) * (m.z - pz);
+        if (far < least) { least = far; x = m.x; z = m.z; }
+    }
+    if (least > 1.0e11) { go_by(to); return; }
+    px = x; pz = z;
+    py = start_height(22.0); prev_py = py;
+    moved = true;
+    arriving = to;
+    loading = 0.001;
+    request_missing_chunks(true);
+}
+bool moved = false;             // there already
+bool steering = false;          // the mouse looks around
 
 bool frame(float dt) {
     bool paused = stage.now == .Pause || loading > 0;
@@ -1070,6 +1301,7 @@ bool frame(float dt) {
         hud.feed_ui_event(ev, st.show_panel);
         if (ev.type == .Quit) return false;
         if (!typing) does.event(ev);
+        if (ev.type == .MouseMove && steering) travel.mouse(ev.dx, ev.dy);
         if (ev.type != .KeyDown || ev.repeat || stage.now != .Flight || crashed || typing && ev.key != .O) continue;
         switch (ev.key) {
             case .F:
@@ -1094,6 +1326,7 @@ bool frame(float dt) {
                 if (glider.rings_enabled) glider.reset_rings(px, pz, yaw, st.cfg);
                 kept.rings = glider.rings_enabled;
                 store.save("settings", kept);
+            case .Num1, .Num2, .Num3, .Num4, .Num5: go_by(travel.Way(int(ev.key) - int(Key.Num1)));
             case .M:
                 sound.toggle_music();
             case .T:
@@ -1117,7 +1350,8 @@ bool frame(float dt) {
         if (stage.now != .Flight) choose(dt);
         else if (crashed && crash_time > 1.1) open(.Wreck);
         else if (flying && does.pressed("pause")) { sfx.play(.Blip); open(.Pause); }
-        else if (flying && does.pressed("camera")) st.chase_cam = !st.chase_cam;
+        else if (flying && does.pressed("way")) next_way();
+        else if (flying && does.pressed("camera")) { if (travel.way == .Fly) st.chase_cam = !st.chase_cam; else { travel.turn_view(); rig.cut(); } }
     }
     if (leaving) return false;
 
@@ -1138,6 +1372,10 @@ bool frame(float dt) {
     if (st.want_set != look.chosen) {
         wear(st.want_set) catch (e) { print("could not paint the world:", e.message); };
     }
+
+    if (arriving != .Fly && loading == 0 && stage.now == .Flight && landed()) arrive();
+    steering = travel.on_foot() && flying && !paused && !st.show_panel;
+    if (steering != input.relative_mouse()) input.set_relative_mouse(steering);
 
     // Handle live terrain slider changes from the loki:ui drawer
     if (st.regen_requested) {
@@ -1162,6 +1400,8 @@ bool frame(float dt) {
         sound.update_crash(step_dt, skies.sky_now());
     } else if (paused) {
         sound.hush();
+    } else if (travel.way != .Fly) {
+        ride(step_dt, flying);
     } else {
         if (invuln_t > 0.0) invuln_t = max(invuln_t - step_dt, 0.0);
 
@@ -1336,9 +1576,11 @@ bool frame(float dt) {
                             : camera3d.cockpit(at, ahead, craft.bank * 0.68);
         shot.fov = fov_cur;
     }
+    bool grounded = travel.way != .Fly && !crashed;
+    if (grounded) { shot = travel.shot(); travel.pose(); }
     shot.far = st.cfg.theme == .Real ? st.fog_far * 2.0 : 480.0;
-    if (st.cfg.theme == .Real && st.chase_cam) shot.near = 0.6;
-    rig.clearance = crashed ? 3.5 : 2.0;
+    if (st.cfg.theme == .Real && st.chase_cam && !grounded) shot.near = 0.6;
+    rig.clearance = crashed ? 3.5 : grounded ? 0.4 / travel.metres : 2.0;
     g3d.Camera cam = rig.update(shot, step_dt);
     seen_from = cam;
 
@@ -1359,7 +1601,8 @@ bool frame(float dt) {
     // Plants low on the ground. They bend in the wind, and under the glider when it skims them
     if (look.fancy) {
         meadow.update(land_name(), st.cfg, cam.x, cam.y, cam.z);
-        g3d.press(0, px, py, pz, crashed ? 0.0 : 5.0);
+        if (grounded) { vec3.Vec3 at = travel.place(); g3d.press(0, at.x, at.y, at.z, (travel.way == .Car ? 2.0 : 0.7) / travel.metres); }
+        else g3d.press(0, px, py, pz, crashed ? 0.0 : 5.0);
     }
 
     waters.update(land_name(), st.cfg, cam.x, cam.y, cam.z, st.fog_far);
@@ -1368,7 +1611,7 @@ bool frame(float dt) {
     skies.w.fancy = look.fancy;
     skies.w.mirror = st.cfg.theme == .Real ? lake_level > -999.0 : look.has_mirror();
     skies.w.mirror_height = st.cfg.theme == .Real ? lake_level : look.mirror_height(st.cfg);
-    skies.level = st.cfg.theme == .Real ? ground_below : 6.0;
+    skies.level = st.cfg.theme == .Real || grounded ? ground_below : 6.0;
     skies.w.above.far = st.cfg.theme == .Real ? horizon.haze : st.fog_far;
     float heat = clamp(1.0 - (py - st.cfg.water_level - 4.0) / 26.0, 0.0, 1.0);
     skies.w.post = look.finish(crashed ? 0.0 : hurry, heat, crashed, step_dt);
@@ -1376,7 +1619,11 @@ bool frame(float dt) {
     look.draw_frost(st.cfg.theme == .Real ? 0.0 : py, step_dt);
 
     if (stage.shows(.Flight) && !crashed) {
-        if (st.show_hud) {
+        if (st.show_hud && grounded) {
+            float energy = travel.way == .Car ? travel.car.energy : travel.way == .Boat ? travel.boat.energy : travel.walker.under ? travel.walker.air : travel.walker.energy;
+            hud.draw_ground_hud(step_dt, px, py, pz, yaw, speed, travel.way == .Third ? travel.Way.First.description : travel.way.description, energy, ground_below, shown_fps, skies.label(), st, cam, skies.w.view, force_map);
+            force_map = false;
+        } else if (st.show_hud) {
             hud.draw_aviator_hud(
                 step_dt, px, py, pz, yaw, pitch, bank, speed,
                 ground_here, shown_fps, skies.label(),
@@ -1384,7 +1631,7 @@ bool frame(float dt) {
             );
             force_map = false;
         }
-        if (!paused) hud.draw_tuning_drawer(step_dt, st);
+        if (!paused) { hud.draw_tuning_drawer(step_dt, st); hud.draw_note(note, clock - noted); }
     }
     if (!crashed && !paused) {
         // of a real place: what grows there, and the code of an invented land like it
@@ -1406,6 +1653,7 @@ void shutdown() {
     waters.free();
     horizon.shutdown();
     birds.shutdown();
+    travel.shutdown();
     growth.shutdown();
     skies.w.free();
     if (water_mesh != null)  g3d.free_mesh(water_mesh);

@@ -422,6 +422,7 @@ terrain.ChunkData build(int gx, int gz, int lod, int gen_id, terrain.TerrainConf
     return terrain.ChunkData{
         .gx = gx, .gz = gz, .lod = lod, .gen_id = gen_id, .theme = .Real,
         .verts = land.verts, .tris = land.tris, .parts = parts, .props = (lod == 0) ? grove.props : [], .kinds = l.kinds,
+        .levels = [f32(v) for v in l.level], .roads = grove.roads,
         .stands = stands, .herds = wildlife.graze(gx, gz, hs, l.on),
     };
 }
@@ -525,7 +526,7 @@ terrain.Stand[] plant(terrain.Grove grove, Lay l, int lod, terrain.TerrainConfig
         }
         terrain.Stand s = stands[species * wilds.LOOKS + hash % wilds.LOOKS];
         for (float f : [x, y - 0.1, z, terrain.chance(hash, 17, 0.0, 360.0), high / b.high, shade, shade, shade]) s.places.push(f);
-        if (lod == 0) grove.hit(wilds.prop_of(p), x - grove.ox, y, z - grove.oz, wide * 0.6, high * 0.95);
+        if (lod == 0) grove.hit(wilds.prop_of(p), x - grove.ox, y, z - grove.oz, wide * 0.6, high * 0.95, high * 0.022);
     }
     return [s for s in stands if s.places.len > 0];
 }
@@ -565,11 +566,17 @@ void road(terrain.Grove grove, country.Way w, Lay l) {
     float ya = max(l.on(x0, z0), max(l.on(x0 + sx, z0 + sz), l.on(x0 - sx, z0 - sz)) - 0.25) + lift;
     float yb = max(l.on(x1, z1), max(l.on(x1 + sx, z1 + sz), l.on(x1 - sx, z1 - sz)) - 0.25) + lift;
     float ox = grove.ox; float oz = grove.oz;
+    terrain.Strip s = terrain.Strip{
+        .x0 = x0, .z0 = z0, .ux = dx / len, .uz = dz / len, .long = len + 0.24, .half = w.wide * 0.5, .rail = w.kind == "rail",
+        .left0 = max(ya, l.on(x0 - sx, z0 - sz) + lift * 0.5), .left1 = max(yb, l.on(x1 - sx, z1 - sz) + lift * 0.5),
+        .right0 = max(ya, l.on(x0 + sx, z0 + sz) + lift * 0.5), .right1 = max(yb, l.on(x1 + sx, z1 + sz) + lift * 0.5),
+    };
+    grove.roads.push(s);
     grove.pile.of(terrain.REAL_ROAD).add_quad(
-        x0 + sx - ox, max(ya, l.on(x0 + sx, z0 + sz) + lift * 0.5), z0 + sz - oz, 0.0, 0.0,
-        x1 + sx - ox, max(yb, l.on(x1 + sx, z1 + sz) + lift * 0.5), z1 + sz - oz, len * 0.4, 0.0,
-        x1 - sx - ox, max(yb, l.on(x1 - sx, z1 - sz) + lift * 0.5), z1 - sz - oz, len * 0.4, w.wide * 0.4,
-        x0 - sx - ox, max(ya, l.on(x0 - sx, z0 - sz) + lift * 0.5), z0 - sz - oz, 0.0, w.wide * 0.4,
+        x0 + sx - ox, s.right0, z0 + sz - oz, 0.0, 0.0,
+        x1 + sx - ox, s.right1, z1 + sz - oz, len * 0.4, 0.0,
+        x1 - sx - ox, s.left1, z1 - sz - oz, len * 0.4, w.wide * 0.4,
+        x0 - sx - ox, s.left0, z0 - sz - oz, 0.0, w.wide * 0.4,
         0.0, 1.0, 0.0, r * shade, g * shade, b * shade);
 }
 
@@ -643,6 +650,7 @@ void house(terrain.Grove grove, country.House h, Lay l, int lod) {
     if (lod != 0) return;
     hit(grove, h.kind == "church" ? .Church : h.kind == "tower" ? .Tower : .House, cx, foot, cz,
         (abs(lx) + abs(bx)) * 0.9, (abs(lz) + abs(bz)) * 0.9, top - foot);
+    grove.props[grove.props.len - 1] = grove.props[grove.props.len - 1] with { turn = atan2(h.uz, h.ux), size = h.long, tall = h.wide };
 }
 void hit(terrain.Grove grove, terrain.Prop kind, float x, float y, float z, float hx, float hz, float h) {
     grove.props.push(terrain.PropCol{ .x = grove.ox + x, .y = y, .z = grove.oz + z, .hx = hx, .hz = hz, .h = h, .kind = kind });

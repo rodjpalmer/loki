@@ -195,7 +195,7 @@ Draw it along `forward()` with `up`. It stops where the water is shallower than 
 
 ## Real Metres in a Small World
 
-A world needn't be as large as it says. `apps/explorer` has real places at 1 : 5, and its walkers, cars and boats think in real metres: only the functions of their World multiply and divide, and where they are is divided by 5 to draw them. All speeds and sizes of `player3d` then stay right.
+A world needn't be as large as it says. `apps/explorer` has real places at 1 : 5, and its walkers, cars and boats think in real metres: only the functions of their World multiply and divide, and where they are is divided by 5 to draw them. All speeds and sizes of `player3d` then stay right. `travel.loki` there also shows a `move` of one's own: houses, trunks, carved halls and cliffs as walls, the roofs as floors.
 
 ## When Not to Use It
 

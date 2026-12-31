@@ -40,6 +40,7 @@ class TuningState {
     bool  new_biome;
     int   strange;          // 0 to 9: how often it is out of this world
     string where;       // of real land: what is below
+    float metres;       // in a unit, for those on the ground
     int   want_set;     // the textures to wear, see sets.loki; -1: the world's own
 }
 
@@ -268,6 +269,60 @@ void draw_ring_marker(g3d.Camera cam, gpu.Target target, float scale) {
     }
 }
 
+void draw_top(float px, float pz, float yaw, float ground_y, float fps_val, string sky_lbl, TuningState st) {
+    float cx = float(window_width()) * 0.5;
+    int hdg = (int(floor(yaw * 180.0 / PI)) % 360 + 360) % 360;
+    string card = "N";
+    if (hdg >= 45 && hdg < 135)       card = "E";
+    else if (hdg >= 135 && hdg < 225) card = "S";
+    else if (hdg >= 225 && hdg < 315) card = "W";
+
+    string top_bar = format("HDG {:03d} {}  |  {} ({})  |  {}  |  {:.0f} fps",
+                            hdg, card, (look.chosen >= 0) ? look.worn.main : terrain.world_names()[terrain.world_of(st.cfg)],
+                            (look.chosen >= 0) ? look.worn.name : st.where != "" ? st.where : terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
+    float tw = wide(top_bar) + 28.0;
+    set_color(12, 16, 26, 155);
+    fill_rounded_rect(cx - tw * 0.5, 10.0, tw, 28.0, 7.0);
+    hud_text(top_bar, cx - tw * 0.5 + 14.0, 19.0, 236, 242, 250);
+}
+
+// On foot, in a car and in a boat. `speed` in metres a second, `energy` of the turbo or the lungs from 0 to 1
+void draw_ground_hud(
+    float dt, float px, float py, float pz, float yaw, float speed, string way, float energy,
+    float ground_y, float fps_val, string sky_lbl, TuningState st, g3d.Camera cam, gpu.Target target, bool force_map
+) {
+    float ww = float(window_width());
+    float cy = float(window_height()) * 0.5;
+    if (st.cfg.theme == .Real) draw_names(cam, target, st.cfg.height_scale);
+    draw_top(px, pz, yaw, ground_y, fps_val, sky_lbl, st);
+    if (!st.show_panel) {
+        set_color(12, 16, 26, 145);
+        fill_rounded_rect(14.0, cy - 34.0, 146.0, 68.0, 7.0);
+        hud_text(way, 24.0, cy - 26.0, 160, 185, 210);
+        hud_text(format("{:.0f} km/h", speed * 3.6), 24.0, cy - 4.0, 245, 250, 255);
+        set_color(60, 72, 92, 200);
+        fill_rect(24.0, cy + 20.0, 120.0, 4.0);
+        set_color(255, 200, 90, 230);
+        fill_rect(24.0, cy + 20.0, 120.0 * clamp(energy, 0.0, 1.0), 4.0);
+    }
+    set_color(12, 16, 26, 145);
+    fill_rounded_rect(ww - 126.0, cy - 28.0, 112.0, 40.0, 7.0);
+    hud_text("ALT", ww - 116.0, cy - 20.0, 160, 185, 210);
+    hud_text(format("{:.0f} m", st.cfg.theme == .Real ? country.altitude(py / st.cfg.height_scale) : py * st.metres), ww - 116.0, cy - 2.0, 245, 250, 255);
+    draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
+}
+
+// What has just changed, or can't be done
+void draw_note(string says, float age) {
+    if (says == "" || age > 5.0) return;
+    int a = int(clamp((5.0 - age) * 2.0, 0.0, 1.0) * 175.0);
+    float w = wide(says) + 28.0;
+    float x = float(window_width()) * 0.5; float y = float(window_height()) - 74.0;
+    set_color(12, 16, 26, a);
+    fill_rounded_rect(x - w * 0.5, y, w, 28.0, 7.0);
+    if (a > 60) hud_text(says, x - w * 0.5 + 14.0, y + 9.0, 255, 224, 108);
+}
+
 void draw_aviator_hud(
     float dt,
     float px, float py, float pz,
@@ -317,19 +372,7 @@ void draw_aviator_hud(
     draw_ring_marker(cam, target, st.cfg.theme == .Real ? terrain.metres(.Real) : 1.0);
 
     // 3. Top compass + biome + sky + FPS pill
-    int hdg = (int(floor(yaw * 180.0 / PI)) % 360 + 360) % 360;
-    string card = "N";
-    if (hdg >= 45 && hdg < 135)       card = "E";
-    else if (hdg >= 135 && hdg < 225) card = "S";
-    else if (hdg >= 225 && hdg < 315) card = "W";
-
-    string top_bar = format("HDG {:03d} {}  |  {} ({})  |  {}  |  {:.0f} fps",
-                            hdg, card, (look.chosen >= 0) ? look.worn.main : terrain.world_names()[terrain.world_of(st.cfg)],
-                            (look.chosen >= 0) ? look.worn.name : st.where != "" ? st.where : terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
-    float tw = wide(top_bar) + 28.0;
-    set_color(12, 16, 26, 155);
-    fill_rounded_rect(cx - tw * 0.5, 10.0, tw, 28.0, 7.0);
-    hud_text(top_bar, cx - tw * 0.5 + 14.0, 19.0, 236, 242, 250);
+    draw_top(px, pz, yaw, ground_y, fps_val, sky_lbl, st);
 
     // 4. Sky Ring score & combo pill (top-right)
     if (glider.rings_enabled) {
@@ -377,15 +420,16 @@ void draw_credits(float bottom) {
     for (int i, string l : lines) small.center(l, window_width() * 0.5, bottom - (lines.len - i) * 20.0, 0x9FB2C8);
 }
 
-// For the title and the pause: two columns, from `y` down
+// For the title and the pause: on both sides of the menu, from `y` down
 const string[] KEYS = [
-    "W A S D / arrows    fly", "Shift  Space    boost, brake", "Q  E    barrel roll", "Tab    cockpit", "U    autopilot", "H    without the dials",
+    "X  or  1 to 5    fly, walk, drive, sail", "W A S D / arrows    move, and the mouse on foot", "Shift  Space  Ctrl    fast, brake or jump, duck", "Q  E    barrel roll", "Tab    the other view", "U    autopilot", "H    without the dials",
     "G    next world", "[  ]  PgUp  PgDn    textures", "T  Y  C    hour, weather, day and night", "F  V    effects, wireframe", "R  M    rings, music", "O    tuning", "B    new random biome", "K  L    copy its code, go to a copied one",
 ];
 void draw_keys(float y) {
-    float cx = float(window_width()) * 0.5;
-    int half = KEYS.len / 2;
-    for (int i, string s : KEYS) small.draw(s, cx - 330.0 + float(i / half) * 350.0, y + float(i % half) * 23.0 - 5, 0xB9C8DC);
+    int half = (KEYS.len + 1) / 2;
+    float right = 0.0;
+    for (int i = half; i < KEYS.len; i++) right = max(right, wide(KEYS[i]));
+    for (int i, string s : KEYS) small.draw(s, i < half ? 28.0 : float(window_width()) - right - 28.0, y + float(i % half) * 25.0, 0xB9C8DC);
 }
 
 // After a change: which textures these are. They are all somewhere around.

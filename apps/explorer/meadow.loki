@@ -15,6 +15,8 @@ import "std:life/flora_genes";
 groundcover.Cover cover;
 terrain.TerrainConfig land;
 string grown = "none";
+float real = 0.0;           // above 0: metres in a unit, for those on the ground, among plants of their real size
+float worn = 0.0;           // that of the cover that there is
 bool   dry = false;         // no water: the floor of the valleys, where that would be, is land too
 
 // The land at a place, remembered: how dense it grows and how high it stands ask for the same.
@@ -47,7 +49,15 @@ groundcover.Field on(float low, float high, float metres, float amount, int seed
 }
 
 void add(groundcover.Plant p, float times, float each, groundcover.Field where) {
+    if (real > 0.0) {
+        float k = 1.0 / real;
+        cover.add(p with { small = p.small * k, big = p.big * k, each = min(p.each, 7.0) * real * real, fade = clamp(p.fade, 30.0, 55.0) * k, sink = p.sink * k }, where);
+        return;
+    }
     cover.add(p with { small = p.small * times, big = p.big * times, each = each, fade = 105.0, sink = 0.15 }, where);
+}
+groundcover.Cover bare(groundcover.Field height, int seed) {
+    return real > 0.0 ? groundcover.cover(height, 6.0 / real, 260, seed) : groundcover.cover(height, 18.0, 90, seed);
 }
 
 // The small plants of a random biome, larger than they are, as one flies over them
@@ -55,7 +65,7 @@ void sow(terrain.TerrainConfig cfg) {
     const float M = biomes.METRES;
     biome.Kit k = biomes.of(cfg.genome);
     if (k.covers.len == 0) return;
-    cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
+    cover = bare(ground, cfg.seed);
     for (int i, biome.Plant p : k.covers) {
         groundcover.Plant one = flora_genes.to_cover(p.genome);
         add(one, 1.5, min(one.each * 0.16, 0.9), (x, z) => k.cover_at(i, x * M, z * M));
@@ -68,7 +78,7 @@ float(float, float) land_at;            // how high it is, as it is drawn
 void grow(terrain.TerrainConfig cfg) {
     biome.Kit k = biomes.natural();
     if (k.covers.len == 0 || kind_of == null) return;
-    cover = groundcover.cover((x, z) => land_at(x, z), 18.0, 90, cfg.seed);
+    cover = bare((x, z) => land_at(x, z), cfg.seed);
     for (int i, biome.Plant p : k.covers) {
         groundcover.Plant one = flora_genes.to_cover(p.genome);
         flora_genes.Kind what = flora_genes.kind(p.genome);
@@ -106,11 +116,12 @@ void plant(string name, terrain.TerrainConfig cfg) {
     known = false;
     land = cfg;
     grown = name;
+    worn = real;
     dry = name == "scrubland" || name == "desert";
     if (cfg.theme == .Random) { sow(cfg); return; }
     if (cfg.theme == .Real) { grow(cfg); return; }
     if (cfg.theme != .Natural) return;
-    cover = groundcover.cover(ground, 18.0, 90, cfg.seed);
+    cover = bare(ground, cfg.seed);
     switch (name) {
         case "", "forest":
             add(groundcover.grass(), 2.3, 0.8, on(0.5, 26.0, 60.0, 0.95));
@@ -136,9 +147,9 @@ void plant(string name, terrain.TerrainConfig cfg) {
 }
 
 void update(string name, terrain.TerrainConfig cfg, float x, float y, float z) {
-    if (name != grown || !biomes.same(land.genome, cfg.genome) || land.seed != cfg.seed || land.theme != cfg.theme || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
+    if (worn != real || name != grown || !biomes.same(land.genome, cfg.genome) || land.seed != cfg.seed || land.theme != cfg.theme || land.height_scale != cfg.height_scale || land.water_level != cfg.water_level) {
         plant(name, cfg);
-        if (cover != null) cover.fill(vec3.of(x, y, z));
+        if (cover != null && real == 0.0) cover.fill(vec3.of(x, y, z));
     }
     if (cover != null) cover.update(vec3.of(x, y, z));
 }
