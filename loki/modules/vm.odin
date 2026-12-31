@@ -274,13 +274,26 @@ guest_create :: proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 }
 
 // std, for VMs that can't read its folder: isolated ones, and those in a
-// bundle or an executable made by loki-tp.
-@(private) STD_FILES := #load_directory("../../std")
+// bundle or an executable made by loki-tp. #load_directory
+// takes one folder without those in it, so a new folder of std needs a row here.
+// bench/tests/vm.loki has a test that none is missing.
+@(private)
+Std_Folder :: struct {
+	name:  string,
+	files: []runtime.Load_Directory_File,
+}
+@(private)
+STD_FOLDERS := [?]Std_Folder{
+	{"",       #load_directory("../../std")},
+	{"2d/",    #load_directory("../../std/2d")},
+	{"3d/",    #load_directory("../../std/3d")},
+	{"audio/", #load_directory("../../std/audio")},
+}
 
 add_std :: proc(vm: ^loki.VM) {
-	for f in STD_FILES {
+	for folder in STD_FOLDERS do for f in folder.files {
 		if !strings.has_suffix(f.name, ".loki") do continue
-		path := strings.concatenate({"std:", strings.trim_suffix(f.name, ".loki")}, context.temp_allocator)
+		path := strings.concatenate({"std:", folder.name, strings.trim_suffix(f.name, ".loki")}, context.temp_allocator)
 		loki.vm_add_module(vm, path, string(f.data))
 	}
 }
