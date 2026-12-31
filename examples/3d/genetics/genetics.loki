@@ -423,7 +423,7 @@ bool frame(float dt) {
     string ch_s = chimera_mode ? "ON" : "OFF";
     string wd_s = wild_mode ? "ON" : "OFF";
     string tex_s = use_normal_maps ? "ON" : "OFF";
-    string codons = fauna_genes.u64_to_codons(g_child.body)[0:16] + "...";
+    string codons = fauna_genes.to_codons(g_child)[0:16] + "...";
 
     draw_text("Child: " + fauna_genes.describe(g_child) + "  |  Gen " + string(generation) + "  |  Parent sim: " + string(sim_pct) + "%", 16, 14);
     draw_text("AI: " + fauna_genes.describe_behavior(g_child) + "  |  Wild: " + wd_s + "  |  Chimera: " + ch_s + "  |  LOD: " + string(cur_lod) + "  |  Maps: " + tex_s, 16, 34);

@@ -1,0 +1,179 @@
+// std:life/genes, with a small kind of life of its own; what animals make of it is in fauna_genes.loki
+import "loki:math";
+import "std:slices";
+import "std:strings";
+import "std:life/genes";
+
+struct Leaf {
+    @bits(3) @choice(5) @kind int shape;        // chance picks 0 to 5, but 7 fits
+    @bits(4) int size;
+    @bits(5) @wheel int hue;
+    @bits(4) @choice @plain(2) int skin;        // 3 to 15 only if exotic
+    @bits(5) @flags @plain(1) int marks;
+    @bits(3) @showy int horn;
+    @bits(32) int rest;
+    @bits(8) @choice int seed;
+}
+const genes.Locus[] LEAF = genes.table(type_of(Leaf));
+
+genes.Locus gene(string name) {
+    return genes.find(LEAF, name);
+}
+
+test "a table from the tags of a struct" {
+    assert(LEAF.len == 8);
+    genes.Locus shape = gene("shape");
+    assert(shape.at == 0 && shape.bits == 3 && shape.most == 7 && shape.top == 5 && shape.plain == 5 && shape.whole && shape.kind == .Choice);
+    genes.Locus skin = gene("skin");
+    assert(skin.at == 12 && skin.top == 15 && skin.plain == 2);
+    assert(gene("size").kind == .Amount && gene("hue").kind == .Wheel && gene("marks").kind == .Flags && gene("horn").showy);
+    assert(gene("seed").at == 56);
+    assert(gene("nose") == null);
+}
+
+test "reading and writing lose nothing" {
+    math.Rng rng = math.rng(3);
+    for (int i = 0; i < 500; i++) {
+        u64 c = i == 0 ? u64(0) : i == 1 ? ~u64(0) : genes.random(rng);
+        Leaf l = genes.decode<Leaf>(LEAF, c);
+        assert(genes.encode(LEAF, l) == c);
+        assert(l.hue == genes.read(c, gene("hue")) && l.seed == int(c >> 56));
+        u64 d = genes.write(c, gene("hue"), 9);
+        assert(genes.decode<Leaf>(LEAF, d) == l with { hue = 9 });
+    }
+    // too large a value doesn't run into the gene next to it
+    assert(genes.encode(LEAF, Leaf{ .size = 16 }) == 0 && genes.write(0, gene("size"), 16) == 0);
+}
+
+test "a child has its genes from its parents" {
+    math.Rng rng = math.rng(4);
+    int between = 0;
+    for (int i = 0; i < 400; i++) {
+        u64 a = genes.random(rng);
+        u64 b = genes.random(rng);
+        u64 plain = genes.cross(LEAF, a, b, rng, false);
+        u64 blended = genes.cross(LEAF, a, b, rng);
+        for (genes.Locus l : LEAF) {
+            int x = genes.read(a, l);
+            int y = genes.read(b, l);
+            int v = genes.read(plain, l);
+            assert(v == x || v == y, l.name);
+            v = genes.read(blended, l);
+            if (l.kind != .Amount) assert(v == x || v == y, l.name);
+            else if (v != x && v != y) between += 1;
+        }
+    }
+    assert(between > 40 && between < 250, string(between));       // of 1,200
+    u64 twin = genes.random(rng);
+    assert(genes.cross(LEAF, twin, twin, rng, false) == twin);
+}
+
+test "mutation keeps to the tags" {
+    math.Rng rng = math.rng(5);
+    genes.Drift all = genes.Drift{ .rate = 1.0 };
+    u64 base = genes.encode(LEAF, Leaf{ .shape = 7, .size = 8, .hue = 31, .skin = 9 });
+    assert(genes.mutate(LEAF, base, rng, genes.Drift{}) == base);
+    bool[] hues = make(bool[], 32);
+    bool wild = false;
+    for (int i = 0; i < 300; i++) {
+        Leaf l = genes.decode<Leaf>(LEAF, genes.mutate(LEAF, base, rng, all));
+        assert(l.shape <= 5 && l.skin <= 2 && l.marks <= 2 && l.marks > 0);
+        hues[l.hue] = true;
+        l = genes.decode<Leaf>(LEAF, genes.mutate(LEAF, base, rng, all with { lock = true, exotic = true }));
+        assert(l.shape == 7);
+        if (l.skin > 2) wild = true;
+    }
+    assert(wild);
+    assert(hues[0] && hues[30], "a wheel goes round, from 31 to 0 too");
+
+    // drama: leaps to the ends, and showy genes change more
+    int steps = 0;
+    int ends = 0;
+    int[] changed = [0, 0];
+    for (int i = 0; i < 500; i++) {
+        int v = genes.decode<Leaf>(LEAF, genes.mutate(LEAF, base, rng, all)).size;
+        if (v == 7 || v == 9) steps += 1;
+        v = genes.decode<Leaf>(LEAF, genes.mutate(LEAF, base, rng, all with { drama = 1.0 })).size;
+        if (v <= 5 || v >= 10) ends += 1;
+        Leaf l = genes.decode<Leaf>(LEAF, genes.mutate(LEAF, base, rng, genes.Drift{ .rate = 0.1, .drama = 1.0 }));
+        if (l.size != 8) changed[0] += 1;
+        if (l.horn != 0) changed[1] += 1;
+    }
+    assert(steps > 350 && ends > 350, string([steps, ends]));
+    assert(changed[1] > changed[0] * 2, string(changed));
+}
+
+test "several chromosomes: cut, turned over, compared" {
+    math.Rng rng = math.rng(6);
+    u64[] a = [genes.random(rng), genes.random(rng), genes.random(rng)];
+    u64[] b = [~a[0], ~a[1], ~a[2]];
+    assert(genes.distance(a, b) == 192 && genes.distance(a, a) == 0);
+    for (int at = 0; at <= 192; at++) {
+        u64[] c = genes.splice(a, b, at);
+        assert(genes.distance(c, b) == at && genes.distance(c, a) == 192 - at, string(at));
+    }
+    u64[] once = genes.flip(a, rng);
+    assert(genes.distance(a, once) == 1);
+
+    u64 x = genes.encode(LEAF, Leaf{ .size = 3, .hue = 31, .marks = 1 });
+    u64 y = genes.encode(LEAF, Leaf{ .size = 4, .hue = 0, .marks = 1 });
+    assert(genes.likeness(LEAF, x, x) == 1.0);
+    float near = genes.likeness(LEAF, x, y);
+    assert(near > 0.98 && near < 1.0, string(near));
+    assert(genes.likeness(LEAF, x, genes.write(y, gene("hue"), 15)) < near);
+    assert(slices.equal(genes.differences(LEAF, x, y), ["size", "hue"]));
+}
+
+test "as text, and what is no such text" {
+    u64[] c = [0xDEADBEEF12345678, 1];
+    assert(genes.to_hex(c) == "DEADBEEF12345678-0000000000000001");
+    assert(slices.equal(try genes.from_hex(" dead_beef-1234 5678 0000000000000001", 2), c));
+    assert(genes.to_acgt([u64(0x1B)]) == strings.repeat("A", 28) + "ACGT");
+    assert(slices.equal(try genes.from_acgt(genes.to_acgt(c), 2), c));
+    int bad = 0;
+    for (string s : ["", "DEAD", "XEADBEEF12345678", "DEADBEEF123456780", "Ä€DBEEF12345678", "🦊"]) {
+        genes.from_hex(s, 1) catch (e) {
+            assert(e.kind == .Invalid);
+            bad += 1;
+        };
+    }
+    assert(bad == 6, string(bad));
+}
+
+test "colours and sizes find their genes again" {
+    for (int hue = 0; hue < 32; hue++) for (int sat = 0; sat < 4; sat++) for (int val = 0; val < 8; val++) {
+        genes.ColourGenes g = genes.colour_genes(genes.colour(hue, 31, sat, val), 31);
+        assert(g.val == val && g.sat == sat && g.hue == hue, string([hue, sat, val]));
+    }
+    for (int v = 0; v < 16; v++) assert(genes.nearest(genes.span(v, 15, 0.4, 1.9), 0.4, 1.9, 15) == v);
+    assert(genes.packed(genes.hsv(120.0, 1.0, 1.0)) == 0x00FF00 && genes.packed(genes.hsv(-60.0, 1.0, 1.0)) == 0xFF00FF);
+}
+
+test "evolution gets where the score points" {
+    math.Rng rng = math.rng(8);
+    u64[] pop = [];
+    for (int i = 0; i < 30; i++) pop.push(genes.random(rng));
+    genes.Locus size = gene("size");
+    genes.Locus hue = gene("hue");
+    float(u64) score = c => float(genes.read(c, size)) - abs(float(genes.read(c, hue) - 20));
+    float best = -99.0;
+    for (int i = 0; i < 25; i++) {
+        pop = genes.evolve(pop, score, (a, b) => genes.mutate(LEAF, genes.cross(LEAF, a, b, rng), rng, genes.Drift{ .rate = 0.1 }), rng);
+        float now = score(pop[0]);
+        assert(pop.len == 30 && now >= best, "the best live on");
+        best = now;
+    }
+    assert(best >= 14.0, string(best));
+    u64[] none = [];
+    assert(genes.evolve(none, score, (a, b) => a, rng).len == 0);
+    assert(genes.evolve([u64(5)], score, (a, b) => a, rng, 0)[0] == 5);
+}
+
+void grow(MessageQueue io, Any state) {
+    io.send(genes.encode(LEAF, genes.decode<Leaf>(LEAF, 0xDEADBEEF12345678)) == 0xDEADBEEF12345678);
+}
+
+test "in a spawned function" {
+    MessageQueue q = spawn(grow, null);
+    assert(bool(q.recv()));
+}
