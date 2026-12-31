@@ -4,7 +4,7 @@ Three modules do the groundwork of a game seen from the side or from above. They
 
 | | |
 |---|---|
-| [`std:game/actions`](../API/std/core.md#stdgameactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
+| [`std:game/actions`](../API/std/game.md#stdgameactions) | what the player wants, by name: "jump", whether it comes from a key, the mouse or a gamepad |
 | [`std:2d/physics2d`](../API/std/2d.md#std2dphysics2d) | boxes, circles and maps of tiles: walking, falling, shots, who touches whom |
 | [`std:2d/camera2d`](../API/std/2d.md#std2dcamera2d) | what part of the world is on the screen |
 

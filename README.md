@@ -1373,7 +1373,7 @@ These are host packages, registered like `loki_fs`. Both runners include them:
 | [`loki:sys`](doc/API/sys/sys.md) | arguments, environment, standard streams, running other programs |
 | [`loki:vm`](doc/API/runtime/vm.md) | running Loki scripts inside a script, each in its own VM: plugins, mods, `vm.exec(source)` |
 | [the bastion](doc/API/runtime/bastion.md) | limiting what a script can do: `loki -bastion:root=game main.loki`, or a policy for a plugin |
-| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:ui/tui`](doc/API/std/core.md#stduitui) has them with themes, [`std:ui/cells`](doc/API/std/core.md#stduicells) runs games there, and [`std:ui/forms`](doc/API/std/core.md#stduiforms) asks for the fields of a struct |
+| [`loki:term`](doc/API/sys/term.md) | colours, keys, tables, progress bars and menus in a terminal; [`std:ui/tui`](doc/API/std/ui.md#stduitui) has them with themes, [`std:ui/cells`](doc/API/std/ui.md#stduicells) runs games there, and [`std:ui/forms`](doc/API/std/ui.md#stduiforms) asks for the fields of a struct |
 | [`loki:markdown`](doc/API/data/markdown.md) | Markdown to HTML, terminal text and other formats, or to a tree |
 | [`loki:csg`](doc/API/media/csg.md) | solids built by cutting and joining, their meshes and collision, TrenchBroom `.map` levels, `.obj` and `.stl` files |
 | [`loki:asm`](doc/API/runtime/asm.md) | x86-64 assembler, W^X JIT runner (`CodeBuf`), and standalone ELF64/PE64 emitter |

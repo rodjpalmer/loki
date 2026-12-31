@@ -1,6 +1,6 @@
 # HOWTO — A Game on a Grid, in the Terminal and in a Window
 
-Snake, a roguelike or a file browser need no pictures: a grid of letters and coloured squares is enough. With `std:ui/cells` you write such a program once, and it runs in a terminal and in a window. The calls are in [API — `std:ui/cells`](../API/std/core.md#stduicells).
+Snake, a roguelike or a file browser need no pictures: a grid of letters and coloured squares is enough. With `std:ui/cells` you write such a program once, and it runs in a terminal and in a window. The calls are in [API — `std:ui/cells`](../API/std/ui.md#stduicells).
 
 `examples/ui/cells` has a menu, Snake and falling blocks: `loki examples/ui/cells` in the terminal, `loki examples/ui/cells/window.loki` in a window.
 

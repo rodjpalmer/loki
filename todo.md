@@ -11,7 +11,6 @@ Size: S is a session, M a few, L many.
 | **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
 | | [Real places](#real-places-and-animals): fly over real ground, meshes of roads and buildings, more data | M each | |
 | | [Random biomes](#random-biomes): textures, plants, animals and sky of a world from three numbers | L, in parts of M | what is [to decide](#to-decide) |
-| | [Split the page of `std`](#one-page-for-each-folder-of-std): `doc/API/std/core.md` by folders | S | |
 | | [Programs as folders](#programs-as-folders): one file without DLLs from `loki-tp` | L | |
 | | [Limits for scripts](#bastion): instructions, memory, time | M | |
 | | [Small things in the language](#language): named arguments, labeled `break`, `do while`, `Any` | M | |
@@ -317,25 +316,6 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 - `strings.without_prefix` keeps its way through `binary`: a slice would fail where the prefix ends inside a character, as in "e" and "é" of two runes.
 - A struct with text or slices in it costs as much to make as a class: both are on the heap. `shiny.Named` and the meshes of `foliage` stay classes.
 - Keep `-1` search sentinels (`strings.find_from`, `slices.index_of`), non-throwing `saves.load`/`save`, and permissive separator chars in `std/audio/score.loki`.
-
-## One page for each folder of `std`
-
-`doc/API/std/core.md` still has everything of `std` that is not `2d/`, `3d/` or `audio/`: 31 modules on more than 1,000 lines. Split it like the folders:
-
-| New page in `doc/API/std/` | Modules | Lines, about |
-|---|---|--:|
-| `core.md` | `strings` `slices` `path` `set` `queue` `signal` `iter` `coro` `vec2` `vec3` `spline` `timer` `tween`, and a link for `lasm` ([its page](doc/API/runtime/lasm.md)) | 440 |
-| `life.md` | `fauna` `fauna_genes` `foliage`; later `genes`, `texture_genes`, `flora_genes`, `biome` | 80 |
-| `art.md` | `shiny` `sprites` `font` | 150 |
-| `game.md` | `actions` `scene` `saves` `procgen` `nav` `weather` | 230 |
-| `ui.md` | `forms` `forms_ui` `cells` `cells_ui` `tui` `themes_ui`, and a link for `vector_ui` ([with `loki:vector`](doc/API/media/vector.md)) | 170 |
-| `earth.md` | `geo` `tiles` `terrain` `places` `slippy` from [maps.md](doc/API/media/maps.md); [regions.md](doc/API/media/regions.md) is also the format of the files, so it stays and gets a link | |
-
-- [ ] Cut at the `## ` headings by a script; each page gets the heading, "See also" and table of modules that `2d.md` has.
-- [ ] The headings stay, so the anchors do too (`#stdartfont`); only the file in front of `#` changes. About 30 links outside of the page (README, HOWTO, `media/`, `sdl/`, `runtime/`), those between its sections, and those to `maps.md`.
-- [ ] The tables in `doc/API/README.md` and `std/README.md`.
-- [ ] "See also" in `2d.md`, `3d.md` and `audio.md` says "Core (`std:*`)" but leads to `runtime/core.md`, and "Audio (`std:audio/*`)" to `media/audio.md`. They mean `core.md` and `audio.md` next to them.
-- [ ] At the end check that the file and the heading of every link exist.
 
 ## To decide
 

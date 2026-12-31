@@ -63,7 +63,7 @@ Fields:
 
 ### `ui.Font`
 
-What the renderers need of a font. A `font.Face` of [`std:art/font`](../std/core.md#stdartfont) and the fonts of SDL, [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts), have it, so all of them can be given as they are.
+What the renderers need of a font. A `font.Face` of [`std:art/font`](../std/art.md#stdartfont) and the fonts of SDL, [`load_font` and `builtin_font`](../sdl/sdl3.md#fonts), have it, so all of them can be given as they are.
 
 - `interface Font`: `float width(string s)`, `float line_height()`, `void draw(string s, float x, float y, int color = 0xffffff, float alpha = 1, float scale = 1)`, where `x`, `y` is the top left of the line
 

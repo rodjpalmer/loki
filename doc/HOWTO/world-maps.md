@@ -1,6 +1,6 @@
 # HOWTO — Maps of the World
 
-[`std:earth/slippy`](../API/media/maps.md) shows a map that you drag and zoom, with pins and tracks on it. [`std:earth/geo`](../API/media/maps.md#stdearthgeo) reckons with places and works without a window. `loki apps/atlas` is a whole program with both.
+[`std:earth/slippy`](../API/std/earth.md) shows a map that you drag and zoom, with pins and tracks on it. [`std:earth/geo`](../API/std/earth.md#stdearthgeo) reckons with places and works without a window. `loki apps/atlas` is a whole program with both.
 
 ## Show One
 
@@ -55,7 +55,7 @@ print(walk.name, geo.written_length(geo.length(walk.tracks[0].way)));
 
 ## How High It Is
 
-[`std:earth/terrain`](../API/media/maps.md#stdearthterrain) knows the height of the ground everywhere. It needs no window, so it works in a tool too:
+[`std:earth/terrain`](../API/std/earth.md#stdearthterrain) knows the height of the ground everywhere. It needs no window, so it works in a tool too:
 
 ```c
 terrain.Terrain land = terrain.open("my-program/1.0 (me@example.com)");
@@ -105,7 +105,7 @@ for (string s : here.credits()) print(s);                                   // h
 
 Trees of the right sort: look for a model by the `latin` name in the layer `species`, then by `genus`, then `family`, and otherwise take any that suits the kind of the ground, such as `needle forest`.
 
-Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/core.md#stdlifefauna) finds a body for each. `apps/noise_fly/wildlife.loki` makes herds and flocks of them.
+Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/noise_fly/wildlife.loki` makes herds and flocks of them.
 
 ## Fly over It
 

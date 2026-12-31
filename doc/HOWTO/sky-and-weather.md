@@ -4,7 +4,7 @@ Day and night, seasons, clouds, rain that turns to snow, storms with lightning, 
 
 | Module | What it does |
 |---|---|
-| [`std:game/weather`](../API/std/core.md#stdgameweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
+| [`std:game/weather`](../API/std/game.md#stdgameweather) | works out the hour, the sun and moon, the weather and all colours. No window needed |
 | [`std:3d/sky`](../API/std/3d.md#std3dsky) | shows and sounds it: sky, light, fog, rain, bolts, thunder |
 | [`std:3d/world`](../API/std/3d.md#std3dworld) | the passes of a frame in the right order: shadows, mirror, picture, bloom |
 
