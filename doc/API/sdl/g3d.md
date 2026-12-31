@@ -253,6 +253,14 @@ Everything that is drawn casts a shadow, also `unlit` things, but not what is se
 
 The result is in the target: show it with `draw_texture(view.texture, ...)`. [`sdl:effects`](effects.md) adds dust, rain and sparks to a pass, and bloom to the result.
 
+## What is left out
+
+A draw call whose mesh is outside the picture is skipped, in every pass: for a camera, a mirror, and the square of `begin_shadow`. So a game needn't check that itself, but a mesh is drawn as a whole as soon as a corner of the box around it may show. Cut large land into pieces, and join small ones: each draw call costs time on the CPU, about a microsecond, whatever its size.
+
+| Signature | Notes |
+|---|---|
+| `Stats stats()` | since it was last asked: `drawn` and `skipped`, both draw calls, and `triangles` drawn. Ask once a frame |
+
 ## Positions and Matrices
 
 | Signature | Notes |

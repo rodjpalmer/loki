@@ -5,6 +5,7 @@ package loki_sdl3
 import "base:runtime"
 import "core:math"
 import "core:math/linalg"
+import "core:reflect"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
@@ -326,6 +327,11 @@ extern void  end();
 // where a point lands in the target, in pixels: {x, y}, or {-1, -1} if it's behind the camera
 extern float[] project(Camera c, gpu.Target t, float x, float y, float z);
 
+// What was drawn since stats() was last asked: how many draw calls, how many were left out because nothing of
+// them is in the picture (that is always so, also for shadows and mirrors), and the triangles.
+class Stats { int drawn, skipped, triangles; }
+extern Stats stats();
+
 // matrices for your own shaders (sdl:gpu) in a g3d pass: 16 floats, column-major
 extern float[] view_projection(Camera c, gpu.Target t);
 extern float[] model_matrix(Transform t);
@@ -425,7 +431,7 @@ Mesh_Data :: struct {
 	vertex_count: u32,
 	used:         bool,
 	reach, top:   f32, // how far its vertices are from the origin, and the height of the highest
-	middle:       Vec3,
+	middle, half: Vec3, // the box around it
 }
 
 // All that one draw call needs. See-through ones may wait for g3d.sorted().
@@ -443,6 +449,16 @@ Drawing :: struct {
 	copies:                int, // gpu.buffers id, or 0
 	copies_u:              Copies_UBO,
 	depth:                 f32, // from the eye
+}
+
+// What the last draw call of draw_mesh left behind on the GPU, so that the next one only sends what differs.
+// g3d_lost forgets it.
+@(private)
+Bound :: struct {
+	pipeline: ^SDL.GPUGraphicsPipeline, // nil: nothing is known
+	material: Material_UBO,
+	surface:  Surface_UBO,
+	surfaced: bool,                     // `surface` was sent since the pipeline was bound
 }
 
 @(private)
@@ -482,6 +498,10 @@ G3D :: struct {
 	to_world:           Mat4,            // from the screen to directions
 	scene:              Scene_UBO,
 	scene_dirty:        bool,
+	bound:              Bound,
+	materials:          Reader(Material_Field),
+	transforms:         Reader(Transform_Field),
+	drawn, skipped, triangles: int,      // for stats()
 	sorting:            bool,            // after sort()
 	held:               [dynamic]Drawing,
 	boards:             map[[7]int]int,  // meshes ids: the picture's size, the part of it, and whether it is round
@@ -581,24 +601,6 @@ register_g3d :: proc(vm: ^loki.VM) {
 		}
 		return mesh_handle(vm, b)
 	})
-	bind_main(vm, "g3d.update_mesh", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
-		if no_gpu(vm) do return {}
-		id := handle_id(a[0])
-		if id < 1 || id > len(g3d.meshes) || !g3d.meshes[id - 1].used {
-			loki.vm_raise(vm, "g3d.update_mesh: invalid or freed mesh")
-			return {}
-		}
-		m := &g3d.meshes[id - 1]
-		verts := floats_of(a[1])
-		want := int(m.vertex_count) * FLOATS_PER_VERTEX
-		if len(verts) != want {
-			loki.vm_raise(vm, "g3d.update_mesh: expected %d floats (%d vertices), got %d", want, m.vertex_count, len(verts))
-			return {}
-		}
-		draw_held()
-		update_buffer(&gpu.buffers[m.vbuf - 1], raw_data(verts), u32(len(verts) * 4))
-		return {}
-	})
 	bind_main(vm, "g3d.load_obj", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		data := load_file(vm, a[0])
 		if data == nil do return load_failed(vm, a[0])
@@ -623,6 +625,7 @@ register_g3d :: proc(vm: ^loki.VM) {
 		}
 		draw_held()
 		update_buffer(&gpu.buffers[m.vbuf - 1], raw_data(verts), u32(len(verts) * 4))
+		measure(m, verts)
 		return {}
 	})
 	register_gltf(vm)
@@ -716,7 +719,7 @@ register_g3d :: proc(vm: ^loki.VM) {
 		u.to_world = g3d.to_world
 		SDL.PushGPUFragmentUniformData(gpu.cmd, 0, &u, size_of(u))
 		SDL.DrawGPUPrimitives(gpu.pass, 3, 1, 0, 0)
-		g3d.scene_dirty = true
+		g3d_lost()
 		return {}
 	})
 	bind_main(vm, "g3d.paint_sky", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -837,6 +840,14 @@ register_g3d :: proc(vm: ^loki.VM) {
 		draw_board(vm, a[0], a[1])
 		return {}
 	})
+	loki.vm_bind(vm, "g3d.stats", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		out := loki.vm_new_struct(vm, "g3d.Stats")
+		loki.struct_set(out, "drawn", loki.int_value(i64(g3d.drawn)))
+		loki.struct_set(out, "skipped", loki.int_value(i64(g3d.skipped)))
+		loki.struct_set(out, "triangles", loki.int_value(i64(g3d.triangles)))
+		g3d.drawn, g3d.skipped, g3d.triangles = 0, 0, 0
+		return out
+	}, thread_safe = false)
 	bind_main(vm, "g3d.sort", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if in_g3d(vm) do g3d.sorting = true
 		return {}
@@ -894,7 +905,11 @@ register_g3d :: proc(vm: ^loki.VM) {
 		}
 		m, c := &g3d.meshes[id - 1], &g3d.copies[many - 1]
 		sway, fade := max(num(a[3]), 0), max(num(a[4]), 0)
-		if c.count == 0 || !copies_seen(m, c, fade) do return {}
+		if c.count == 0 do return {}
+		if !copies_seen(m, c, fade) {
+			g3d.skipped += 1
+			return {}
+		}
 		draw_mesh(vm, m, Mat4(1), a[2], c, sway, fade)
 		return {}
 	})
@@ -1041,7 +1056,7 @@ g3d_open :: proc(view, proj: Mat4, eye: Vec3) {
 	}
 	d := linalg.normalize0(g3d.scene.light_dir.xyz)
 	g3d.scene.light_dir = {d.x, d.y, d.z, 0}
-	g3d.scene_dirty = true
+	g3d_lost()
 	clear_dynamic_array(&g3d.line_data)
 	clear_dynamic_array(&g3d.held)
 	g3d.sorting = false
@@ -1105,7 +1120,7 @@ draw_sky :: proc(vm: ^loki.VM) {
 	SDL.PushGPUFragmentUniformData(gpu.cmd, 0, &u, size_of(Sky_UBO))
 	bind_fragment_texture(0, g3d.around, true)
 	SDL.DrawGPUPrimitives(gpu.pass, 3, 1, 0, 0)
-	g3d.scene_dirty = true
+	g3d_lost()
 }
 
 @(private)
@@ -1199,6 +1214,10 @@ push_scene :: proc() {
 
 @(private)
 draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, copies: ^Copies_Data = nil, sway: f32 = 0, fade: f32 = 0, board: ^Board = nil) {
+	if copies == nil && !in_picture(g3d.viewproj * model, m.middle, m.half) {
+		g3d.skipped += 1
+		return
+	}
 	color := [4]f32{1, 1, 1, 1}
 	params := [4]f32{0, 0.3, 32, 0}
 	tex := gpu.white
@@ -1207,18 +1226,18 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, cop
 	wire := false
 	surface: Surface
 	if mat.kind == .Struct {
-		a := field_i(mat, "a")
+		a := int(loki.as_int(mat_v(mat, .a)))
 		color = {
-			f32(clamp(field_i(mat, "r"), 0, 255)) / 255,
-			f32(clamp(field_i(mat, "g"), 0, 255)) / 255,
-			f32(clamp(field_i(mat, "b"), 0, 255)) / 255,
+			f32(clamp(int(loki.as_int(mat_v(mat, .r))), 0, 255)) / 255,
+			f32(clamp(int(loki.as_int(mat_v(mat, .g))), 0, 255)) / 255,
+			f32(clamp(int(loki.as_int(mat_v(mat, .b))), 0, 255)) / 255,
 			f32(clamp(a, 0, 255)) / 255 if a != 0 else 1,
 		}
-		shininess := field_f(mat, "shininess")
-		params = {1 if field_b(mat, "unlit") else 0, field_f(mat, "specular"), shininess if shininess > 0 else 32, clamp(field_f(mat, "cut"), 0, 1)}
-		smooth = field_b(mat, "smooth")
-		wire = field_b(mat, "wireframe")
-		if t := field(mat, "texture"); t.kind == .Struct {
+		shininess := mat_f(mat, .shininess)
+		params = {1 if loki.as_bool(mat_v(mat, .unlit)) else 0, mat_f(mat, .specular), shininess if shininess > 0 else 32, clamp(mat_f(mat, .cut), 0, 1)}
+		smooth = loki.as_bool(mat_v(mat, .smooth))
+		wire = loki.as_bool(mat_v(mat, .wireframe))
+		if t := mat_v(mat, .texture); t.kind == .Struct {
 			tex = gpu_texture_of(vm, t)
 			clamped = gpu.clamped[handle_id(t)]
 			if tex == nil do return
@@ -1229,7 +1248,7 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, cop
 	} else if g3d.shadow != 0 || g3d.coat.a > 0 || g3d.wet.x > 0 {
 		surface, _ = surface_of(vm, mat, color, tex, false)
 	}
-	blends := !wire && (color.a < 1 || (mat.kind == .Struct && field_b(mat, "blend")))
+	blends := !wire && (color.a < 1 || (mat.kind == .Struct && loki.as_bool(mat_v(mat, .blend))))
 	if g3d.casting && (blends || wire) do return
 	d := Drawing{
 		vbuf = m.vbuf, ibuf = m.ibuf, indices = m.indices, count = 1,
@@ -1268,7 +1287,13 @@ draw_mesh :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, mat: loki.Value, cop
 submit_drawing :: proc(d: ^Drawing) -> bool {
 	p := pipeline_variant(d.pipeline, pass_samples())
 	if p == nil do return false
-	SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+	mu := Material_UBO{color = d.color, params = d.params}
+	same := g3d.bound.pipeline == p
+	if !same {
+		SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+		g3d.bound = {pipeline = p}
+		g3d.scene_dirty = true
+	}
 
 	if d.copies != 0 {
 		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &d.copies_u, size_of(Copies_UBO))
@@ -1276,13 +1301,17 @@ submit_drawing :: proc(d: ^Drawing) -> bool {
 		obj := Object_UBO{mvp = g3d.viewproj * d.place, model = d.model, normal = d.normal}
 		SDL.PushGPUVertexUniformData(gpu.cmd, 0, &obj, size_of(Object_UBO))
 	}
-	g3d.scene_dirty = true // uniforms are per pipeline bind in some backends: push again
 	push_scene()
-	mu := Material_UBO{color = d.color, params = d.params}
-	SDL.PushGPUFragmentUniformData(gpu.cmd, 1, &mu, size_of(Material_UBO))
+	if !same || g3d.bound.material != mu {
+		SDL.PushGPUFragmentUniformData(gpu.cmd, 1, &mu, size_of(Material_UBO))
+		g3d.bound.material = mu
+	}
 	bind_fragment_texture(0, d.tex, d.smooth, d.clamped)
 	if d.surface.used {
-		SDL.PushGPUFragmentUniformData(gpu.cmd, 2, &d.surface.data, size_of(Surface_UBO))
+		if !g3d.bound.surfaced || g3d.bound.surface != d.surface.data {
+			SDL.PushGPUFragmentUniformData(gpu.cmd, 2, &d.surface.data, size_of(Surface_UBO))
+			g3d.bound.surface, g3d.bound.surfaced = d.surface.data, true
+		}
 		bind_fragment_texture(1, d.surface.normal, d.smooth, d.surface.normal_clamped)
 		bind_fragment_texture(2, d.surface.glow, d.smooth, d.surface.glow_clamped)
 		bind_fragment_texture(3, d.around if d.around != nil else gpu.white, true)
@@ -1298,7 +1327,16 @@ submit_drawing :: proc(d: ^Drawing) -> bool {
 		SDL.BindGPUVertexBuffers(gpu.pass, 1, &places, 1)
 	}
 	SDL.DrawGPUIndexedPrimitives(gpu.pass, d.indices, d.count, 0, 0, 0)
+	g3d.drawn += 1
+	g3d.triangles += int(d.indices / 3) * int(d.count)
 	return true
+}
+
+// Something else drew in this pass, with a pipeline and uniforms of its own.
+@(private)
+g3d_lost :: proc() {
+	g3d.bound = {}
+	g3d.scene_dirty = true
 }
 
 // The see-through things that wait, from far to near. Also before anything of theirs is freed.
@@ -1454,6 +1492,11 @@ draw_water :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, w: loki.Value, time
 			primitive = .TRIANGLELIST, cull = .NONE, depth_test = true, depth_write = true, blend = 1,
 		})
 	}
+	high := max(field_f(w, "waves"), 0)
+	if !in_picture(g3d.viewproj * model, m.middle, m.half, high / max(min(linalg.length(model[0].xyz), linalg.length(model[1].xyz), linalg.length(model[2].xyz)), 0.0001)) {
+		g3d.skipped += 1
+		return
+	}
 	p := pipeline_variant(g3d.water, pass_samples())
 	if p == nil {
 		loki.vm_raise(vm, "g3d: %s", string(SDL.GetError()))
@@ -1462,7 +1505,7 @@ draw_water :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, w: loki.Value, time
 	SDL.BindGPUGraphicsPipeline(gpu.pass, p)
 	to := linalg.normalize0([2]f32{field_f(w, "to_x"), field_f(w, "to_z")})
 	if to == {} do to = {1, 0}
-	waves := [4]f32{max(field_f(w, "waves"), 0), or(field_f(w, "length"), 8), time, max(field_f(w, "depth"), 0)}
+	waves := [4]f32{high, or(field_f(w, "length"), 8), time, max(field_f(w, "depth"), 0)}
 	way := [4]f32{to.x, to.y, or(field_f(w, "speed"), 1), max(field_f(w, "ripples"), 0)}
 	v := Waves_UBO{view_projection = g3d.viewproj, model = model, waves = waves, way = way}
 	SDL.PushGPUVertexUniformData(gpu.cmd, 0, &v, size_of(Waves_UBO))
@@ -1496,7 +1539,9 @@ draw_water :: proc(vm: ^loki.VM, m: ^Mesh_Data, model: Mat4, w: loki.Value, time
 	ib := SDL.GPUBufferBinding{buffer = gpu.buffers[m.ibuf - 1].buf}
 	SDL.BindGPUIndexBuffer(gpu.pass, ib, ._32BIT)
 	SDL.DrawGPUIndexedPrimitives(gpu.pass, m.indices, 1, 0, 0, 0)
-	g3d.scene_dirty = true
+	g3d.drawn += 1
+	g3d.triangles += int(m.indices / 3)
+	g3d_lost()
 }
 
 // The same pipeline, with shaders/copies.vert and a buffer of places.
@@ -1522,23 +1567,67 @@ copies_pipeline :: proc(vm: ^loki.VM, plain: int) -> int {
 	return id
 }
 
-// Can any of them be in the picture? A ball around all of them against its four sides.
+// Can any of them be in the picture?
 @(private)
 copies_seen :: proc(m: ^Mesh_Data, c: ^Copies_Data, fade: f32) -> bool {
-	middle := (c.low + c.high) / 2
-	reach := linalg.length(c.high - c.low) / 2 + m.reach * c.size
-	if fade > 0 && linalg.length(middle - g3d.watcher) - reach > fade do return false
-	v := g3d.viewproj
-	at := [4]f32{middle.x, middle.y, middle.z, 1}
-	last := [4]f32{v[3, 0], v[3, 1], v[3, 2], v[3, 3]}
-	for i in 0 ..< 2 {
-		row := [4]f32{v[i, 0], v[i, 1], v[i, 2], v[i, 3]}
-		for side in ([2][4]f32{last + row, last - row}) {
-			if linalg.dot(side, at) < -reach * linalg.length(side.xyz) do return false
-		}
-	}
-	return true
+	middle, half := (c.low + c.high) / 2, (c.high - c.low) / 2
+	reach := m.reach * c.size
+	if fade > 0 && linalg.length(middle - g3d.watcher) - linalg.length(half) - reach > fade do return false
+	return in_picture(g3d.viewproj, middle, half, reach)
 }
+
+// Can a box be in the picture, or, in a pass of begin_shadow, throw a shadow into it? `to_clip`: from where
+// the box is to clip space. `more`: so much larger is it on all sides. What is nearer than the near plane or
+// beyond the far one counts too, as both are drawn; only a mirror cuts off what is in front of it.
+@(private)
+in_picture :: proc(to_clip: Mat4, middle, half: Vec3, more: f32 = 0) -> bool {
+	outside :: proc(side: [4]f32, middle, half: Vec3, more: f32) -> bool {
+		reach := abs(side.x) * half.x + abs(side.y) * half.y + abs(side.z) * half.z
+		if more > 0 do reach += linalg.length(side.xyz) * more
+		away := side.x * middle.x + side.y * middle.y + side.z * middle.z + side.w
+		return away + reach < 0
+	}
+	m := to_clip
+	last := [4]f32{m[3, 0], m[3, 1], m[3, 2], m[3, 3]}
+	if outside(last, middle, half, more) do return false // behind the eye
+	for i in 0 ..< 2 {
+		row := [4]f32{m[i, 0], m[i, 1], m[i, 2], m[i, 3]}
+		if outside(last + row, middle, half, more) || outside(last - row, middle, half, more) do return false
+	}
+	return !g3d.cuts || !outside({m[2, 0], m[2, 1], m[2, 2], m[2, 3]}, middle, half, more)
+}
+
+// Where the fields of a class of this module are, by name, looked up once: materials and transforms are read
+// for every draw call. The members of E are the names of the fields.
+@(private)
+Reader :: struct($E: typeid) {
+	type: ^loki.Type,
+	at:   [E]int,
+}
+@(private)
+Material_Field :: enum {
+	r, g, b, a, unlit, texture, smooth, specular, shininess, wireframe,
+	normal_map, bump, glow_map, glow, reflect, blur, mirror, slide_u, slide_v,
+	cut, blend, bare, fade_from, fade_to, rim,
+}
+@(private)
+Transform_Field :: enum { x, y, z, yaw, pitch, roll, scale, sx, sy, sz }
+
+@(private)
+read :: proc(r: ^Reader($E), v: loki.Value, f: E) -> loki.Value {
+	if v.kind != .Struct do return {}
+	o := (^loki.Struct_Obj)(v.obj)
+	if o.type != r.type {
+		for name in E do r.at[name] = loki.field_index(o.type, reflect.enum_string(name))
+		r.type = o.type
+	}
+	at := r.at[f]
+	return o.fields[at] if at >= 0 && at < len(o.fields) else {}
+}
+@(private)
+mat_v :: proc(m: loki.Value, f: Material_Field) -> loki.Value { return read(&g3d.materials, m, f) }
+@(private)
+mat_f :: proc(m: loki.Value, f: Material_Field) -> f32 { return f32(loki.as_float(mat_v(m, f))) }
 
 // The part of a material that needs shaders/surface.frag.
 @(private)
@@ -1552,21 +1641,21 @@ Surface :: struct {
 // Not ok: nothing is to be drawn.
 @(private)
 surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUTexture, unlit: bool) -> (s: Surface, ok: bool) {
-	normal, glow, mirror := field(mat, "normal_map"), field(mat, "glow_map"), field(mat, "mirror")
-	shine, reflects := field_f(mat, "glow"), clamp(field_f(mat, "reflect"), 0, 1)
+	normal, glow, mirror := mat_v(mat, .normal_map), mat_v(mat, .glow_map), mat_v(mat, .mirror)
+	shine, reflects := mat_f(mat, .glow), clamp(mat_f(mat, .reflect), 0, 1)
 	if mirror.kind == .Struct && gpu.targets[gpu.pass_target - 1].texture_id == handle_id(mirror) do return {}, false // the mirror, in its own picture
 	s.shadow = g3d.shadow != 0 && !unlit && gpu.targets[g3d.shadow - 1].shadow // not if it was freed
-	covered := 1 - clamp(field_f(mat, "bare"), 0, 1)
+	covered := 1 - clamp(mat_f(mat, .bare), 0, 1)
 	if unlit do covered = 0
 	coated, soaked := g3d.coat.a * covered, g3d.wet.x * covered
-	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || field_f(mat, "fade_to") > 0 || (field_f(mat, "rim") > 0 && !unlit)
+	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || mat_f(mat, .fade_to) > 0 || (mat_f(mat, .rim) > 0 && !unlit)
 	if !s.used do return s, true
 
 	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
 	if normal.kind == .Struct {
 		s.normal = gpu_texture_of(vm, normal)
 		s.normal_clamped = gpu.clamped[handle_id(normal)]
-		bump := field_f(mat, "bump")
+		bump := mat_f(mat, .bump)
 		s.data.maps.x = bump if bump != 0 else 1
 	}
 	if glow.kind == .Struct {
@@ -1581,8 +1670,8 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	s.data.maps.y = reflects
 	s.data.coat, s.data.coat_on = g3d.coat, g3d.coat_on
 	s.data.coat.a = coated
-	s.data.wet = {soaked, g3d.wet.y, g3d.wet.z, field_f(mat, "fade_to")}
-	s.data.maps.z = clamp(field_f(mat, "blur"), 0, 1)
+	s.data.wet = {soaked, g3d.wet.y, g3d.wet.z, mat_f(mat, .fade_to)}
+	s.data.maps.z = clamp(mat_f(mat, .blur), 0, 1)
 	if mirror.kind == .Struct && reflects > 0 {
 		s.mirror = gpu_texture_of(vm, mirror)
 		t := &gpu.targets[gpu.pass_target - 1]
@@ -1590,12 +1679,12 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 	}
 	if s.normal == nil || s.glow == nil || s.mirror == nil do return s, false
 
-	u, v := field_f(mat, "slide_u"), field_f(mat, "slide_v")
-	s.data.slide = {u, v, 1 if u != 0 || v != 0 else 0, field_f(mat, "fade_from")}
+	u, v := mat_f(mat, .slide_u), mat_f(mat, .slide_v)
+	s.data.slide = {u, v, 1 if u != 0 || v != 0 else 0, mat_f(mat, .fade_from)}
 	s.data.sky = g3d.sky_color
 	s.data.sky.w = g3d.around_strength if g3d.around != nil else 0
 	s.data.ground = g3d.scene.ambient * 0.5
-	s.data.ground.w = field_f(mat, "rim")
+	s.data.ground.w = mat_f(mat, .rim)
 	if s.shadow {
 		t := &gpu.targets[g3d.shadow - 1]
 		pixel := 1 / f32(t.w)
@@ -1672,6 +1761,7 @@ draw_lines :: proc() {
 	bind_fragment_texture(0, gpu.white, false)
 	bind_vertex_buffer(buf)
 	SDL.DrawGPUPrimitives(gpu.pass, u32(len(g3d.line_data) / FLOATS_PER_VERTEX), 1, 0, 0)
+	g3d_lost()
 }
 
 // --- matrices ----------------------------------------------------------------------------------------
@@ -1774,17 +1864,17 @@ angles_facing :: proc(dir, up: Vec3) -> (yaw, pitch, roll: f32) {
 @(private)
 transform_matrix :: proc(t: loki.Value) -> Mat4 {
 	if t.kind != .Struct do return Mat4(1)
-	s := field_f(t, "scale")
+	s := num(read(&g3d.transforms, t, .scale))
 	if s == 0 do s = 1
-	scale := Vec3{field_f(t, "sx"), field_f(t, "sy"), field_f(t, "sz")}
+	scale := Vec3{num(read(&g3d.transforms, t, .sx)), num(read(&g3d.transforms, t, .sy)), num(read(&g3d.transforms, t, .sz))}
 	for &c in scale {
 		if c == 0 do c = s
 	}
-	r := rotation(math.to_radians(field_f(t, "yaw")), math.to_radians(field_f(t, "pitch")), math.to_radians(field_f(t, "roll")))
+	r := rotation(math.to_radians(num(read(&g3d.transforms, t, .yaw))), math.to_radians(num(read(&g3d.transforms, t, .pitch))), math.to_radians(num(read(&g3d.transforms, t, .roll))))
 	m := r * Mat4{scale.x, 0, 0, 0,  0, scale.y, 0, 0,  0, 0, scale.z, 0,  0, 0, 0, 1}
-	m[0, 3] = field_f(t, "x")
-	m[1, 3] = field_f(t, "y")
-	m[2, 3] = field_f(t, "z")
+	m[0, 3] = num(read(&g3d.transforms, t, .x))
+	m[1, 3] = num(read(&g3d.transforms, t, .y))
+	m[2, 3] = num(read(&g3d.transforms, t, .z))
 	return m
 }
 
@@ -2170,16 +2260,23 @@ mesh_handle :: proc(vm: ^loki.VM, b: Builder) -> loki.Value {
 	return v
 }
 
+// How large it is, for what asks whether it is in the picture.
 @(private)
-add_mesh :: proc(b: Builder) -> int {
-	m := Mesh_Data{used = true, indices = u32(len(b.idx)), vertex_count = u32(len(b.verts) / FLOATS_PER_VERTEX)}
+measure :: proc(m: ^Mesh_Data, verts: []f32) {
+	m.reach, m.top = 0, 0
 	low, high := Vec3(1e30), Vec3(-1e30)
-	for i := 0; i < len(b.verts); i += FLOATS_PER_VERTEX {
-		at := Vec3{b.verts[i], b.verts[i + 1], b.verts[i + 2]}
+	for i := 0; i < len(verts); i += FLOATS_PER_VERTEX {
+		at := Vec3{verts[i], verts[i + 1], verts[i + 2]}
 		m.reach, m.top = max(m.reach, linalg.length(at)), max(m.top, at.y)
 		low, high = linalg.min(low, at), linalg.max(high, at)
 	}
-	m.middle = (low + high) / 2
+	m.middle, m.half = (low + high) / 2, (high - low) / 2
+}
+
+@(private)
+add_mesh :: proc(b: Builder) -> int {
+	m := Mesh_Data{used = true, indices = u32(len(b.idx)), vertex_count = u32(len(b.verts) / FLOATS_PER_VERTEX)}
+	measure(&m, b.verts[:])
 	m.vbuf = create_buffer({.VERTEX}, raw_data(b.verts), u32(len(b.verts) * 4))
 	m.ibuf = create_buffer({.INDEX}, raw_data(b.idx), u32(len(b.idx) * 4))
 	for x, i in g3d.meshes {

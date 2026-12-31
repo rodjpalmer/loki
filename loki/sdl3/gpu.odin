@@ -520,18 +520,21 @@ register_gpu :: proc(vm: ^loki.VM) {
 			return {}
 		}
 		SDL.BindGPUGraphicsPipeline(gpu.pass, p)
+		g3d_lost()
 		return {}
 	})
 	bind_main(vm, "gpu.vertex_uniforms", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if !in_pass(vm) do return {}
 		data := floats_of(a[1])
 		if len(data) > 0 do SDL.PushGPUVertexUniformData(gpu.cmd, u32(max(a[0].i, 0)), raw_data(data), u32(len(data) * 4))
+		g3d_lost()
 		return {}
 	})
 	bind_main(vm, "gpu.fragment_uniforms", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		if !in_pass(vm) do return {}
 		data := floats_of(a[1])
 		if len(data) > 0 do SDL.PushGPUFragmentUniformData(gpu.cmd, u32(max(a[0].i, 0)), raw_data(data), u32(len(data) * 4))
+		g3d_lost()
 		return {}
 	})
 	bind_main(vm, "gpu.texture", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {

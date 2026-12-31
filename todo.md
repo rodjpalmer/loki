@@ -374,6 +374,12 @@ The formatter is done; only the plugin (`tools/vscode-loki`) is missing. It has 
 
 Real places as game worlds that work offline, from open data. Done: `std:earth/geo`, `std:earth/tiles`, `std:earth/terrain`, `std:earth/places` and `std:earth/slippy`, with `apps/atlas`; the files of [`std:earth/region`](doc/API/media/regions.md) with heights, land cover, water, streams, roads, buildings, places, trees, hedges, plants, climate, rock and a picture from space, and `apps/geofetch`, which makes them. Next, in this order:
 
+0. [ ] **Real land faster.** `sdl:g3d` skips what is off screen and draws cheaper since December 2026 (Torndirrup: 30 to 21 ms a frame). It is draw calls that cost, about 2,000 a frame there, not pixels: half the pixels save 2 ms, no MSAA 1 ms, no shadows 1 to 2 ms, so baking light isn't worth it. Left, the best first:
+   - **Water in few pieces.** Every square of land draws its own (`horizon.draw_water`, `draw_stand_water`, `draw_lakes`): over 700 draw calls by the sea. Join those of a level into one mesh for each far tile.
+   - **A cheaper mirror.** It draws all the far land again, 5 to 8 ms. Only near land and big shapes in it, and no mirror at all when no water is in the picture (`find_lake` only looks at the chunks).
+   - **Far land baked into blocks.** `horizon.stands` has a mesh for each square of 64 units, up to 600. The worker could join 4x4 of them, and keep the finished meshes in `state`, so that a second visit loads at once.
+   - **Animals as copies:** `growth.draw_herds` has a draw call for each animal; one `g3d.copies` for each pose and herd instead. 1 to 2 ms in random biomes.
+   - `gpu_texture_of` asks SDL for a property for every texture of every draw call; it could be remembered with the texture.
 1. [ ] **More for real land in `apps/fly`,** which flies over any region of `std:earth/region` at 5 m a unit: bridges by the `level` of a road, roofs by their kind, sounds of the place (cow bells, birds by their kind, towns), a page to choose and fetch a place in the game itself, `lights` in towns at night.
 2. [ ] **Roads, houses and water as meshes, for every game:** `apps/fly/settle.loki` builds them for its own chunks. What a second game needs too goes into a module of `std`.
 3. [ ] **From plants to models:** families choose presets of `std:life/foliage` (`Pinaceae`: pine, `Arecaceae`: palm), the kinds of `cover` a set of `std:art/shiny`. Birds, frogs and insects by region for the sounds: the layer `animals` has them.

@@ -249,7 +249,7 @@ draw_particles :: proc(vm: ^loki.VM, p: loki.Value, u: ^Particles_UBO, default_c
 	SDL.BindGPUGraphicsPipeline(gpu.pass, pipeline)
 	SDL.PushGPUVertexUniformData(gpu.cmd, 0, u, size_of(Particles_UBO))
 	SDL.DrawGPUPrimitives(gpu.pass, 6, u32(min(count, 1_000_000)), 0, 0)
-	g3d.scene_dirty = true
+	g3d_lost()
 }
 
 // --- the finished picture --------------------------------------------------------------------------
