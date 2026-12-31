@@ -1,5 +1,6 @@
 import "loki:math";
 import "loki:texture";
+import "std:strings";
 import "std:vec3";
 import "std:life/fauna";
 import "std:life/fauna_genes";
@@ -366,4 +367,94 @@ test "dramatic silhouettes: spikes, sails, plates, frills, back wings, tail weap
     assert(crests >= 8, "expected random_wild to frequently add dorsal crests");
     assert(tips >= 6, "expected random_wild to frequently add tail weapons");
     assert(extremes >= 10, "expected random_wild to strongly favor extreme limbs/necks");
+}
+
+test "a cut in the third chromosome keeps the first two of a" {
+    fauna_genes.Genome wolf = fauna_genes.preset("wolf");
+    fauna_genes.Genome shark = fauna_genes.preset("shark");
+    for (int at : [128, 140, 191]) {
+        fauna_genes.Genome g = fauna_genes.crossover_point(wolf, shark, at);
+        assert(g.body == wolf.body && g.coat == wolf.coat, string(at));
+    }
+    assert(fauna_genes.crossover_point(wolf, shark, 192) == wolf && fauna_genes.crossover_point(wolf, shark, 0) == shark);
+}
+
+// y is x, give or take
+void near(string what, float x, float y, float most) {
+    if (x > 0.0) assert(abs(y / x - 1.0) <= most, format("{} is {:.2f}, not {:.2f}", what, y, x));
+}
+
+test "a preset as a genome is still about the same size" {
+    for (string name : fauna_genes.preset_names()) {
+        fauna.Spec a = fauna.spec_by_name(name, 1, 0);
+        fauna.Spec b = fauna_genes.to_spec(fauna_genes.preset(name));
+        near(name + " length", a.length, b.length, 0.06);
+        near(name + " height", a.height, b.height, 0.08);
+        near(name + " width", a.width, b.width, 0.08);
+        near(name + " head", a.head_size, b.head_size, 0.15);
+        near(name + " snout", a.snout_len, b.snout_len, 0.25);
+        near(name + " legs", a.leg_thickness, b.leg_thickness, 0.10);
+        near(name + " wings", a.wingspan, b.wingspan, 0.10);
+        if (a.plan == .Avian) assert(b.tail_len > 0.8 && b.tail_len < 1.3 && b.height < a.length * 0.5, name);
+        if (a.plan == .Aquatic) assert(b.fin_scale > 0.85 && b.fin_scale < 1.15, name + string(b.fin_scale));
+    }
+    // front and hind legs of their own
+    fauna.Spec giraffe = fauna.spec_by_name("horse", 1, 0) with { front_leg_scale = 1.4, hind_leg_scale = 0.84 };
+    assert(fauna_genes.to_spec(fauna_genes.from_spec(giraffe)).front_leg_scale == 1.4);
+}
+
+test "nobody does what its body can't" {
+    math.Rng rng = math.rng(12);
+    for (int i = 0; i < 300; i++) {
+        fauna_genes.Genome g = fauna_genes.random(rng);
+        fauna.BodyPlan plan = fauna_genes.to_spec(g).plan;
+        fauna.Behavior b = fauna_genes.default_behavior(g);
+        assert(b != .Flee);
+        assert((b == .Swim) == (plan == .Aquatic));
+        if (b == .Flock || b == .Perch) assert(plan == .Avian);
+    }
+}
+
+test "the same key means the same texture" {
+    fauna_genes.Genome wolf = fauna_genes.preset("wolf");
+    fauna_genes.CoatGenes c = fauna_genes.decode_coat(wolf.coat) with { surface = 10, primary_hue = 3, primary_val = 5 };
+    fauna_genes.Genome red = wolf with { coat = fauna_genes.encode_coat(c) };
+    fauna_genes.Genome blue = wolf with { coat = fauna_genes.encode_coat(c with { primary_hue = 20 }) };
+    assert(fauna_genes.texture_key(red) != fauna_genes.texture_key(blue), "armoured scales have the colour in the texture");
+    fauna_genes.Genome dyed = wolf with { coat = fauna_genes.encode_coat(fauna_genes.decode_coat(wolf.coat) with { primary_hue = 20 }) };
+    assert(fauna_genes.texture_key(wolf) == fauna_genes.texture_key(dyed), "fur has not");
+}
+
+test "a cow has horns to speak of" {
+    assert(strings.contains(fauna_genes.describe(fauna_genes.preset("cow")), "horned"));
+}
+
+u64 sum;
+
+void eat(fauna_genes.Genome g) {
+    for (u64 x : [g.body, g.coat, g.behavior]) sum = ((sum << 5) | (sum >> 59)) ^ (x * u64(1099511628211));
+}
+
+string total() {
+    string s = format("{:016X}", sum);
+    sum = 0;
+    return s;
+}
+
+// A seed is a promise: the same animals tomorrow, with the JIT, without, and from loki-tp. If this
+// fails, seeds now give others. If that is wanted, put the new numbers here.
+test "seeds give what they always gave" {
+    math.Rng r = math.rng(5);
+    for (int i = 0; i < 100; i++) eat(fauna_genes.random(r, i % 8 - 1, i % 2 == 0));
+    string random = total();
+    for (int i = 0; i < 100; i++) eat(fauna_genes.random_wild(r, i % 8 - 1, i % 2 == 0));
+    string wild = total();
+    for (int i = 0; i < 100; i++) eat(fauna_genes.crossover(fauna_genes.random(r), fauna_genes.random(r), r, i % 3 != 0));
+    string crossed = total();
+    for (int i = 0; i < 200; i++) eat(fauna_genes.mutate(fauna_genes.random(r), r, i % 7 * 0.15, i % 2 == 0, i % 4 < 2, i % 5 * 0.25));
+    string mutated = total();
+    for (string name : fauna_genes.preset_names()) eat(fauna_genes.preset(name));
+    string presets = total();
+    string all = random + " " + wild + " " + crossed + " " + mutated + " " + presets;
+    assert(all == "3830C3615C85CEAC A7A2450608625556 3D640152D5186FDA 6F47A03FCA5DF25F 3D3412C5B6E96EA2", all);
 }

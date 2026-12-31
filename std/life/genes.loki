@@ -157,10 +157,11 @@ u64 mutate(Locus[] t, u64 c, math.Rng rng, Drift d) {
             v = rng.next_int(0, d.exotic ? l.top : l.plain);
         } else if (l.kind == .Flags) {
             v = int(u64(v) ^ (u64(1) << rng.next_int(0, d.exotic ? l.top : l.plain)));
-        } else if (drama > 0.0 && rng.next_float() < drama) {
+        } else if (l.kind == .Amount && drama > 0.0 && rng.next_float() < drama) {
             v = extreme(rng, l.most);
         } else if (rng.next_float() < 0.75) {
-            v = clampi(v + (rng.next_bool() ? 1 : -1), 0, l.most);
+            v += rng.next_bool() ? 1 : -1;
+            v = l.kind == .Wheel ? v & l.most : clampi(v, 0, l.most);
         } else {
             v = rng.next_int(0, l.most);
         }

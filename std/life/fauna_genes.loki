@@ -100,7 +100,7 @@ struct CoatGenes {
 
 // The 18 genes of `behavior`.
 struct BehaviorGenes {
-    @bits(3) @choice(5) int base_behavior;     // 0..2   0..5 exact fauna.Behavior; 6..7 plan default
+    @bits(3) @choice(5) int base_behavior;     // 0..2   0..5 exact fauna.Behavior, if the body can; 6..7 plan default
     @bits(4)            int speed_gene;        // 3..6   0.55..1.65
     @bits(4)            int agility;           // 7..10  0.55..1.70
     @bits(4)            int boldness;          // 11..14 0.0..1.0
@@ -249,9 +249,25 @@ int tail_tip_to_gene(fauna.TailTip t) {
     return slices.index_of(TAIL_TIPS, t);
 }
 
+// The sizes of each body plan, in metres, which its genes multiply
+struct Build {
+    float length, height, width, head, snout, tail, tail_radius, leg;
+}
+const Build[] BUILDS = [
+    Build{.length = 1.35, .height = 0.88, .width = 0.44, .head = 0.30, .snout = 0.72, .tail = 0.90, .tail_radius = 0.056, .leg = 0.054},
+    Build{.length = 0.50, .height = 0.36, .width = 0.24, .head = 0.19, .tail = 1.00, .leg = 0.025},     // tail: times the usual one
+    Build{.length = 1.25, .height = 0.30, .width = 0.24, .snout = 1.00},
+    Build{.length = 1.15, .height = 0.28, .width = 0.30, .head = 0.26, .snout = 0.72, .leg = 0.044},
+    Build{.length = 1.55, .height = 0.14, .width = 0.14},
+    Build{.length = 0.65, .height = 0.48, .width = 0.34, .leg = 0.021}
+];
+const float WINGSPAN = 1.38;
+
 // Front and hind legs, from high shoulders to a hopper
 const float[] FRONT_LEGS = [1.65, 1.40, 1.18, 1.00, 0.90, 0.78, 0.64, 0.52];
 const float[] HIND_LEGS = [0.72, 0.84, 0.94, 1.00, 1.14, 1.32, 1.50, 1.68];
+// The legs of a bird next to its wings, from a robin to a crane
+const float[] BIRD_LEGS = [0.42, 0.55, 0.75, 1.00, 1.15, 1.30, 1.45, 1.60];
 
 fauna.Pattern pattern_from_gene(int raw) {
     return fauna.Pattern(raw & 7);
@@ -341,21 +357,17 @@ const float[] PATTERN_SCALES = [0.60, 1.00, 1.50, 2.10];
 const float[] PATTERN_CONTRASTS = [0.50, 0.85, 1.00, 1.30];
 const float[] EFFECT_COVERS = [0.18, 0.32, 0.48, 0.68];
 
+// What the body can't do turns into what its kind does: only birds fly in flocks and perch, only fish
+// swim, and all fish do. Fleeing is no way to live either, just an answer to a threat.
 fauna.Behavior behavior_from_gene(int raw, int plan_id) {
+    int plan = resolve_plan_id(plan_id);
+    if (plan == 2) return fauna.Behavior.Swim;
     switch (raw) {
         case 0: return fauna.Behavior.Graze;
         case 1: return fauna.Behavior.Wander;
-        case 2: return fauna.Behavior.Flock;
-        case 3: return fauna.Behavior.Swim;
-        case 4: return fauna.Behavior.Perch;
-        case 5: return fauna.Behavior.Flee;
+        case 4: if (plan == 1) return fauna.Behavior.Perch;
     }
-    switch (resolve_plan_id(plan_id)) {
-        case 1: return fauna.Behavior.Flock;
-        case 2: return fauna.Behavior.Swim;
-        default: return fauna.Behavior.Wander;
-    }
-    return fauna.Behavior.Wander;
+    return plan == 1 ? fauna.Behavior.Flock : fauna.Behavior.Wander;
 }
 
 Diet diet_from_gene(int raw) {
@@ -501,59 +513,41 @@ fauna.Spec to_spec(Genome g, int lod = 0, string name = "") {
         .tail_tip = ttip
     };
 
+    Build m = BUILDS[plan_id];
+    spec.length = m.length * sc * lr;
+    spec.height = m.height * sc * ll;
+    spec.width = m.width * sc * bk;
+    spec.head_size = m.head * sc * hr;
+    spec.snout_len = m.snout * sn;
+    spec.tail_len = m.tail * tl;
+    spec.tail_radius = m.tail_radius * sc * tt;
+    spec.leg_thickness = m.leg * sc * lt;
     switch (plan_id) {
         case 0: // Quadruped
-            spec.length = 1.35 * sc * lr;
-            spec.height = 0.88 * sc * ll;
-            spec.width = 0.44 * sc * bk;
             spec.neck_len = 1.00 * nr;
-            spec.head_size = 0.30 * sc * hr;
-            spec.snout_len = 0.72 * sn;
-            spec.tail_len = 0.90 * tl;
-            spec.tail_radius = 0.056 * sc * tt;
-            spec.leg_thickness = 0.054 * sc * lt;
             spec.ears = ear_from_gene(b.ears);
             spec.horns = horn_from_gene(b.horns);
             spec.hooves = b.hooves != 0;
             spec.mane = dc == fauna.DorsalCrest.Mane;
         case 1: // Avian
-            spec.length = 0.50 * sc * lr;
-            spec.height = 0.36 * sc * clamp(ll, 0.45, 2.2);
-            spec.width = 0.24 * sc * bk;
-            spec.head_size = 0.19 * sc * hr;
-            spec.wingspan = 1.38 * sc * ll;
-            spec.tail_len = 0.55 * tl;
-            spec.leg_thickness = 0.025 * sc * lt;
+            spec.height = m.height * sc * clamp(ll, 0.45, 2.2) * BIRD_LEGS[b.limb_asym];
+            spec.wingspan = WINGSPAN * sc * ll;
             spec.hooked_beak = b.hooked_beak != 0;
         case 2: // Aquatic
-            spec.length = 1.25 * sc * lr;
-            spec.height = 0.30 * sc * bk;
-            spec.width = 0.24 * sc * bk;
-            spec.snout_len = 1.0 * clamp(sn, 0.65, 2.5);
+            spec.height = m.height * sc * bk;
+            spec.snout_len = clamp(spec.snout_len, 0.65, 2.5);
             spec.fin_scale = clamp(0.65 + (ll * 0.65) + (float(b.limb_asym) / 7.0) * 0.65, 0.5, 2.6);
             spec.dorsal_fin = b.dorsal_fin != 0;
             spec.spine_segments = spine_segs_from_gene(b.spine_segments);
         case 3: // Sprawling (4-leg reptile)
-            spec.length = 1.15 * sc * lr;
-            spec.height = 0.28 * sc * ll;
-            spec.width = 0.30 * sc * bk;
             spec.neck_len = 1.00 * nr;
-            spec.head_size = 0.26 * sc * hr;
-            spec.snout_len = 0.72 * sn;
-            spec.leg_thickness = 0.044 * sc * lt;
             spec.scutes = b.scutes != 0;
             spec.leg_pairs = 2;
         case 4: // Serpent (legless)
-            spec.length = 1.55 * sc * lr;
-            spec.height = 0.14 * sc * bk;
-            spec.width = 0.14 * sc * bk;
+            spec.height = m.height * sc * bk;
             spec.leg_pairs = 0;
             spec.spine_segments = spine_segs_from_gene(b.spine_segments);
         case 5: // Arthropod
-            spec.length = 0.65 * sc * lr;
-            spec.height = 0.48 * sc * ll;
-            spec.width = 0.34 * sc * bk;
-            spec.leg_thickness = 0.021 * sc * lt;
             spec.mandibles = b.mandibles != 0;
             spec.elytra = b.elytra != 0;
             spec.leg_pairs = leg_pairs_from_gene(b.leg_pairs);
@@ -566,72 +560,79 @@ fauna.Animal build(Genome g, int lod = 0) {
     return fauna.build(to_spec(g, lod));
 }
 
-// Quantizes any fauna.Spec into its closest 3-chromosome Genome.
+// How many times the usual size. 1 if the spec or the body plan says nothing
+float times(float x, float usual) {
+    return x > 0.0 && usual > 0.0 ? x / usual : 1.0;
+}
+
+// The genome nearest to any fauna.Spec: to_spec gives about the same animal again. What the spec
+// leaves out (0) is as usual for its body plan.
 Genome from_spec(fauna.Spec spec) {
-    int plan_id = 0;
-    float base_len = 1.35;
-    float base_h = 0.88;
-    float base_w = 0.44;
-    float base_head = 0.30;
-    float base_lt = 0.054;
-    float base_sn = 0.72;
-    float base_tl = 0.90;
-    float base_tt = 0.056;
-    float sc = 1.0;
+    int plan_id = spec.plan == .Sprawling && spec.leg_pairs == 0 ? 4 : [0, 1, 2, 3, 5][int(spec.plan)];
+    Build m = BUILDS[plan_id];
 
-    switch (spec.plan) {
-        case fauna.BodyPlan.Quadruped:
-            plan_id = 0;
-            sc = clamp(spec.length / 1.35, 0.40, 1.85);
-            base_len = 1.35; base_h = 0.88; base_w = 0.44; base_head = 0.30; base_lt = 0.054;
-            base_sn = 0.72; base_tl = 0.90; base_tt = 0.056;
-        case fauna.BodyPlan.Avian:
-            plan_id = 1;
-            sc = clamp(spec.length / 0.50, 0.40, 1.85);
-            base_len = 0.50; base_h = 0.36; base_w = 0.24; base_head = 0.19; base_lt = 0.04;
-            base_sn = 0.72; base_tl = 0.55; base_tt = 0.04;
-        case fauna.BodyPlan.Aquatic:
-            plan_id = 2;
-            sc = clamp(spec.length / 1.25, 0.40, 1.85);
-            base_len = 1.25; base_h = 0.30; base_w = 0.24; base_head = 0.22; base_lt = 0.04;
-            base_sn = 0.72; base_tl = 0.80; base_tt = 0.04;
-        case fauna.BodyPlan.Sprawling:
-            if (spec.leg_pairs == 0) {
-                plan_id = 4;
-                sc = clamp(spec.length / 1.55, 0.40, 1.85);
-                base_len = 1.55; base_h = 0.14; base_w = 0.14; base_head = 0.16; base_lt = 0.03;
-            } else {
-                plan_id = 3;
-                sc = clamp(spec.length / 1.15, 0.40, 1.85);
-                base_len = 1.15; base_h = 0.28; base_w = 0.30; base_head = 0.26; base_lt = 0.044;
-            }
-        case fauna.BodyPlan.Arthropod:
-            plan_id = 5;
-            sc = clamp(spec.length / 0.65, 0.40, 1.85);
-            base_len = 0.65; base_h = 0.48; base_w = 0.34; base_head = 0.18; base_lt = 0.021;
+    // Length has two genes. The pair that comes nearest, with the ratio near 1
+    int scale = 0;
+    int ratio = 0;
+    float least = 1e9;
+    for (int i = 0; i < 16; i++) {
+        float len = times(spec.length, m.length) / genes.span(i, 15, 0.42, 1.95);
+        int g = genes.nearest(len, 0.55, 1.85, 7);
+        float got = genes.span(g, 7, 0.55, 1.85);
+        float off = abs(got / len - 1.0) + abs(got - 1.0) * 0.25;
+        if (off < least) {
+            least = off;
+            scale = i;
+            ratio = g;
+        }
     }
+    float sc = genes.span(scale, 15, 0.42, 1.95);
 
-    float limb_ratio = plan_id == 1
-        ? spec.wingspan / max(0.05, 1.38 * sc)
-        : spec.height / max(0.05, base_h * sc);
+    // Legs, or what a plan has in their place
+    float limb = times(spec.height, m.height * sc);
+    int asym = 3;
+    switch (plan_id) {
+        case 0, 3:
+            float front = times(spec.front_leg_scale, 1.0);
+            float hind = times(spec.hind_leg_scale, 1.0);
+            least = 1e9;
+            for (int i = 0; i < 8; i++) {
+                float off = abs(front - FRONT_LEGS[i]) + abs(hind - HIND_LEGS[i]);
+                if (off < least) {
+                    least = off;
+                    asym = i;
+                }
+            }
+        case 1:
+            limb = times(spec.wingspan, WINGSPAN * sc);
+            asym = 0;
+            if (spec.height > 0.0) {
+                float legs = spec.height / (m.height * sc * clamp(limb, 0.45, 2.2));
+                for (int i = 1; i < 8; i++) if (abs(legs - BIRD_LEGS[i]) < abs(legs - BIRD_LEGS[asym])) asym = i;
+            }
+        case 2:
+            float fins = times(spec.fin_scale, 1.0) - 0.65;
+            asym = fins < 0.9 ? 0 : fins < 1.6 ? 3 : 7;
+            limb = fins / 0.65 - float(asym) / 7.0;
+    }
 
     BodyGenes bg = BodyGenes{
         .body_plan = plan_id,
-        .scale = genes.nearest(sc, 0.42, 1.95, 15),
-        .length_ratio = genes.nearest(spec.length / max(0.05, base_len * sc), 0.55, 1.85, 7),
-        .bulk = genes.nearest(spec.width / max(0.05, base_w * sc), 0.42, 2.05, 15),
-        .limb_len = genes.nearest(limb_ratio, 0.38, 2.25, 15),
-        .limb_thick = genes.nearest(spec.leg_thickness > 0.0 ? spec.leg_thickness / max(0.005, base_lt * sc) : 1.0, 0.38, 2.15, 15),
-        .limb_asym = 3,
-        .neck_ratio = genes.nearest(spec.neck_len > 0.0 ? spec.neck_len : 1.0, 0.42, 2.65, 7),
-        .head_ratio = genes.nearest(spec.head_size > 0.0 ? spec.head_size / max(0.05, base_head * sc) : 1.0, 0.45, 2.05, 7),
-        .snout_len = genes.nearest(spec.snout_len > 0.0 ? spec.snout_len : base_sn, 0.20, 2.15, 7),
-        .tail_len = genes.nearest(spec.tail_len > 0.0 ? spec.tail_len : base_tl, 0.15, 2.35, 7),
-        .tail_thick = genes.nearest(spec.tail_radius > 0.0 ? spec.tail_radius / max(0.005, base_tt * sc) : 1.0, 0.38, 2.30, 7),
+        .scale = scale,
+        .length_ratio = ratio,
+        .bulk = genes.nearest(times(spec.width, m.width * sc), 0.42, 2.05, 15),
+        .limb_len = genes.nearest(limb, 0.38, 2.25, 15),
+        .limb_thick = genes.nearest(times(spec.leg_thickness, m.leg * sc), 0.38, 2.15, 15),
+        .limb_asym = asym,
+        .neck_ratio = genes.nearest(times(spec.neck_len, 1.0), 0.42, 2.65, 7),
+        .head_ratio = genes.nearest(times(spec.head_size, m.head * sc), 0.45, 2.05, 7),
+        .snout_len = genes.nearest(times(spec.snout_len, m.snout), 0.20, 2.15, 7),
+        .tail_len = genes.nearest(times(spec.tail_len, m.tail), 0.15, 2.35, 7),
+        .tail_thick = genes.nearest(times(spec.tail_radius, m.tail_radius * sc), 0.38, 2.30, 7),
         .tail_tip = tail_tip_to_gene(spec.tail_tip),
         .ears = int(spec.ears),
         .horns = horn_to_gene(spec.horns),
-        .horn_size = genes.nearest(spec.horn_size > 0.0 ? spec.horn_size : 1.0, 0.65, 2.35, 3),
+        .horn_size = genes.nearest(times(spec.horn_size, 1.0), 0.65, 2.35, 3),
         .hooves = spec.hooves ? 1 : 0,
         .hooked_beak = spec.hooked_beak ? 1 : 0,
         .dorsal_fin = spec.dorsal_fin ? 1 : 0,
@@ -670,8 +671,8 @@ Genome from_spec(fauna.Spec spec) {
         .belly_tone = belly_to_gene(spec.belly, spec.primary),
         .eye_color = eye_to_gene(spec.eye_color),
         .pattern = int(spec.pattern),
-        .pattern_scale = genes.nearest(spec.pattern_scale > 0.0 ? spec.pattern_scale : 1.0, 0.60, 2.10, 3),
-        .pattern_contrast = genes.nearest(spec.pattern_contrast > 0.0 ? spec.pattern_contrast : 1.0, 0.50, 1.30, 3),
+        .pattern_scale = genes.nearest(times(spec.pattern_scale, 1.0), 0.60, 2.10, 3),
+        .pattern_contrast = genes.nearest(times(spec.pattern_contrast, 1.0), 0.50, 1.30, 3),
         .surface = surf_id,
         .tex_scale = 2,
         .tex_relief = 3,
@@ -838,7 +839,8 @@ u64 texture_key(Genome g) {
     CoatGenes c = decode_coat(g.coat);
     int resolved = resolve_surface_id(c.surface, resolve_plan_id(b.body_plan));
     u64 tail = (g.coat >> 45) & u64(0x7FFFF); // bits 45..63 (scale, relief, gloss, effects, cover, seed)
-    return (u64(resolved) << 19) | tail;
+    u64 paint = resolved == 10 ? g.coat & u64(0x3FF) : u64(0); // armoured scales are painted in the first colour
+    return (paint << 23) | (u64(resolved) << 19) | tail;
 }
 
 float bump_strength(Genome g) {
@@ -997,7 +999,7 @@ string describe(Genome g) {
         else if (b.horns == 4) s += " tusked";
         else if (b.horns == 6) s += " triple-horned";
         else if (b.horns == 7) s += " crowned";
-        else if (b.horns >= 2 && b.horns <= 5) s += " horned";
+        else if (b.horns != 0) s += " horned";
     } else if (plan_id == 1 && b.hooked_beak != 0) {
         s += " raptor-beaked";
     } else if (plan_id == 2 && b.dorsal_fin != 0) {
@@ -1118,7 +1120,7 @@ Genome random_wild(math.Rng rng, int body_plan = -1, bool exotic_surfaces = true
     bg.tail_thick = genes.extreme(rng, 7);
     bg.tail_tip = rng.next_float() < 0.65 ? rng.next_int(3, 7) : 0;
     bg.ears = rng.next_int(1, 7);
-    bg.horns = rng.next_float() < 0.70 ? rng.next_int(2, 7) : 0;
+    bg.horns = rng.next_float() < 0.70 ? rng.next_int(1, 7) : 0;
     bg.horn_size = rng.next_float() < 0.70 ? rng.next_int(2, 3) : rng.next_int(0, 1);
     bg.dorsal_crest = rng.next_float() < 0.80 ? rng.next_int(1, 7) : 0;
     bg.dorsal_fin = rng.next_float() < 0.75 ? 1 : 0;
@@ -1253,6 +1255,6 @@ bool compatible(Genome a, Genome b) {
 signature float Fitness(Genome g);
 
 // As many as before. The `elite` best live on, the others are bred from winners of small contests
-Genome[] evolve_generation(Genome[] pop, Fitness score, math.Rng rng, float mutation_rate = 0.08, int elite = 2, bool lock_plan = true, bool exotic_surfaces = false) {
-    return genes.evolve(pop, score, (a, b) => breed(a, b, rng, mutation_rate, lock_plan, exotic_surfaces), rng, elite);
+Genome[] evolve_generation(Genome[] pop, Fitness score, math.Rng rng, float mutation_rate = 0.08, int elite = 2, bool lock_plan = true, bool exotic_surfaces = false, float drama = 0.0) {
+    return genes.evolve(pop, score, (a, b) => breed(a, b, rng, mutation_rate, lock_plan, exotic_surfaces, drama), rng, elite);
 }
