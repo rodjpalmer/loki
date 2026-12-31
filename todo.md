@@ -255,7 +255,7 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 
 - [x] **`std:life/genes`**, and `std:life/fauna_genes` on top of it: a chromosome is a struct with tags. See [the page](doc/API/std/life.md#stdlifegenes).
 - [x] **`std:life/texture_genes`**: sixteen families, `random`, `preset`, `breed`. See [the page](doc/API/std/life.md#stdlifetexture_genes).
-- [ ] **`std:life/flora_genes`** (M): `form`, `leaf`, `habit`, to a `foliage.Spec` or a `groundcover.Plant`. The rules of growth stay fixed for each kind, the genes turn their knobs. New kinds: succulent, reed, crystal. Every plant within a budget of triangles.
+- [x] **`std:life/flora_genes`**: sixteen kinds, large ones for `foliage` and small ones for `groundcover`. See [the page](doc/API/std/life.md#stdlifeflora_genes).
 - [ ] **`std:life/biome`** (M): `climate`, `palette`, `life`. `biome.kit(g)` makes the species, `plants_at` and `animals_at` say what lives where, `Atlas` lays biomes side by side, pins fix any part by hand, the 14 of `shiny.biomes()` as presets, and a code of 48 hex digits with a version.
 - [ ] **`examples/3d/biome`** (S): a small valley with everything alive; keys for a new one, mutate, breed two, copy the code.
 - [ ] **`apps/noise_fly`** (S): "Random" as a world, with its code in the menu.
@@ -303,7 +303,7 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 
 #### When the file is open anyway
 
-- [ ] `std/life/foliage.loki` `Spec` and `std/3d/groundcover.loki` `Plant`: `class` → `struct`. They are settings, and `b = a` shares them now.
+- [ ] `std/life/foliage.loki` `Spec` and `std/life/tufts.loki` `Plant`: `class` → `struct`. They are settings, and `b = a` shares them now.
 - [ ] `std/art/sprites.loki`: `struct Hsv { float h, s, v; }` in place of the `float[]` of `to_hsv`.
 
 #### Already clean (do not churn) & design constraints

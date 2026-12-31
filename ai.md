@@ -335,7 +335,7 @@ Always import with `import "collection:path";` — access via the **last segment
 
 ### `std:` Core & Shared Game Modules
 
-Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `texture_genes`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
+Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `texture_genes`, `flora_genes`, `tufts`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
 
 | Import | Prefix | Key API |
 |---|---|---|
@@ -379,6 +379,7 @@ Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `texture_genes`, `foliage
 | `std:life/foliage` / `std:3d/groundcover` | `foliage.` / `groundcover.` | Procedural L-system trees (`foliage.oak(seed)`); instanced grass/flowers (`groundcover.cover(height)`) |
 | `std:life/fauna_genes` | `fauna_genes.` | Animals from 3 `u64`s: `g = fauna_genes.preset("wolf")` or `random(rng)`, `breed(a, b, rng)`, `mutate(g, rng)`, `a = fauna_genes.build(g)` (a `fauna.Animal`), `to_hex(g)`, `describe(g)` |
 | `std:life/texture_genes` | `texture_genes.` | Textures from 3 `u64`s: `g = texture_genes.random(rng)` or `preset("lava")`, `breed(a, b, rng)`, `mutate(g, rng)`, `texture.tile(texture_genes.recipe(g), 256)`, `to_hex(g)`, `describe(g)` |
+| `std:life/flora_genes` | `flora_genes.` | Plants from 3 `u64`s: `g = flora_genes.random(rng)` or `preset("oak")`, `foliage.Plant p = flora_genes.build(g, seed)`, `g3d.mesh(p.wood.vertices, p.wood.indices)`, the same for `p.leaves`; `cover.add(flora_genes.to_cover(g))` for the ground |
 | `std:life/genes` | `genes.` | Genes of your own: `struct Leaf { @bits(4) int size; @bits(5) @wheel int hue; @bits(3) @choice int kind; ... }` (64 bits), `const genes.Locus[] LEAF = genes.table(type_of(Leaf));`, `genes.cross(LEAF, a, b, rng)`, `genes.mutate(LEAF, c, rng, genes.Drift{ .rate = 0.1 })`, `genes.decode<Leaf>(LEAF, c)` |
 | `std:audio/mixer` | `mixer.` | Buses: `mixer.init()`, `audio.route(TR, mixer.SFX)`, `mixer.update(dt)` (own tracks from `mixer.FIRST`) |
 | `std:audio/gm` | `gm.` | General MIDI: `gm.play(clip)` plays any `.mid` from `audio.load_midi(path)`; `gm.program(n)` gives one of 128 instruments (from 0), `gm.name(n)` its name |

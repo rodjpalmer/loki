@@ -109,6 +109,7 @@ class Spec {
     int       min_sides;            // minimum radial sides on twigs
     float     uv_scale;             // bark texture repeat per meter
     float     root_flare;           // base flare multiplier on first ground ring
+    float     round_ends;           // how far the ends of branches bulge, in radii: 0 is flat (cactus, coral)
     bool      start_down;           // start turtle pointing downward (lightning, hanging vines)
     float     start_y;              // starting Y height (e.g. for downward bolts/vines)
 
@@ -131,6 +132,7 @@ class Spec {
     float     frond_width;
     float     frond_arch;           // initial upward lift of frond ribbon
     float     frond_droop;          // downward curl along frond ribbon
+    float     node_stretch;         // length of a tip node, in widths (default 1.35; crystals 3 and more)
     float     cap_height;           // mushroom cap dome height multiplier
     float     cap_skirt;            // mushroom cap rim overhang
     int       collider_max_depth;   // max branch depth exported into colliders
@@ -588,10 +590,10 @@ void _emit_frond(_MeshAcc acc, vec3.Vec3 origin, vec3.Vec3 dir_in, vec3.Vec3 up_
 
 // --- Foliage style 4: Geometric energy/crystal tip node (octahedron) ---
 void _emit_node(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
-                float size, RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
+                float size, float stretch, RGB c_base, RGB c_alt, float jitter, math.Rng rng) {
     RGB col = _jitter_rgb(_lerp_rgb(c_base, c_alt, rng.next_float()), jitter, rng);
     float r = size * rng.next_range(0.8, 1.25);
-    float h = r * 1.35;
+    float h = r * (stretch > 0.0 ? stretch : 1.35);
 
     vec3.Vec3 top = center.along(fwd,  h);
     vec3.Vec3 bot = center.along(fwd, -h * 0.65);
@@ -748,7 +750,7 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
             }
 
         case .Nodes:
-            _emit_node(acc, t.pos, t.fwd, t.right, t.side, size, c_base, c_alt, spec.color_jitter, rng);
+            _emit_node(acc, t.pos, t.fwd, t.right, t.side, size, spec.node_stretch, c_base, c_alt, spec.color_jitter, rng);
             emitted++;
 
         case .Caps:
@@ -757,6 +759,18 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
             emitted++;
     }
     return emitted;
+}
+
+// Closes the open end of a branch: flat, or as a dome of one more ring
+void _end_branch(_MeshAcc acc, _Turtle t, float round, RGB color) {
+    int ring = t.ring_start;
+    vec3.Vec3 tip = t.pos;
+    if (round > 0.0) {
+        ring = _emit_ring(acc, t.pos.along(t.fwd, t.radius * round * 0.62), t.right, t.side, t.radius * 0.74, t.ring_sides, t.ring_v, color);
+        _stitch_rings(acc, t.ring_start, ring, t.ring_sides);
+        tip = t.pos.along(t.fwd, t.radius * round);
+    }
+    _cap_ring(acc, ring, t.ring_sides, tip, t.fwd, color);
 }
 
 // The turn of one symbol, with its jitter
@@ -927,7 +941,7 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
                 if (cur.moved) {
                     if (cur.has_ring) {
                         float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
-                        _cap_ring(wood_acc, cur.ring_start, cur.ring_sides, cur.pos, cur.fwd, _lerp_rgb(wood_base, wood_tip, depth_t));
+                        _end_branch(wood_acc, cur, spec.round_ends, _lerp_rgb(wood_base, wood_tip, depth_t));
                     }
                     tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
                     if (spec.leaves_at_tips && !cur.emitted_leaf && cur.depth >= spec.leaf_min_depth) {
@@ -950,7 +964,7 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
     if (cur.moved) {
         if (cur.has_ring) {
             float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
-            _cap_ring(wood_acc, cur.ring_start, cur.ring_sides, cur.pos, cur.fwd, _lerp_rgb(wood_base, wood_tip, depth_t));
+            _end_branch(wood_acc, cur, spec.round_ends, _lerp_rgb(wood_base, wood_tip, depth_t));
         }
         tips.push(Tip{.pos = cur.pos, .dir = cur.fwd, .up = cur.side, .radius = cur.radius, .depth = cur.depth});
         if (spec.leaves_at_tips && !cur.emitted_leaf && cur.depth >= spec.leaf_min_depth) {

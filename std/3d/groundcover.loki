@@ -17,122 +17,22 @@
 
 import "loki:math";
 import "sdl:g3d";
+import "std:life/tufts";
 import "std:vec3";
 
 signature float Field(float x, float z);
 
-// --- the shapes ---------------------------------------------------------------------------
-
-// A mesh as g3d.mesh takes it, in the making. Every leaf is seen from both sides, and the light
-// falls on it as on the ground it stands on, or grass would flicker as it turns.
-class Shape {
-    float[] vertices;
-    int[] indices;
-    math.Rng dice;
-
-    int corner(vec3.Vec3 at, vec3.Vec3 normal, vec3.Vec3 colour, float u, float v) {
-        for (float f : [at.x, at.y, at.z, normal.x, normal.y, normal.z, u, v, colour.x, colour.y, colour.z, 1]) vertices.push(f);
-        return vertices.len / 12 - 1;
-    }
-    void face(int a, int b, int c) {
-        for (int i : [a, b, c, a, c, b]) indices.push(i);
-    }
-
-    // From `from`, leaning `lean` of its height to where `yaw` looks, and bowing over by `bow`.
-    void blade(vec3.Vec3 from, float yaw, float height, float width, float lean, float bow, int parts, vec3.Vec3 low, vec3.Vec3 high, float taper = 1) {
-        vec3.Vec3 way = vec3.from_angles(yaw, 0);
-        vec3.Vec3 side = vec3.of(-way.z, 0, way.x);
-        vec3.Vec3 normal = vec3.up().along(way, 0.35).normalized();
-        int first = vertices.len / 12;
-        for (int i = 0; i <= parts; i++) {
-            float t = float(i) / parts;
-            vec3.Vec3 at = from.along(way, height * (lean * t + bow * t * t)).along(vec3.up(), height * (t - bow * 0.45 * t * t));
-            vec3.Vec3 colour = vec3.lerp(low, high, t);
-            float w = width * 0.5 * (1 - taper * pow(t, 1.6));
-            if (i == parts && taper >= 1) { corner(at, normal, colour, 0.5, 0); break; }
-            corner(at.along(side, -w), normal, colour, 0, 1 - t);
-            corner(at.along(side, w), normal, colour, 1, 1 - t);
-        }
-        for (int i = 0; i < parts; i++) {
-            int a = first + i * 2;
-            if (i == parts - 1 && taper >= 1) { face(a, a + 1, a + 2); break; }
-            face(a, a + 1, a + 2);
-            face(a + 1, a + 3, a + 2);
-        }
-    }
-
-    // A flat leaf or petal from one place to another.
-    void leaf(vec3.Vec3 from, vec3.Vec3 to, float width, vec3.Vec3 low, vec3.Vec3 high) {
-        vec3.Vec3 side = to.sub(from).cross(vec3.up()).normalized().scale(width * 0.5);
-        if (side.length2() == 0) side = vec3.of(width * 0.5, 0, 0);
-        vec3.Vec3 middle = vec3.lerp(from, to, 0.6);
-        int a = corner(from, vec3.up(), low, 0.5, 1);
-        corner(middle.sub(side), vec3.up(), vec3.lerp(low, high, 0.6), 0, 0.4);
-        corner(middle.add(side), vec3.up(), vec3.lerp(low, high, 0.6), 1, 0.4);
-        corner(to, vec3.up(), high, 0.5, 0);
-        face(a, a + 1, a + 2);
-        face(a + 1, a + 3, a + 2);
-    }
-
-    // Something thick that stands: a stem's head, an ear.
-    void spindle(vec3.Vec3 from, vec3.Vec3 to, float radius, int sides, vec3.Vec3 low, vec3.Vec3 high) {
-        int first = vertices.len / 12;
-        for (int ring = 0; ring < 4; ring++) {
-            float t = float(ring) / 3;
-            float r = ring == 0 || ring == 3 ? radius * 0.35 : radius;
-            vec3.Vec3 at = vec3.lerp(from, to, [0.0, 0.18, 0.82, 1.0][ring]);
-            for (int i = 0; i < sides; i++) {
-                vec3.Vec3 out = vec3.from_angles(TAU * i / sides, 0);
-                corner(at.along(out, r), out.along(vec3.up(), 0.6).normalized(), vec3.lerp(low, high, t), float(i) / sides, 1 - t);
-            }
-        }
-        for (int ring = 0; ring < 3; ring++) for (int i = 0; i < sides; i++) {
-            int a = first + ring * sides + i;
-            int b = first + ring * sides + (i + 1) % sides;
-            face(a, b, a + sides);
-            face(b, b + sides, a + sides);
-        }
-    }
-
-    float any(float low, float high) { return dice.next_range(low, high); }
-    // Somewhere near the middle of the tuft.
-    vec3.Vec3 spot(float radius) { return vec3.from_angles(any(0, TAU), 0).scale(radius * sqrt(any(0, 1))); }
-    g3d.Mesh mesh() { return g3d.mesh(vertices, indices); }
-}
-Shape shape(int seed) { return Shape{.dice = math.rng(seed)}; }
-
-// A tuft of blades, all of them different.
-Shape tuft(int seed, int blades, float radius, float height, float width, float bow, int parts, vec3.Vec3 low, vec3.Vec3 high) {
-    Shape s = shape(seed);
-    for (int i = 0; i < blades; i++) {
-        float h = height * s.any(0.55, 1);
-        vec3.Vec3 light = high.scale(s.any(0.82, 1.12));
-        s.blade(s.spot(radius), s.any(0, TAU), h, width, s.any(0.02, 0.22), bow * s.any(0.4, 1.3), parts, low, light);
-    }
-    return s;
-}
+alias Shape = tufts.Shape;
+alias Plant = tufts.Plant;          // to make your own: std:life/tufts
 
 // --- the plants ---------------------------------------------------------------------------
-
 // Everything can be changed: groundcover.grass() with { each = 6, fade = 90 }
-class Plant {
-    Shape near, far;            // `far` has fewer triangles, for what is further away. null: always near
-    float each;                 // tufts on a square metre, where the density is 1
-    float small, big;           // sizes
-    float fade;                 // how far it is seen, in metres
-    float sway;                 // how far its top goes in the wind: see g3d.draw_copies
-    float vary;                 // how much the colour changes over the land, 0 to 1
-    float sink;                 // metres that the roots are in the ground
-    float glow;                 // shines by itself
-}
-
-vec3.Vec3 rgb(int r, int g, int b) { return vec3.of(r / 255.0, g / 255.0, b / 255.0); }
 
 Plant grass(int r = 116, int g = 160, int b = 70, float height = 0.42) {
-    vec3.Vec3 high = rgb(r, g, b);
+    vec3.Vec3 high = tufts.rgb(r, g, b);
     vec3.Vec3 low = high.scale(0.38);
     return Plant{
-        .near = tuft(1, 11, 0.3, height, 0.032, 0.45, 3, low, high), .far = tuft(1, 7, 0.32, height, 0.07, 0.35, 1, low, high),
+        .near = tufts.tuft(1, 11, 0.3, height, 0.032, 0.45, 3, low, high), .far = tufts.tuft(1, 7, 0.32, height, 0.07, 0.35, 1, low, high),
         .each = 9, .small = 0.6, .big = 1.25, .fade = 45, .sway = 0.5, .vary = 0.5, .sink = 0.03,
     };
 }
@@ -143,35 +43,35 @@ Plant dry_grass() { return grass(204, 178, 104, 0.6) with { each = 4, sway = 0.6
 
 // Stiff and round, in bunches, in wet meadows.
 Plant rushes() {
-    vec3.Vec3 low = rgb(38, 58, 30);
-    vec3.Vec3 high = rgb(96, 134, 70);
+    vec3.Vec3 low = tufts.rgb(38, 58, 30);
+    vec3.Vec3 high = tufts.rgb(96, 134, 70);
     return Plant{
-        .near = tuft(2, 16, 0.13, 0.95, 0.018, 0.1, 2, low, high), .far = tuft(2, 7, 0.14, 0.95, 0.05, 0.1, 1, low, high),
+        .near = tufts.tuft(2, 16, 0.13, 0.95, 0.018, 0.1, 2, low, high), .far = tufts.tuft(2, 7, 0.14, 0.95, 0.05, 0.1, 1, low, high),
         .each = 1.3, .small = 0.7, .big = 1.3, .fade = 60, .sway = 0.22, .vary = 0.3, .sink = 0.04,
     };
 }
 
 // Taller than a person, with brown heads, in shallow water.
 Plant reeds() {
-    vec3.Vec3 low = rgb(62, 76, 38);
-    vec3.Vec3 high = rgb(164, 168, 92);
-    Shape near = tuft(3, 7, 0.22, 1.9, 0.045, 0.3, 4, low, high);
+    vec3.Vec3 low = tufts.rgb(62, 76, 38);
+    vec3.Vec3 high = tufts.rgb(164, 168, 92);
+    Shape near = tufts.tuft(3, 7, 0.22, 1.9, 0.045, 0.3, 4, low, high);
     for (int i = 0; i < 3; i++) {
         vec3.Vec3 at = near.spot(0.18);
         float h = near.any(1.6, 2.1);
         near.blade(at, near.any(0, TAU), h, 0.018, 0, 0, 1, low, high, 0.3);
-        near.spindle(at.along(vec3.up(), h * 0.86), at.along(vec3.up(), h), 0.022, 5, rgb(82, 52, 30), rgb(112, 74, 42));
+        near.spindle(at.along(vec3.up(), h * 0.86), at.along(vec3.up(), h), 0.022, 5, tufts.rgb(82, 52, 30), tufts.rgb(112, 74, 42));
     }
     return Plant{
-        .near = near, .far = tuft(3, 5, 0.24, 1.95, 0.09, 0.2, 1, low, high),
+        .near = near, .far = tufts.tuft(3, 5, 0.24, 1.95, 0.09, 0.2, 1, low, high),
         .each = 2.2, .small = 0.7, .big = 1.2, .fade = 80, .sway = 0.2, .vary = 0.3, .sink = 0.1,
     };
 }
 
 Plant wheat() {
-    vec3.Vec3 low = rgb(150, 122, 60);
-    vec3.Vec3 high = rgb(226, 192, 104);
-    Shape near = shape(4);
+    vec3.Vec3 low = tufts.rgb(150, 122, 60);
+    vec3.Vec3 high = tufts.rgb(226, 192, 104);
+    Shape near = tufts.shape(4);
     for (int i = 0; i < 7; i++) {
         vec3.Vec3 at = near.spot(0.2);
         float h = near.any(0.75, 0.95);
@@ -179,18 +79,18 @@ Plant wheat() {
         near.spindle(at.along(vec3.up(), h * 0.84), at.along(vec3.up(), h * 1.04), 0.022, 4, high.scale(0.85), high);
     }
     return Plant{
-        .near = near, .far = tuft(4, 6, 0.22, 0.95, 0.06, 0.08, 1, low, high),
+        .near = near, .far = tufts.tuft(4, 6, 0.22, 0.95, 0.06, 0.08, 1, low, high),
         .each = 12, .small = 0.9, .big = 1.1, .fade = 60, .sway = 0.35, .vary = 0.15, .sink = 0.03,
     };
 }
 
 // A few stems with a flower on each: daisies, poppies, cornflowers, by colour.
 Plant flowers(int r = 244, int g = 242, int b = 236, int petals = 7) {
-    vec3.Vec3 petal = rgb(r, g, b);
-    vec3.Vec3 low = rgb(48, 78, 32);
-    vec3.Vec3 stem = rgb(96, 138, 58);
-    Shape near = shape(5);
-    Shape far = shape(5);
+    vec3.Vec3 petal = tufts.rgb(r, g, b);
+    vec3.Vec3 low = tufts.rgb(48, 78, 32);
+    vec3.Vec3 stem = tufts.rgb(96, 138, 58);
+    Shape near = tufts.shape(5);
+    Shape far = tufts.shape(5);
     for (int i = 0; i < 4; i++) {
         vec3.Vec3 at = near.spot(0.24);
         float h = near.any(0.26, 0.46);
@@ -203,7 +103,7 @@ Plant flowers(int r = 244, int g = 242, int b = 236, int petals = 7) {
             near.leaf(top, top.along(out, size).along(vec3.up(), size * 0.35), size * 0.75, petal.scale(0.8), petal);
         }
         vec3.Vec3 heart = top.along(vec3.up(), 0.012);
-        near.leaf(heart.along(vec3.right(), -size * 0.3), heart.along(vec3.right(), size * 0.3), size * 0.55, rgb(226, 170, 40), rgb(240, 196, 60));
+        near.leaf(heart.along(vec3.right(), -size * 0.3), heart.along(vec3.right(), size * 0.3), size * 0.55, tufts.rgb(226, 170, 40), tufts.rgb(240, 196, 60));
         far.leaf(top.along(vec3.right(), -size), top.along(vec3.right(), size), size * 2, petal, petal);
         far.blade(at, i * 1.6, h, 0.03, 0, 0, 1, low, stem);
     }
@@ -212,14 +112,14 @@ Plant flowers(int r = 244, int g = 242, int b = 236, int petals = 7) {
 
 // Low, round leaves in threes.
 Plant clover() {
-    Shape s = shape(6);
+    Shape s = tufts.shape(6);
     for (int i = 0; i < 9; i++) {
         vec3.Vec3 at = s.spot(0.2);
         vec3.Vec3 top = at.along(vec3.up(), s.any(0.05, 0.12));
         float turn = s.any(0, TAU);
         for (int k = 0; k < 3; k++) {
             vec3.Vec3 out = vec3.from_angles(turn + TAU * k / 3, 0);
-            s.leaf(top, top.along(out, 0.05).along(vec3.up(), 0.01), 0.05, rgb(60, 108, 44), rgb(92, 150, 64));
+            s.leaf(top, top.along(out, 0.05).along(vec3.up(), 0.01), 0.05, tufts.rgb(60, 108, 44), tufts.rgb(92, 150, 64));
         }
     }
     return Plant{.near = s, .each = 5, .small = 0.8, .big = 1.4, .fade = 22, .sway = 0.1, .vary = 0.2};
@@ -227,28 +127,28 @@ Plant clover() {
 
 // Small stiff bushes with purple tops: moors, high ground.
 Plant heather(int r = 172, int g = 92, int b = 158) {
-    vec3.Vec3 low = rgb(54, 56, 36);
+    vec3.Vec3 low = tufts.rgb(54, 56, 36);
     return Plant{
-        .near = tuft(7, 18, 0.2, 0.34, 0.03, 0.2, 2, low, rgb(r, g, b)), .far = tuft(7, 7, 0.22, 0.34, 0.08, 0.2, 1, low, rgb(r, g, b)),
+        .near = tufts.tuft(7, 18, 0.2, 0.34, 0.03, 0.2, 2, low, tufts.rgb(r, g, b)), .far = tufts.tuft(7, 7, 0.22, 0.34, 0.08, 0.2, 1, low, tufts.rgb(r, g, b)),
         .each = 3, .small = 0.7, .big = 1.4, .fade = 50, .sway = 0.12, .vary = 0.3, .sink = 0.03,
     };
 }
 
 // Long ribbons under water, that go with the waves: give it a slow wind.
 Plant seagrass() {
-    vec3.Vec3 low = rgb(18, 62, 46);
-    vec3.Vec3 high = rgb(70, 150, 96);
+    vec3.Vec3 low = tufts.rgb(18, 62, 46);
+    vec3.Vec3 high = tufts.rgb(70, 150, 96);
     return Plant{
-        .near = tuft(8, 8, 0.16, 1.1, 0.045, 0.35, 5, low, high), .far = tuft(8, 5, 0.18, 1.1, 0.08, 0.3, 2, low, high),
+        .near = tufts.tuft(8, 8, 0.16, 1.1, 0.045, 0.35, 5, low, high), .far = tufts.tuft(8, 5, 0.18, 1.1, 0.08, 0.3, 2, low, high),
         .each = 3, .small = 0.6, .big = 1.5, .fade = 35, .sway = 0.8, .vary = 0.2, .sink = 0.03,
     };
 }
 
 // Fibres that shine, for cities at night and other planets.
 Plant fibres(int r = 60, int g = 230, int b = 255) {
-    vec3.Vec3 high = rgb(r, g, b);
+    vec3.Vec3 high = tufts.rgb(r, g, b);
     return Plant{
-        .near = tuft(9, 7, 0.16, 0.6, 0.014, 0.5, 3, high.scale(0.06), high), .far = tuft(9, 4, 0.18, 0.6, 0.03, 0.4, 1, high.scale(0.06), high),
+        .near = tufts.tuft(9, 7, 0.16, 0.6, 0.014, 0.5, 3, high.scale(0.06), high), .far = tufts.tuft(9, 4, 0.18, 0.6, 0.03, 0.4, 1, high.scale(0.06), high),
         .each = 2, .small = 0.6, .big = 1.4, .fade = 60, .sway = 0.4, .glow = 1, .sink = 0.03,
     };
 }
@@ -315,6 +215,8 @@ float[] places(Plant p, Field height, Field density, int cx, int cz, float size,
 }
 
 // --- all of it, around the camera -----------------------------------------------------------
+
+g3d.Mesh mesh_of(Shape s) { return g3d.mesh(s.vertices, s.indices); }
 
 class Piece {
     int cx, cz;
@@ -406,8 +308,8 @@ class Cover {
     void draw() {
         for (Layer l : layers) {
             if (l.near == null) {
-                l.near = l.plant.near.mesh();
-                l.far = l.plant.far == null ? l.near : l.plant.far.mesh();
+                l.near = mesh_of(l.plant.near);
+                l.far = l.plant.far == null ? l.near : mesh_of(l.plant.far);
                 l.material = g3d.material(255, 255, 255);
                 l.material.specular = 0.06;
                 l.material.glow = l.plant.glow;

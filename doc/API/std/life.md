@@ -10,6 +10,8 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/genes`](#stdlifegenes) | how genes work for any kind of life: a struct with tags is a chromosome of 64 bits |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
 | [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
+| [`std:life/flora_genes`](#stdlifeflora_genes) | plants from three `u64`s: trees, cactus, coral, grass, their children, and where they grow |
+| [`std:life/tufts`](#stdlifetufts) | the shapes of small plants for `std:3d/groundcover` |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
 ## `std:life/fauna`
@@ -136,6 +138,50 @@ Textures from three `u64`s, made of the layers of [`loki:texture`](../media/text
 | `int tone(g)`, `Palette palette(colour_genes)`, `string describe(g)` | its main colour for maps and distance; all its colours; "glowing violet crystal under snow" |
 
 A tile of 128 pixels takes 2 to 7 ms.
+
+## `std:life/flora_genes`
+
+```c
+import "loki:math";
+import "std:life/flora_genes";
+import "std:life/foliage";
+
+math.Rng rng = math.rng(7);
+flora_genes.Genome g = flora_genes.random(rng);
+foliage.Plant tree = flora_genes.build(g, 42);          // the 42nd of its kind
+print(flora_genes.describe(g), tree.height, flora_genes.to_hex(g));
+flora_genes.Genome child = flora_genes.breed(g, flora_genes.preset("palm"), rng);
+```
+
+Plants from three `u64`s. The large ones are grown by [`std:life/foliage`](#stdlifefoliage), the small ones are tufts for [`std:3d/groundcover`](3d.md#std3dgroundcover). Every value gives a plant within a budget of triangles, and no window is needed. The kind has the rules of growth, and the genes turn their knobs. How genes work is in [`std:life/genes`](#stdlifegenes). [examples/3d/flora](../../../examples/3d/flora/flora.loki) shows random ones to choose and breed, and meadows of them.
+
+| API | Notes |
+|---|---|
+| `struct Genome { u64 form; u64 leaf; u64 habit; }` | how it grows; leaves, flowers, bark and colours; where it likes to grow and how much single ones differ. Swap them freely |
+| `enum Kind` | `Broadleaf`, `Conifer`, `Palm`, `Willow`, `Bush`, `Fern`, `Succulent`, `Cactus`, `Mushroom`, `Coral`, `Vine`, `Crystal`, `Grass`, `Reed`, `Flower`, `Snag`. Most have several styles: oak, birch, umbrella, column |
+| `foliage.Plant build(g, seed = 0, lod = 0, autumn = 0)` | one plant, with flowers or fruit among its leaves. `seed`: which one of its kind. `autumn` 0 to 1 colours those that aren't evergreen |
+| `foliage.Spec to_spec(g, autumn = 0)` | only the spec, to change it before `foliage.generate` |
+| `tufts.Plant to_cover(g)` | for `groundcover.Cover.add`: grass, reeds and flowers, or a small one of any other kind |
+| `Genome random(rng, kind = -1, strange = 0.2)`, `natural(g, rng)` | `strange` is how often one has colours and shapes from elsewhere. `kind`: `int(Kind.Palm)`, or any |
+| `Genome preset(name)`, `preset_names()` | 30 plain ones: `oak`, `maple`, `pine`, `cactus`, `reeds`... |
+| `Genome like(kind, style, leaf, bark, warmth, water, autumn, bloom, bloom_colour)`, `dressed(g, leaf, bark)` | a plain one of your own; one in other colours, `0xRRGGBB`, such as `texture_genes.tone(t)` |
+| `Genome single(g, seed)` | one of the species, a little different, by its gene `vary`. `build` does it itself |
+| `float suits(g, warmth, water, altitude, slope)` | 0 to 1: how well it does at a place. All from 0 to 1; water above 0.95 is under water |
+| `texture.Recipe bark(g)`, `float glow(g)`, `int tone(g)`, `Palette palette(leaf_genes, autumn)` | nearly white, as the mesh has the colours; for `g3d.Material.glow`; its colour from far away; all its colours |
+| `crossover`, `mutate`, `breed`, `similarity`, `decode`, `encode`, `all`, `of`, `to_hex`, `from_hex`, `describe` | as for textures. The kind stays unless `lock_kind` is false. `FORM`, `LEAF` and `HABIT` are the tables of genes |
+
+A tree takes 1 to 16 ms and has 1,000 to 8,000 triangles, a willow up to 13,000: keep the plants you made, and draw them many times.
+
+## `std:life/tufts`
+
+The shapes that ground cover is made of, without a window: `Plant` and `Shape`, which `std:3d/groundcover` uses under the same names. [Its page](3d.md#std3dgroundcover) describes them.
+
+| API | Notes |
+|---|---|
+| `class Plant` | meshes `near` and `far`, and how it stands: `each`, `small`, `big`, `fade`, `sway`, `vary`, `sink`, `glow` |
+| `Shape tuft(seed, blades, radius, height, width, bow, parts, low, high)` | blades of different sizes |
+| `Shape shape(seed)` | an empty one, with `blade(...)`, `leaf(...)`, `spindle(...)`, `corner(...)`, `face(...)` |
+| `Vec3 rgb(r, g, b)` | a colour from 0 to 255 |
 
 ## `std:life/foliage`
 

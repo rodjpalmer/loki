@@ -1,0 +1,139 @@
+// std:life/flora_genes: any 192 bits are a plant, a sound mesh, within a budget of triangles.
+import "loki:math";
+import "loki:texture";
+import "std:3d/groundcover";
+import "std:life/foliage";
+import "std:life/tufts";
+import f "std:life/flora_genes";
+
+// Empty if every corner is a number, colours can be shown and no triangle points outside
+string wrong(float[] v, int[] idx) {
+    if (v.len % 12 != 0 || idx.len % 3 != 0) return "a part is missing";
+    for (int i = 0; i < v.len; i += 12) {
+        if (!(abs(v[i]) < 60.0 && abs(v[i + 1]) < 60.0 && abs(v[i + 2]) < 60.0)) return "a corner is far away";
+        float n = v[i + 3] * v[i + 3] + v[i + 4] * v[i + 4] + v[i + 5] * v[i + 5];
+        if (!(n > 0.7 && n < 1.4)) return format("a normal is {} long", sqrt(n));
+        for (int c = 8; c < 11; c++) if (!(v[i + c] >= 0.0 && v[i + c] <= 1.5)) return format("a colour is {}", v[i + c]);
+    }
+    for (int i : idx) if (i < 0 || i >= v.len / 12) return "a triangle has no corner";
+    return "";
+}
+
+test "the bits come back" {
+    math.Rng rng = math.rng(1);
+    for (int i = 0; i < 100; i++) {
+        f.Genome g = f.random(rng, -1, 1.0);
+        assert(f.encode(f.decode(g)) == g);
+        assert((f.from_hex(f.to_hex(g)) catch f.Genome{}) == g);
+    }
+}
+
+test "nothing and everything are plants too" {
+    u64 none = 0;
+    for (u64 bits : [none, ~none]) {
+        f.Genome g = f.Genome{ .form = bits, .leaf = bits, .habit = bits };
+        foliage.Plant p = f.build(g, 3);
+        assert(wrong(p.wood.vertices, p.wood.indices) == "" && p.wood.triangle_count > 10);
+        assert(f.describe(g).len > 0 && f.to_cover(g).near.indices.len > 0);
+    }
+}
+
+test "every kind: sound, on the ground, within the budget" {
+    math.Rng rng = math.rng(3);
+    for (int i = 0; i < 320; i++) {
+        f.Genome g = f.random(rng, i % 16, i < 160 ? 0.0 : 1.0);
+        assert(int(f.kind(g)) == i % 16);
+        foliage.Plant p = f.build(g, i % 5, i % 3);
+        string who = f.describe(g) + " " + f.to_hex(g);
+        assert(wrong(p.wood.vertices, p.wood.indices) == "", who);
+        assert(wrong(p.leaves.vertices, p.leaves.indices) == "", who + wrong(p.leaves.vertices, p.leaves.indices));
+        int n = p.wood.triangle_count + p.leaves.triangle_count;
+        assert(n > 10 && n < 15000, format("{} has {} triangles", who, n));
+        assert(p.height > 0.1 && p.height < 20.0, format("{} is {} high", who, p.height));
+    }
+}
+
+test "small ones for the ground" {
+    math.Rng rng = math.rng(4);
+    for (int i = 0; i < 160; i++) {
+        f.Genome g = f.random(rng, i % 16, 0.5);
+        tufts.Plant p = f.to_cover(g);
+        assert(wrong(p.near.vertices, p.near.indices) == "", f.to_hex(g) + " " + wrong(p.near.vertices, p.near.indices));
+        assert(p.near.indices.len / 3 < 2500, format("{}: {} triangles", f.describe(g), p.near.indices.len / 3));
+        assert(p.each > 0.0 && p.big > p.small && p.small > 0.0);
+        if (p.far != null) assert(p.far.indices.len < p.near.indices.len);
+    }
+    groundcover.Plant grass = f.to_cover(f.preset("grass"));
+    assert(groundcover.places(grass, (x, z) => 0.0, null, 0, 0, 12).len > 0);
+}
+
+test "presets are what they are called" {
+    for (string n : f.preset_names()) assert(f.build(f.preset(n)).height > 0.1, n);
+    assert(f.kind(f.preset("palm")) == .Palm && f.kind(f.preset("nothing like it")) == .Broadleaf);
+    int oak = f.tone(f.preset("oak"));
+    assert(((oak >> 8) & 255) > (oak >> 16) && ((oak >> 8) & 255) > (oak & 255));
+    assert(f.build(f.preset("oak")).height > f.build(f.preset("bush")).height * 2.0);
+    assert(f.describe(f.preset("dead_tree")) == "dead tree");
+}
+
+test "one species, single plants" {
+    f.Genome g = f.preset("birch");
+    foliage.Plant a = f.build(g, 1);
+    foliage.Plant b = f.build(g, 2);
+    assert(a.wood.vertices.len > 0 && a.height != b.height && f.build(g, 1).height == a.height);
+    f.Decoded d = f.decode(g);
+    for (int i = 1; i < 30; i++) assert(f.similarity(g, f.single(g, i)) > 0.98);
+    d.habit.vary = 0;
+    f.Genome same = f.encode(d);
+    for (int i = 1; i < 10; i++) assert(f.single(same, i) == same);
+}
+
+test "autumn, and the colours of a place" {
+    f.LeafGenes maple = f.decode(f.preset("maple")).leaf;
+    assert(f.palette(maple, 1.0).leaf != f.palette(maple).leaf);
+    f.LeafGenes pine = f.decode(f.preset("pine")).leaf;
+    assert(f.palette(pine, 1.0).leaf == f.palette(pine).leaf);
+    int blue = f.tone(f.dressed(f.preset("oak"), 0x3040E0, 0x804020));
+    assert((blue & 255) > (blue >> 16) * 2);
+}
+
+test "where they grow" {
+    f.Genome cactus = f.preset("cactus");
+    f.Genome pine = f.preset("pine");
+    f.Genome reeds = f.preset("reeds");
+    assert(f.suits(cactus, 0.95, 0.05, 0.3, 0.0) > 0.7 && f.suits(cactus, 0.1, 0.5, 0.3, 0.0) == 0.0);
+    assert(f.suits(pine, 0.25, 0.4, 0.4, 0.2) > 0.7 && f.suits(pine, 0.25, 0.4, 0.4, 1.0) == 0.0);
+    assert(f.suits(reeds, 0.5, 1.0, 0.3, 0.0) > 0.5 && f.suits(reeds, 0.5, 0.6, 0.3, 0.0) == 0.0);
+}
+
+test "children are between their parents, and kinds keep to themselves" {
+    math.Rng rng = math.rng(5);
+    f.Genome a = f.preset("oak");
+    f.Genome b = f.preset("coral");
+    assert(f.similarity(a, a) > 0.999 && f.similarity(a, b) < 0.75);
+    for (int i = 0; i < 20; i++) {
+        f.Kind k = f.kind(f.breed(a, b, rng));
+        assert(k == .Broadleaf || k == .Coral);
+        a = f.mutate(a, rng, 0.3);
+        assert(f.kind(a) == .Broadleaf);
+    }
+}
+
+test "bark repeats and has light in it" {
+    for (string n : ["oak", "birch", "cactus"]) {
+        texture.Image img = texture.tile(f.bark(f.preset(n)), 32);
+        int sum = 0;
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) sum += (img.color(x, y) >> 8) & 255;
+        assert(sum / 1024 > 90, format("{} is dark: {}", n, sum / 1024));
+    }
+}
+
+test "seeds give what they always gave" {
+    math.Rng rng = math.rng(77);
+    int s = 7;
+    for (int i = 0; i < 64; i++) {
+        foliage.Plant p = f.build(f.random(rng, i % 16), i, 1);
+        s = (s * 33 + p.wood.triangle_count * 7 + p.leaves.triangle_count + int(p.height * 1000.0 + 0.5)) & 0xFFFFFFF;
+    }
+    assert(s == 57333110, format("{}", s));
+}

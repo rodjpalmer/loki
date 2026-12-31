@@ -1,0 +1,892 @@
+// std:life/flora_genes - plants from three numbers: trees, cactus, mushrooms, coral, grass, reeds,
+// flowers and things that no planet has seen. It needs no window.
+//
+//     math.Rng rng = math.rng(7);
+//     flora_genes.Genome g = flora_genes.random(rng);
+//     foliage.Plant tree = flora_genes.build(g, 42);          // wood and leaves; 42: which one of its kind
+//     cover.add(flora_genes.to_cover(g));                     // or small, on the ground: std:3d/groundcover
+//     Genome child = flora_genes.breed(g, flora_genes.preset("palm"), rng);
+//
+// Three chromosomes of 64 bits, which can be swapped freely:
+//     form  - what kind of plant it is, how high and thick, how it branches and bends
+//     leaf  - leaves, flowers or fruit, bark, their colours, and what glows
+//     habit - where it likes to grow, how dense, how it moves, how much single ones differ
+//
+// Every value gives a plant. The kind has the rules of growth, from std:life/foliage, and the genes
+// turn their knobs: random rules hardly ever give a plant. How genes are crossed, changed and written
+// is in std:life/genes.
+
+import "loki:math";
+import "loki:texture";
+import "std:life/foliage";
+import "std:life/genes";
+import "std:life/tufts";
+import "std:vec3";
+
+enum Kind { Broadleaf, Conifer, Palm, Willow, Bush, Fern, Succulent, Cactus, Mushroom, Coral, Vine, Crystal, Grass, Reed, Flower, Snag }
+
+struct Genome {
+    u64 form;
+    u64 leaf;
+    u64 habit;
+}
+
+struct FormGenes {
+    @bits(4) @choice @kind    int kind;          // Kind
+    @bits(3) @choice          int style;         // one of its ways to grow; they wrap around
+    @bits(4)                  int height;        // for its kind: 7 and 8 are usual
+    @bits(3)                  int trunk;         // thin .. thick
+    @bits(2)                  int taper;
+    @bits(3)                  int angle;         // of the branches: narrow .. wide
+    @bits(3)                  int wild;          // regular .. irregular
+    @bits(2)                  int levels;        // how often it branches: 0 less, 1..2 usual, 3 more
+    @bits(3)                  int spread;        // short .. long branches
+    @bits(3)                  int rise;          // how much branches turn up to the light
+    @bits(3)                  int hang;          // how much they hang: 0..3 not
+    @bits(2)                  int flare;         // of the root
+    @bits(3)                  int bare;          // stem below the first branch
+    @bits(6) @choice          int seed;
+    @bits(20) @choice         int spare;         // without a meaning so far
+}
+
+struct LeafGenes {
+    @bits(3) @choice @plain(3) int shape;        // 0..3 as its kind, 4 fronds, 5 nodes, 6 caps, 7 clumps
+    @bits(3)                  int size;
+    @bits(2)                  int count;
+    @bits(3)                  int flat;          // round .. flat
+    @bits(3)                  int long;          // fronds and blades
+    @bits(3)                  int wide;
+    @bits(3)                  int curl;          // upright .. hanging over
+    @bits(5) @wheel           int hue;
+    @bits(2)                  int sat;
+    @bits(3)                  int val;
+    @bits(3)                  int second;        // where the hue of the second colour is: 3 and 4 near
+    @bits(2)                  int second_val;    // darker .. lighter than the first
+    @bits(3) @choice          int autumn;        // 0..2 evergreen, then yellow, orange, red, brown, purple
+    @bits(3) @showy           int bloom;         // 0..4 none, then a few to many flowers or fruit
+    @bits(4) @wheel           int bloom_hue;
+    @bits(2)                  int bloom_pale;    // deep .. pale
+    @bits(2)                  int bloom_size;
+    @bits(4) @wheel           int bark_hue;
+    @bits(2)                  int bark_sat;
+    @bits(3)                  int bark_val;
+    @bits(3) @showy           int glow;          // 0..5 none
+    @bits(2)                  int variety;       // how much single leaves differ
+    @bits(1) @choice          int smooth;        // bark: rough or smooth
+}
+
+struct HabitGenes {
+    @bits(4)                  int warmth;        // where it grows best: ice .. desert heat
+    @bits(4)                  int water;         // dry .. 14 and 15 stand in water
+    @bits(4)                  int altitude;      // shore .. peaks
+    @bits(3)                  int slope;         // flat ground only .. cliffs
+    @bits(3)                  int tolerance;     // how far from all that it still grows
+    @bits(3)                  int density;
+    @bits(3)                  int clump;         // spread evenly .. in groups
+    @bits(2)                  int patch;         // how large the groups are
+    @bits(3)                  int shade;         // full sun .. below others
+    @bits(3)                  int sway;          // in the wind
+    @bits(3)                  int vary;          // how much single plants differ
+    @bits(29) @choice         int spare;         // without a meaning so far
+}
+
+const genes.Locus[] FORM = genes.table(type_of(FormGenes));
+const genes.Locus[] LEAF = genes.table(type_of(LeafGenes));
+const genes.Locus[] HABIT = genes.table(type_of(HabitGenes));
+
+struct Decoded {
+    FormGenes form;
+    LeafGenes leaf;
+    HabitGenes habit;
+}
+
+Decoded decode(Genome g) {
+    return Decoded{ .form = genes.decode<FormGenes>(FORM, g.form), .leaf = genes.decode<LeafGenes>(LEAF, g.leaf), .habit = genes.decode<HabitGenes>(HABIT, g.habit) };
+}
+
+Genome encode(Decoded d) {
+    return Genome{ .form = genes.encode(FORM, d.form), .leaf = genes.encode(LEAF, d.leaf), .habit = genes.encode(HABIT, d.habit) };
+}
+
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.form, g.leaf, g.habit];
+}
+
+Genome of(u64[] c) {
+    return Genome{ .form = c[0], .leaf = c[1], .habit = c[2] };
+}
+
+Kind kind(Genome g) {
+    return Kind(genes.read(g.form, FORM[0]));
+}
+
+// ---------------------------------------------------------------------------
+// Colours
+// ---------------------------------------------------------------------------
+
+struct Palette {
+    int leaf, leaf_second;          // 0xRRGGBB
+    int bark, bark_tip;
+    int bloom, heart;
+}
+
+int shaded(genes.Rgb c, float light) {
+    return genes.packed(genes.Rgb{ c.r * light, c.g * light, c.b * light });
+}
+
+int mix(int a, int b, float t) {
+    int c = 0;
+    for (int shift = 0; shift < 24; shift += 8) {
+        float from = float((a >> shift) & 255);
+        c += genes.clampi(int(from + (float((b >> shift) & 255) - from) * t + 0.5), 0, 255) << shift;
+    }
+    return c;
+}
+
+const int[] AUTUMN = [0, 0, 0, 0xE0B030, 0xD8742A, 0xB03426, 0x8A5C34, 0x7C3A5C];
+
+// autumn: 0 is summer, 1 when the leaves have turned. Evergreens stay as they are
+Palette palette(LeafGenes l, float autumn = 0.0) {
+    float hue = float(l.hue) * 11.25;
+    float sat = genes.span(l.sat, 3, 0.10, 0.80);
+    float val = genes.span(l.val, 7, 0.22, 0.92);
+    float turn = (float(l.second) - 3.5) * 9.0;
+    int leaf = genes.packed(genes.hsv(hue, sat, val));
+    int second = genes.packed(genes.hsv(hue + turn, sat, clamp(val * genes.span(l.second_val, 3, 0.75, 1.6), 0.1, 0.96)));
+    if (l.autumn > 2 && autumn > 0.0) {
+        leaf = mix(leaf, AUTUMN[l.autumn], clamp(autumn, 0.0, 1.0));
+        second = mix(second, mix(AUTUMN[l.autumn], 0xE8C050, 0.3), clamp(autumn, 0.0, 1.0));
+    }
+    genes.Rgb bark = genes.colour(l.bark_hue, 15, l.bark_sat, l.bark_val);
+    float bloom = float(l.bloom_hue) * 22.5;
+    return Palette{
+        .leaf = leaf, .leaf_second = second,
+        .bark = genes.packed(bark), .bark_tip = mix(shaded(bark, 1.0), leaf, 0.18),
+        .bloom = genes.packed(genes.hsv(bloom, genes.span(l.bloom_pale, 3, 0.88, 0.15), 0.95)),
+        .heart = genes.packed(genes.hsv(bloom + 150.0 > 360.0 ? 45.0 : 50.0, 0.75, 0.9))
+    };
+}
+
+// What it looks like from far away, 0xRRGGBB: its leaves, or its stem if it has none
+int tone(Genome g) {
+    Decoded d = decode(g);
+    Palette p = palette(d.leaf);
+    Kind k = Kind(d.form.kind);
+    return k == .Snag || k == .Coral || k == .Cactus ? stem(k, p) : mix(p.leaf, p.leaf_second, 0.5);
+}
+
+// The colour of the wood. What has no bark is green, or whatever its leaves are
+int stem(Kind k, Palette p) {
+    switch (k) {
+        case .Cactus, .Coral, .Fern, .Grass, .Reed, .Flower, .Succulent: return p.leaf;
+        case .Vine: return mix(p.bark, p.leaf, 0.6);
+        default:    return p.bark;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Large: a spec for std:life/foliage
+// ---------------------------------------------------------------------------
+
+// The middle of a gene is 1; its ends are lo and hi
+float knob(int v, int most, float lo, float hi) {
+    float t = float(v) / float(most) * 2.0 - 1.0;
+    return t < 0.0 ? pow(lo, -t) : pow(hi, t);
+}
+
+string repeat(string s, int n) {
+    string out = "";
+    for (int i = 0; i < n; i++) out += s;
+    return out;
+}
+
+foliage.Rule rule(string sym, string replacement, float weight = 1.0) {
+    return foliage.Rule{ .sym = sym, .replacement = replacement, .weight = weight };
+}
+
+// How a kind and style grows with all knobs in the middle
+foliage.Spec habit_of(Kind k, FormGenes f) {
+    int extra = f.bare / 2;                     // more stem below the first branch
+    int more = f.levels == 0 ? -1 : f.levels == 3 ? 1 : 0;
+    foliage.Spec s;
+    switch (k) {
+        case .Broadleaf:
+            switch (f.style % 4) {
+                case 1:                         // slender, as a birch
+                    s = foliage.birch_spec();
+                    s.axiom = "FF" + repeat("F", extra) + "X";
+                case 2:                         // an umbrella, as an acacia
+                    s = foliage.oak_spec();
+                    s.axiom = "FF" + repeat("F", extra) + "[&X][\\\\\\&X][///&X]";
+                    s.rules = [rule("X", "FF[+^FL][-^FL]^FL", 0.6), rule("X", "FF[+^FL]^F[-FL]L", 0.4)];
+                    s.iterations = 1;
+                    s.angle = 42.0;
+                    s.leaf_flatness = 0.34;
+                    s.leaf_size = 1.0;
+                    more = 0;
+                case 3:                         // a column, as a poplar
+                    s = foliage.birch_spec();
+                    s.axiom = "F" + repeat("F", extra) + "A";
+                    s.rules = [rule("A", "[&FL][\\\\&FL][\\\\\\\\&FL][//&FL]!FA")];
+                    s.iterations = 6;
+                    s.angle = 27.0;
+                    s.len_decay = 0.62;
+                    s.tropism = 0.3;
+                    s.leaf_size = 0.44;
+                    s.leaf_min_depth = 0;
+                default:                        // wide, as an oak
+                    s = foliage.oak_spec();
+                    s.axiom = "F" + repeat("F", extra) + "X";
+            }
+        case .Conifer:
+            s = foliage.pine_spec();
+            s.leaf_min_depth = 0;               // the top has some, too
+            switch (f.style % 3) {
+                case 1:                         // a flame, as a cypress
+                    s.angle = 26.0;
+                    s.len_decay = 0.62;
+                    s.tropism = 0.25;
+                    s.gravity = 0.0;
+                    s.leaf_flatness = 1.2;
+                    s.leaf_size = 0.42;
+                    s.axiom = repeat("F", extra) + "!A";
+                    s.iterations = 5;
+                    s.rules = [rule("A", "[&FL][\\\\\\&FL][///&FL]!FA")];
+                case 2:                         // a bare trunk with a crown, as a stone pine
+                    s.axiom = "FFFF" + repeat("F", extra) + "A";
+                    s.iterations = 2;
+                    more = imax(more, 0);
+                    s.angle = 52.0;
+                    s.tropism = 0.16;
+                    s.leaf_size = 0.72;
+                default:
+                    s.axiom = "F" + repeat("F", extra / 2) + "!A";
+            }
+        case .Palm:
+            s = foliage.palm_spec();
+            string stalk = repeat("F~", 3 + extra);
+            switch (f.style % 3) {
+                case 1:                         // several from one root
+                    s.axiom = "[&" + stalk + "W][\\\\\\&" + stalk + "FW][///&" + stalk + "W]";
+                    s.angle = 20.0;
+                    s.tropism = 0.10;
+                    s.leaf_count = 8;
+                    s.radius_decay = 0.8;
+                    s.len_decay = 1.0;
+                case 2:                         // low and full
+                    s.axiom = "F~" + repeat("F~", extra) + "W!W";
+                    s.leaf_count = 8;
+                    s.frond_width = 0.42;
+                default: s.axiom = stalk + "~F~FW";
+            }
+            s.rules = [];
+            more = 0;
+        case .Willow:
+            s = foliage.willow_spec();
+            s.axiom = "F" + repeat("F", extra) + "X";
+            s.gravity = 0.05;
+            s.leaf_min_depth = 1;
+        case .Bush:
+            s = foliage.bush_spec();
+            if (f.style % 3 == 1) {             // stems that stand, as a broom
+                s.axiom = "[X][+X][-X][&X][^X]";
+                s.angle = 20.0;
+                s.tropism = 0.3;
+                s.leaf_size = 0.3;
+            } else if (f.style % 3 == 2) {      // a cushion
+                s.axiom = "[+X][-X][&X][^X][\\\\+X][\\\\-X]";
+                s.angle = 52.0;
+                s.leaf_size = 0.36;
+                s.leaf_flatness = 0.6;
+            }
+        case .Fern:
+            s = foliage.fern_spec();
+            s.axiom = f.style % 2 == 0 ? "FW" : "F" + repeat("F", extra) + "W\"W";
+            if (f.style % 2 == 1) s.step_len = 0.35;
+            more = 0;
+        case .Succulent:
+            s = foliage.fern_spec();
+            s.rules = [];
+            s.leaf_count = 11;
+            s.frond_len = 0.75;
+            s.frond_width = 0.26;
+            s.frond_droop = -0.55;              // they curl up
+            s.frond_arch = 0.75;
+            switch (f.style % 3) {
+                case 1:                         // on a stem, as a tree aloe
+                    s = s with { axiom = "FF" + repeat("F", extra) + "[+FF^W][-FFW][&FFW]W", step_len = 0.45, radius = 0.12, angle = 32.0, tropism = 0.2, radius_decay = 0.75, leaf_count = 9, frond_len = 0.6 };
+                case 2:                         // a rosette on the ground
+                    s = s with { axiom = "FWFW", frond_arch = 0.35, frond_len = 0.42, frond_width = 0.3, leaf_count = 10 };
+                default: s.axiom = "FWFW";
+            }
+            more = 0;
+        case .Cactus:
+            s = foliage.coral_spec();
+            s = s with { rules = [], step_len = 0.55, radius = 0.24, radius_decay = 0.78, taper = 0.985, min_radius = 0.05, angle = 40.0, angle_jitter = 0.12, tropism = 0.0,
+                         trunk_sides = 9, min_sides = 7, root_flare = 0.9, round_ends = 0.9, len_decay = 0.72, collider_max_depth = 1 };
+            string top = repeat("F", 1 + extra);
+            switch (f.style % 3) {
+                case 1:                         // a barrel
+                    s = s with { axiom = "F", radius = 0.42, step_len = 0.5, taper = 0.95 };
+                case 2:                         // many stems, as an organ pipe
+                    s.axiom = "[+F^" + top + "F][-F" + top + "][&F" + top + "][^FF" + top + "][" + top + "FF]";
+                    s = s with { angle = 24.0, tropism = 0.28, radius = 0.2 };
+                default:                        // arms that go out, then up
+                    s.axiom = "FF[&&F^^" + top + "F]F[\\\\\\\\&&F^^" + top + "]" + top;
+            }
+            more = 0;
+        case .Mushroom:
+            s = foliage.mushroom_spec();
+            if (f.style % 3 == 1) s = s with { axiom = "~F~F" + repeat("~F", extra) + "L", rules = [], radius = 0.2, leaf_size = 1.0 };        // one
+            else if (f.style % 3 == 2) s = s with { axiom = "[+F~FL][-~F~FL][&FL][^~F~F~FL][\\\\+FL][//-~F~FL]", rules = [], radius = 0.08, leaf_size = 0.36, angle = 24.0 };       // a troop
+            more = 0;
+        case .Coral:
+            s = foliage.coral_spec();
+            s.round_ends = 0.8;
+            if (f.style % 3 == 1) s = s with { rules = [rule("X", "[+FX][-FX]FX")], angle = 24.0, radius = 0.07, min_radius = 0.02, tropism = 0.12 };        // a fan
+            else if (f.style % 3 == 2) {        // tubes
+                s = s with { axiom = "[+FFF][-FF][&FFFF][^FF][FFF][\\\\+FF]", rules = [], radius = 0.16, taper = 1.06, angle = 22.0, tropism = 0.2, round_ends = 0.0 };
+                more = 0;
+            }
+        case .Vine:
+            s = foliage.vine_spec();
+            s = s with { leaf_style = .Fronds, frond_len = 0.34, frond_width = 0.2, frond_arch = 0.2, frond_droop = 0.9, leaf_count = 1 };
+            if (f.style % 2 == 1) s = s with { start_down = true, start_y = 3.0, tropism_dir = vec3.of(0.0, -1.0, 0.0), tropism = 0.3 };         // from a branch
+        case .Crystal:
+            s = foliage.cyber_tree_spec();
+            s = s with { round_ends = 0.6, node_stretch = 3.4, leaf_size = 0.2 };
+            switch (f.style % 3) {
+                case 1: ;                       // a tree
+                case 2:                         // one spire
+                    s = s with { axiom = "L[+L][-L][&L]", rules = [], angle = 26.0, leaf_size = 0.42, node_stretch = 5.0 };
+                    more = 0;
+                default:                        // a cluster
+                    s = s with { axiom = "[+~fL][-~fL][&~fL][^~fL][\\\\+~fL][//-~fL][~L]", rules = [], angle = 34.0, step_len = 0.22, leaf_size = 0.2, node_stretch = 4.2 };
+                    more = 0;
+            }
+        case .Grass, .Reed:
+            s = foliage.fern_spec();
+            s = s with { axiom = "W", rules = [], leaf_count = 12, frond_len = k == .Reed ? 1.7 : 0.5, frond_width = 0.05, frond_arch = 2.4, frond_droop = 0.8 };
+            more = 0;
+        case .Flower:
+            s = foliage.fern_spec();
+            s = s with { axiom = "[W]" + repeat("F~", 4), rules = [], step_len = 0.11, radius = 0.012, min_radius = 0.006, leaf_count = 6, frond_len = 0.2, frond_width = 0.06, frond_arch = 0.8 };
+            more = 0;
+        case .Snag:
+            s = foliage.dead_tree_spec();
+            s.axiom = "F" + repeat("F", extra) + "~X";
+    }
+    s.iterations = genes.clampi(s.iterations + more, 1, 7);
+    return s;
+}
+
+foliage.LeafStyle leaf_style(Kind k, int shape, foliage.LeafStyle own) {
+    switch (k) {
+        case .Broadleaf, .Conifer, .Willow, .Bush, .Vine: ;
+        default: return own;                    // the others are what they are by their leaves
+    }
+    switch (shape) {
+        case 4:  return .Fronds;
+        case 5:  return .Nodes;
+        case 6:  return .Caps;
+        case 7:  return .Clump;
+        default: return own;
+    }
+}
+
+// Its spec for foliage.generate. build() does that, and adds what blooms
+foliage.Spec to_spec(Genome g, float autumn = 0.0) {
+    Decoded d = decode(g);
+    FormGenes f = d.form;
+    LeafGenes l = d.leaf;
+    Kind k = Kind(f.kind);
+    Palette p = palette(l, autumn);
+    foliage.Spec s = habit_of(k, f);
+    s.name = lower(string(k));
+    float height = knob(f.height, 15, 0.5, 1.9);
+    float spread = knob(f.spread, 7, 0.8, 1.15);
+    s.step_len *= height;
+    s.start_y *= height;
+    s.len_decay = min(s.len_decay * spread, 1.05);
+    s.radius *= height * knob(f.trunk, 7, 0.6, 1.8);
+    s.min_radius *= height;
+    s.taper = clamp(s.taper * knob(f.taper, 3, 1.05, 0.95), 0.6, 1.08);
+    s.angle *= knob(f.angle, 7, 0.65, 1.4);
+    s.angle_jitter *= knob(f.wild, 7, 0.3, 1.9);
+    s.len_jitter *= knob(f.wild, 7, 0.3, 1.9);
+    s.tropism *= knob(f.rise, 7, 0.4, 1.8);
+    if (f.hang > 3 && s.leaf_style != .None) s.gravity += float(f.hang - 3) * 0.035;
+    s.root_flare *= knob(f.flare, 3, 0.85, 1.4);
+
+    int wood = stem(k, p);
+    s.wood_color = wood;
+    s.wood_tip_color = k == .Coral || k == .Cactus ? p.leaf_second : p.bark_tip;
+    s.leaf_color = p.leaf;
+    s.leaf_color_alt = p.leaf_second;
+    s.color_jitter = genes.span(l.variety, 3, 0.02, 0.14);
+
+    foliage.LeafStyle own = s.leaf_style;
+    s.leaf_style = leaf_style(k, l.shape, own);
+    float size = knob(l.size, 7, 0.65, 1.45) * pow(height, 0.7);
+    s.leaf_size *= size;
+    s.leaf_count = own == .Fronds && k != .Willow && k != .Vine ? genes.clampi(s.leaf_count + (l.count - 1) * 2, 5, 14) : genes.clampi(s.leaf_count + (l.count + 1) / 2 - 1, 1, 3);
+    if (f.levels == 3 && s.leaf_style == .Clump) s.leaf_count = 1;        // more branches, not more triangles
+    s.leaf_flatness = (s.leaf_flatness > 0.0 ? s.leaf_flatness : 0.8) * knob(l.flat, 7, 1.25, 0.6);
+    if (own != .Fronds) {                       // for shape 4
+        s.frond_len = s.leaf_size * 1.7;
+        s.frond_width = s.leaf_size * 0.5;
+        s.frond_arch = 0.1;
+        s.frond_droop = 0.8;
+    } else {
+        s.frond_len *= pow(height, 0.8);
+        s.frond_width *= pow(height, 0.8);
+    }
+    s.frond_len *= knob(l.long, 7, 0.65, 1.5);
+    s.frond_width *= knob(l.wide, 7, 0.55, 1.8);
+    s.frond_droop += (float(l.curl) - 3.5) * 0.14;
+    s.cap_height = (s.cap_height > 0.0 ? s.cap_height : 0.6) * knob(l.long, 7, 0.45, 2.2);
+    s.cap_skirt = (s.cap_skirt > 0.0 ? s.cap_skirt : 0.14) * knob(l.curl, 7, 0.5, 3.0);
+    if (s.leaf_style == .Nodes && own != .Nodes) s.leaf_size *= 0.3;
+    if (s.leaf_style == .Caps && own != .Caps) s.leaf_size *= 0.6;
+    if (s.node_stretch > 0.0) s.node_stretch *= knob(l.long, 7, 0.6, 1.5);
+    s.leaf_detail = s.leaf_style == .Clump ? 0 : 1;         // round enough, and half the triangles
+    s.max_symbols = 900;
+    return s;
+}
+
+// One plant of the species: wood, and leaves with flowers and fruit among them. seed: which one;
+// they differ by the genes `wild` and `vary`. lod: 0 near, 1, 2 far.
+foliage.Plant build(Genome g, int seed = 0, int lod = 0, float autumn = 0.0) {
+    if (seed != 0) g = single(g, seed);
+    Decoded d = decode(g);
+    foliage.Plant p = foliage.generate(to_spec(g, autumn), d.form.seed + seed * 64 + 1, lod);
+    bloom(p, d, lod);
+    return p;
+}
+
+// One of its kind: a little higher or lower, lighter or darker, by the gene `vary`
+Genome single(Genome g, int seed) {
+    math.Rng rng = math.rng(seed * 92821 + 5);
+    int vary = genes.read(g.habit, genes.find(HABIT, "vary"));
+    int reach = (vary + 1) / 3;
+    genes.Locus height = FORM[2];
+    g.form = genes.write(g.form, height, genes.clampi(genes.read(g.form, height) + rng.next_int(-reach, reach), 0, height.most));
+    if (rng.next_int(0, 7) < vary) {
+        genes.Locus val = genes.find(LEAF, "val");
+        g.leaf = genes.write(g.leaf, val, genes.clampi(genes.read(g.leaf, val) + (rng.next_bool() ? 1 : -1), 0, val.most));
+    }
+    return g;
+}
+
+bool can_bloom(Kind k) {
+    return k != .Mushroom && k != .Coral && k != .Crystal && k != .Fern && k != .Grass && k != .Snag;
+}
+
+// Flowers with five petals, or fruit, at the ends of some branches
+void bloom(foliage.Plant p, Decoded d, int lod) {
+    Kind k = Kind(d.form.kind);
+    int n = d.leaf.bloom - 4;
+    if (k == .Flower) n = 1;
+    if (n <= 0 || !can_bloom(k) || p.tips.len == 0) return;
+    Palette c = palette(d.leaf);
+    int most = k == .Flower ? 1 : [0, 8, 18, 34][n] / (lod + 1);
+    int every = imax(p.tips.len / most, 1);
+    float size = (k == .Flower ? 0.075 : 0.05 + p.height * 0.018) * knob(d.leaf.bloom_size, 3, 0.7, 1.6);
+    bool fruit = d.leaf.bloom_size % 2 == 1 && k != .Flower && k != .Cactus;
+    tufts.Shape s = tufts.shape(d.form.seed + 9);
+    for (int i = 0; i < p.tips.len; i += every) {
+        foliage.Tip t = p.tips[i];
+        vec3.Vec3 up = k == .Flower || k == .Cactus ? t.dir : t.dir.along(vec3.up(), 0.4).normalized();
+        float out = k == .Cactus ? t.radius * 0.9 : k == .Flower ? 0.0 : s.any(0.4, 0.9) * leaf_reach(p, d);
+        vec3.Vec3 way = k == .Flower || k == .Cactus ? up : vec3.from_angles(s.any(0, TAU), 0).along(vec3.up(), s.any(-0.2, 0.9)).normalized();
+        vec3.Vec3 at = t.pos.along(way, out);
+        if (fruit) ball(s, at, size * 0.8, vec(c.bloom), lod);
+        else star(s, at, k == .Flower || k == .Cactus ? up : way, size, 5 + d.leaf.count, vec(c.bloom), vec(c.heart), k == .Flower ? 0.55 : 0.35);
+    }
+    join(p.leaves, s);
+}
+
+// About how far the leaves go around the end of a branch
+float leaf_reach(foliage.Plant p, Decoded d) {
+    float size = 0.0;
+    foliage.Spec s = to_spec(encode(d));
+    if (s.leaf_style == .Clump) size = s.leaf_size;
+    return size;
+}
+
+vec3.Vec3 vec(int c) {
+    return tufts.rgb((c >> 16) & 255, (c >> 8) & 255, c & 255);
+}
+
+// A flower that looks along `up`. cup: how far its petals stand up
+void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, vec3.Vec3 colour, vec3.Vec3 heart, float cup) {
+    vec3.Vec3 x = up.cross(abs(up.y) < 0.9 ? vec3.up() : vec3.right()).normalized();
+    vec3.Vec3 y = up.cross(x).normalized();
+    for (int i = 0; i < petals; i++) {
+        float a = TAU * i / petals;
+        float half = PI / petals * 0.85;
+        vec3.Vec3 tip = x.scale(cos(a)).along(y, sin(a));
+        vec3.Vec3 left = x.scale(cos(a - half)).along(y, sin(a - half));
+        vec3.Vec3 right = x.scale(cos(a + half)).along(y, sin(a + half));
+        vec3.Vec3 n = up.along(tip, -0.3).normalized();
+        int m = s.corner(at, n, colour.scale(0.7), 0.5, 0.5);
+        s.corner(at.along(left, size * 0.62).along(up, size * cup * 0.5), n, colour, 0.5, 0.5);
+        s.corner(at.along(right, size * 0.62).along(up, size * cup * 0.5), n, colour, 0.5, 0.5);
+        s.corner(at.along(tip, size).along(up, size * cup), n, colour, 0.5, 0.5);
+        s.face(m, m + 1, m + 2);
+        s.face(m + 1, m + 3, m + 2);
+    }
+    ball(s, at.along(up, size * 0.10), size * 0.2, heart, 2);
+}
+
+// Eight sides are round enough for a fruit
+void ball(tufts.Shape s, vec3.Vec3 at, float r, vec3.Vec3 colour, int lod) {
+    int sides = lod == 0 ? 6 : 4;
+    int low = s.corner(at.along(vec3.up(), -r), vec3.up().negated(), colour.scale(0.6), 0.5, 0.5);
+    for (int ring = 0; ring < 2; ring++) for (int i = 0; i < sides; i++) {
+        vec3.Vec3 n = vec3.from_angles(TAU * (float(i) + float(ring) * 0.5) / sides, 0).scale(0.88).along(vec3.up(), ring == 0 ? -0.45 : 0.45).normalized();
+        s.corner(at.along(n, r), n, colour.scale(ring == 0 ? 0.8 : 1.0), 0.5, 0.5);
+    }
+    int top = s.corner(at.along(vec3.up(), r), vec3.up(), colour, 0.5, 0.5);
+    for (int i = 0; i < sides; i++) {
+        int a = low + 1 + i;
+        int b = low + 1 + (i + 1) % sides;
+        for (int v : [low, a, b, a, a + sides, b, b, a + sides, b + sides, a + sides, top, b + sides]) s.indices.push(v);
+    }
+}
+
+void join(foliage.MeshData m, tufts.Shape s) {
+    int first = m.vertex_count;
+    for (float v : s.vertices) m.vertices.push(v);
+    for (int i : s.indices) m.indices.push(first + i);
+    m.vertex_count = m.vertices.len / 12;
+    m.triangle_count = m.indices.len / 3;
+}
+
+// ---------------------------------------------------------------------------
+// Small: on the ground, in the hundreds
+// ---------------------------------------------------------------------------
+
+// For groundcover.Cover.add. Grass, reeds and flowers as they are, any other kind as a small one
+// of it, about as high as a knee
+tufts.Plant to_cover(Genome g) {
+    Decoded d = decode(g);
+    LeafGenes l = d.leaf;
+    Palette p = palette(l);
+    Kind k = Kind(d.form.kind);
+    float height = knob(d.form.height, 15, 0.5, 1.9);
+    tufts.Plant plant = tufts.Plant{
+        .each = knob(d.habit.density, 7, 0.4, 2.2), .small = 0.7 - float(d.habit.vary) * 0.03, .big = 1.1 + float(d.habit.vary) * 0.06, .fade = 45,
+        .sway = float(d.habit.sway) / 7.0 * 0.7, .vary = 0.1 + float(d.habit.vary) * 0.05, .sink = 0.03, .glow = l.glow > 5 ? float(l.glow - 5) * 0.5 : 0.0
+    };
+    vec3.Vec3 high = vec(p.leaf_second);
+    vec3.Vec3 low = vec(p.leaf).scale(0.45);
+    int seed = d.form.seed + 1;
+    float wide = knob(l.wide, 7, 0.55, 2.2);
+    float bow = genes.span(l.curl, 7, 0.05, 0.7);
+    switch (k) {
+        case .Grass:
+            float h = 0.42 * height * knob(l.long, 7, 0.5, 1.7);
+            int blades = 8 + l.count * 3;
+            float radius = 0.16 + float(d.form.spread) * 0.03;
+            plant.near = tufts.tuft(seed, blades, radius, h, 0.03 * wide, bow, 3, low, high);
+            plant.far = tufts.tuft(seed, blades / 2 + 1, radius, h, 0.066 * wide, bow * 0.8, 1, low, high);
+            plant.each *= 7.0;
+            if (l.bloom > 4) ears(plant.near, h * 1.25, l.bloom - 2, 0.016 * height, low, high, vec(p.bloom));
+        case .Reed:
+            float h = 1.7 * height;
+            plant.near = tufts.tuft(seed, 6 + l.count, 0.2, h, 0.045 * wide, bow * 0.6, 4, low, high);
+            plant.far = tufts.tuft(seed, 5, 0.22, h, 0.09 * wide, bow * 0.5, 1, low, high);
+            plant.each *= 2.0;
+            plant.fade = 80;
+            plant.sink = 0.1;
+            if (d.form.style % 2 == 0) ears(plant.near, h * 1.05, 3, 0.022 * height, low, high, vec(p.bark));
+        case .Flower:
+            plant.near = tufts.shape(seed);
+            plant.far = tufts.shape(seed);
+            float size = 0.055 * height * knob(l.bloom_size, 3, 0.7, 1.7);
+            for (int i = 0; i < 3 + l.count; i++) {
+                vec3.Vec3 at = plant.near.spot(0.24);
+                float h = plant.near.any(0.24, 0.42) * height;
+                vec3.Vec3 top = at.along(vec3.up(), h);
+                plant.near.blade(at, plant.near.any(0, TAU), h, 0.014, 0, 0, 1, low, high, 0.4);
+                plant.near.blade(at, plant.near.any(0, TAU), h * 0.55, 0.03 * wide, 0.4, bow, 2, low, high);
+                star(plant.near, top, vec3.up().along(vec3.from_angles(plant.near.any(0, TAU), 0), 0.3).normalized(), size, 4 + d.form.style % 5, vec(p.bloom), vec(p.heart), 0.3 + float(l.flat) * 0.09);
+                plant.far.leaf(top.along(vec3.right(), -size), top.along(vec3.right(), size), size * 2.0, vec(p.bloom), vec(p.bloom));
+                plant.far.blade(at, float(i) * 1.6, h, 0.03, 0, 0, 1, low, high);
+            }
+            plant.fade = 40;
+        default:
+            foliage.Plant one = build(g, 0, 2);
+            float scale = 0.45 * height / max(max(one.height, one.radius), 0.1);
+            plant.near = small(one, scale);
+            plant.each *= 0.5;
+            plant.sway *= 0.3;
+    }
+    return plant;
+}
+
+// Stems with something thick at their top
+void ears(tufts.Shape s, float height, int count, float radius, vec3.Vec3 low, vec3.Vec3 high, vec3.Vec3 colour) {
+    for (int i = 0; i < count; i++) {
+        vec3.Vec3 at = s.spot(0.18);
+        float h = height * s.any(0.85, 1.1);
+        s.blade(at, s.any(0, TAU), h, 0.016, 0, 0, 1, low, high, 0.3);
+        s.spindle(at.along(vec3.up(), h * 0.84), at.along(vec3.up(), h), radius, 5, colour.scale(0.75), colour);
+    }
+}
+
+tufts.Shape small(foliage.Plant p, float scale) {
+    tufts.Shape s = tufts.shape(1);
+    for (foliage.MeshData m : [p.wood, p.leaves]) {
+        int first = s.vertices.len / 12;
+        for (int i, float v : m.vertices) s.vertices.push(i % 12 < 3 ? v * scale : v);
+        for (int i : m.indices) s.indices.push(first + i);
+    }
+    return s;
+}
+
+// ---------------------------------------------------------------------------
+// Textures and light
+// ---------------------------------------------------------------------------
+
+// Nearly white, for the wood: the mesh has the colours. A tree can wear any texture of
+// std:life/texture_genes instead; dressed() gives it the colours to go with one
+texture.Recipe bark(Genome g) {
+    Decoded d = decode(g);
+    Kind k = Kind(d.form.kind);
+    int seed = d.form.seed;
+    if (k == .Cactus) return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        texture.Layer{ .colors = [0xF0F0E8], .dull = 0.3 },
+        texture.Layer{ .pattern = .Stripes, .across = 9, .down = 0, .soft = 0.45, .colors = [0xA8B0A0], .height = -0.3 },
+        texture.Layer{ .pattern = .Dots, .across = 9, .down = 9, .width = 0.16, .soft = 0.08, .colors = [0xFFFFFF], .height = 0.05 },
+    ] };
+    if (d.leaf.smooth == 1 || k == .Coral || k == .Mushroom || k == .Crystal) return texture.Recipe{ .seed = seed, .relief = 0.6, .layers = [
+        texture.Layer{ .pattern = .Noise, .across = 4, .octaves = 4, .low = 0.2, .high = 0.8, .colors = [0xD8D4CC, 0xFFFFFF], .height = 0.06, .dull = 0.4 },
+        texture.Layer{ .pattern = .Noise, .across = 2, .down = 18, .octaves = 3, .low = 0.62, .high = 0.72, .colors = [0x77716A], .amount = 0.6, .height = -0.05 },
+    ] };
+    return foliage.bark_recipe(0x9A8C7C, 0xEBE2D4, seed);
+}
+
+// The same species in other colours, 0xRRGGBB: those of a biome, or texture_genes.tone(t). -1 leaves it
+Genome dressed(Genome g, int leaf = -1, int bark = -1) {
+    LeafGenes l = genes.decode<LeafGenes>(LEAF, g.leaf);
+    if (leaf >= 0) {
+        genes.Rgb c = rgb(leaf);
+        genes.ColourGenes h = genes.colour_genes(c, 31);
+        l = l with { hue = h.hue, sat = genes.nearest(vivid(c), 0.10, 0.80, 3), val = genes.nearest(bright(c), 0.22, 0.92, 7) };
+    }
+    if (bark >= 0) {
+        genes.ColourGenes h = genes.colour_genes(rgb(bark), 15);
+        l = l with { bark_hue = h.hue, bark_sat = h.sat, bark_val = h.val };
+    }
+    return g with { leaf = genes.encode(LEAF, l) };
+}
+
+genes.Rgb rgb(int c) {
+    return genes.Rgb{ float((c >> 16) & 255) / 255.0, float((c >> 8) & 255) / 255.0, float(c & 255) / 255.0 };
+}
+
+float bright(genes.Rgb c) {
+    return max(c.r, max(c.g, c.b));
+}
+
+float vivid(genes.Rgb c) {
+    float most = bright(c);
+    return most <= 0.0 ? 0.0 : (most - min(c.r, min(c.g, c.b))) / most;
+}
+
+// How much its leaves shine by themselves, for g3d.Material.glow: 0 for most
+float glow(Genome g) {
+    int v = genes.read(g.leaf, genes.find(LEAF, "glow"));
+    return v <= 5 ? 0.0 : float(v - 5) * 0.6;
+}
+
+// ---------------------------------------------------------------------------
+// Where it grows
+// ---------------------------------------------------------------------------
+
+// 0 to 1: how well it does at a place. All from 0 to 1: ice to desert, dry to water, shore to
+// peaks, flat to cliff
+float suits(Genome g, float warmth, float water, float altitude, float slope) {
+    HabitGenes h = genes.decode<HabitGenes>(HABIT, g.habit);
+    float reach = genes.span(h.tolerance, 7, 0.18, 0.55);
+    float well = fits(genes.share(h.warmth, 15), warmth, reach) * fits(genes.share(h.water, 15), water, reach) * fits(genes.share(h.altitude, 15), altitude, reach * 1.4);
+    if ((water > 0.95) != (h.water >= 14)) return 0.0;              // in water, or on land
+    return slope > genes.span(h.slope, 7, 0.25, 1.0) ? 0.0 : well;
+}
+
+float fits(float likes, float there, float reach) {
+    float off = abs(likes - there) / reach;
+    return off >= 1.0 ? 0.0 : 1.0 - off * off;
+}
+
+// ---------------------------------------------------------------------------
+// Chance, and what comes of parents
+// ---------------------------------------------------------------------------
+
+// What a kind looks and lives like on Earth: genes from .. to
+struct Natural {
+    int hue, hue_to, sat, sat_to, val, val_to;          // leaves
+    int warmth, warmth_to, water, water_to;
+}
+const Natural[] NATURAL = [
+    Natural{7, 10, 1, 2, 2, 5,   5, 11, 5, 11},         // Broadleaf
+    Natural{9, 13, 1, 2, 1, 3,   1, 7, 4, 10},          // Conifer
+    Natural{8, 10, 2, 2, 3, 5,   11, 15, 5, 13},        // Palm
+    Natural{6, 9, 1, 2, 3, 5,    5, 10, 9, 13},         // Willow
+    Natural{6, 11, 1, 2, 2, 5,   3, 13, 3, 10},         // Bush
+    Natural{8, 11, 2, 2, 3, 5,   5, 12, 9, 13},         // Fern
+    Natural{9, 14, 0, 1, 4, 6,   10, 15, 0, 4},         // Succulent
+    Natural{9, 12, 1, 2, 3, 5,   11, 15, 0, 3},         // Cactus
+    Natural{0, 4, 1, 3, 4, 7,    4, 10, 8, 13},         // Mushroom
+    Natural{0, 31, 2, 3, 5, 7,   10, 15, 15, 15},       // Coral
+    Natural{8, 11, 1, 2, 3, 5,   8, 14, 8, 13},         // Vine
+    Natural{0, 31, 1, 2, 5, 7,   0, 15, 0, 9},          // Crystal
+    Natural{4, 10, 1, 2, 3, 6,   3, 13, 3, 11},         // Grass
+    Natural{6, 9, 1, 2, 3, 5,    4, 12, 13, 15},        // Reed
+    Natural{8, 10, 1, 2, 3, 5,   3, 12, 4, 11},         // Flower
+    Natural{4, 8, 1, 1, 3, 4,    0, 13, 0, 8}           // Snag
+];
+
+// The same, but coloured and living as its kind does on Earth
+Genome natural(Genome g, math.Rng rng) {
+    Decoded d = decode(g);
+    Natural n = NATURAL[d.form.kind];
+    LeafGenes l = d.leaf with {
+        shape = rng.next_int(0, 3), hue = rng.next_int(n.hue, n.hue_to), sat = rng.next_int(n.sat, n.sat_to), val = rng.next_int(n.val, n.val_to), second = rng.next_int(2, 5),
+        bark_hue = rng.next_int(0, 2), bark_sat = rng.next_int(0, 1), bark_val = rng.next_int(2, 5), glow = 0
+    };
+    if (l.bark_val == 5) l.bark_sat = 0;        // pale bark is grey or white
+    Kind k = Kind(d.form.kind);
+    if (l.autumn == 7 || k == .Conifer || k == .Palm || k == .Cactus) l.autumn = 0;
+    if (k == .Conifer) l.bloom = 0;
+    if (l.bloom > 4 && l.bloom_hue > 4 && l.bloom_hue < 10) l.bloom_hue += 7;           // hardly any flower is green or blue-green
+    HabitGenes h = d.habit with { warmth = rng.next_int(n.warmth, n.warmth_to), water = rng.next_int(n.water, n.water_to) };
+    return encode(d with { leaf = l, habit = h });
+}
+
+// strange: how often one is out of this world, 0 to 1. kind: a Kind, or any
+Genome random(math.Rng rng, int kind = -1, float strange = 0.2) {
+    Genome g = Genome{ .form = genes.random(rng), .leaf = genes.random(rng), .habit = genes.random(rng) };
+    if (kind >= 0) g.form = genes.write(g.form, FORM[0], kind);
+    return rng.next_float() < strange ? g : natural(g, rng);
+}
+
+Genome crossover(Genome a, Genome b, math.Rng rng, bool blend = true) {
+    return Genome{ .form = genes.cross(FORM, a.form, b.form, rng, blend), .leaf = genes.cross(LEAF, a.leaf, b.leaf, rng, blend), .habit = genes.cross(HABIT, a.habit, b.habit, rng, blend) };
+}
+
+// Of the same kind, unless lock_kind is false
+Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_kind = true, float drama = 0.0) {
+    genes.Drift d = genes.Drift{ .rate = rate, .drama = drama, .lock = lock_kind, .exotic = drama > 0.3 };
+    return Genome{ .form = genes.mutate(FORM, g.form, rng, d), .leaf = genes.mutate(LEAF, g.leaf, rng, d), .habit = genes.mutate(HABIT, g.habit, rng, d) };
+}
+
+Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool lock_kind = true, float drama = 0.0) {
+    return mutate(crossover(a, b, rng), rng, mutation_rate, lock_kind, drama);
+}
+
+// 0 to 1: a third is the kind, the rest what the genes mean
+float similarity(Genome a, Genome b) {
+    return (kind(a) == kind(b) ? 0.34 : 0.0) + genes.likeness(FORM, a.form, b.form) * 0.26 + genes.likeness(LEAF, a.leaf, b.leaf) * 0.26 + genes.likeness(HABIT, a.habit, b.habit) * 0.14;
+}
+
+string to_hex(Genome g) {
+    return genes.to_hex(all(g));
+}
+
+Genome! from_hex(string s) {
+    return of(try genes.from_hex(s, 3));
+}
+
+// ---------------------------------------------------------------------------
+// To begin with
+// ---------------------------------------------------------------------------
+
+string[] preset_names() {
+    return ["oak", "birch", "maple", "poplar", "acacia", "pine", "cypress", "stone_pine", "palm", "willow", "bush", "broom", "fern", "agave", "tree_aloe",
+            "cactus", "barrel_cactus", "organ_pipe", "mushroom", "toadstool", "coral", "sea_fan", "vine", "crystal", "crystal_tree", "grass", "wheat", "reeds", "flowers", "dead_tree"];
+}
+
+// The oak for a name that it doesn't know
+Genome preset(string name) {
+    switch (lower(name)) {
+        case "birch":         return like(.Broadleaf, 1, 0x7CB840, 0xE2DFD6, 6, 11, 3);
+        case "maple":         return like(.Broadleaf, 0, 0x4C8A34, 0x6A584A, 6, 10, 5);
+        case "poplar":        return like(.Broadleaf, 3, 0x5C9838, 0x8A8070, 7, 9, 3);
+        case "acacia":        return like(.Broadleaf, 2, 0x7A9040, 0x6A5038, 13, 4, 0);
+        case "pine":          return like(.Conifer, 0, 0x2A5E34, 0x4E3422, 4, 6, 0);
+        case "cypress":       return like(.Conifer, 1, 0x2C5A34, 0x5A4636, 10, 5, 0);
+        case "stone_pine":    return like(.Conifer, 2, 0x3A6A38, 0x7A5640, 10, 5, 0);
+        case "palm":          return like(.Palm, 0, 0x4E9430, 0x7A5C42, 14, 7, 0);
+        case "willow":        return like(.Willow, 0, 0x6E9E42, 0x524234, 7, 12, 3);
+        case "bush":          return like(.Bush, 0, 0x3E7E2B, 0x4A3524, 8, 7, 0);
+        case "broom":         return like(.Bush, 1, 0x5A8A34, 0x4A3A24, 8, 4, 0, 7, 0xF0C820);
+        case "fern":          return like(.Fern, 0, 0x3E8A2E, 0x355824, 8, 12, 0);
+        case "agave":         return like(.Succulent, 0, 0x7AA090, 0x7A7060, 13, 2, 0);
+        case "tree_aloe":     return like(.Succulent, 1, 0x7C9C78, 0x8A7458, 13, 2, 0);
+        case "cactus":        return like(.Cactus, 0, 0x4C8A48, 0x6A5A40, 14, 1, 0, 5, 0xF08CB0);
+        case "barrel_cactus": return like(.Cactus, 1, 0x5A9448, 0x6A5A40, 14, 1, 0, 5, 0xF0C020);
+        case "organ_pipe":    return like(.Cactus, 2, 0x5C8C50, 0x6A5A40, 14, 1, 0);
+        case "mushroom":      return like(.Mushroom, 0, 0xC83024, 0xE0D6C0, 7, 11, 0);
+        case "toadstool":     return like(.Mushroom, 1, 0xB07840, 0xE0D6C0, 7, 11, 0);
+        case "coral":         return like(.Coral, 0, 0xE86048, 0xD8C0B0, 13, 15, 0);
+        case "sea_fan":       return like(.Coral, 1, 0xA050B0, 0xD8C0B0, 13, 15, 0);
+        case "vine":          return like(.Vine, 0, 0x3E8832, 0x4A5A30, 11, 11, 0);
+        case "crystal":       return like(.Crystal, 0, 0x9070E0, 0x504868, 7, 4, 0);
+        case "crystal_tree":  return like(.Crystal, 1, 0x40D8E8, 0x304058, 7, 4, 0);
+        case "grass":         return like(.Grass, 0, 0x649038, 0x5A4A30, 7, 7, 0);
+        case "wheat":         return like(.Grass, 0, 0xC09848, 0x8A6A3A, 9, 5, 0, 7, 0xE8C070);
+        case "reeds":         return like(.Reed, 0, 0x7C8C48, 0x6A4428, 7, 15, 0);
+        case "flowers":       return like(.Flower, 3, 0x4E8038, 0x5A4A30, 7, 7, 0, 5, 0xF4F0F8);
+        case "dead_tree":     return like(.Snag, 0, 0x7A7060, 0x5E544A, 6, 3, 0);
+        default:              return like(.Broadleaf, 0, 0x3E7E2E, 0x5A3D28, 7, 8, 6);
+    }
+}
+
+// A plain one of a kind, in two colours
+Genome like(Kind k, int style, int leaf, int bark, int warmth = 8, int water = 8, int autumn = 0, int bloom = 0, int bloom_colour = 0xF0A0C0) {
+    genes.ColourGenes b = genes.colour_genes(rgb(bloom_colour), 15);
+    Decoded d;
+    d.form = FormGenes{ .kind = int(k), .style = style, .height = 8, .trunk = 3, .taper = 1, .angle = 3, .wild = 3, .levels = 1, .spread = 4, .rise = 3, .hang = 2, .flare = 1, .bare = 2, .seed = 5 };
+    d.leaf = LeafGenes{ .size = 4, .count = 1, .flat = 3, .long = 3, .wide = 3, .curl = 4, .second = 2, .second_val = 2, .autumn = autumn, .bloom = bloom,
+                        .bloom_hue = b.hue, .bloom_pale = 3 - b.sat, .bloom_size = 1, .variety = 1, .smooth = k == .Broadleaf && style == 1 ? 1 : 0 };
+    d.habit = HabitGenes{ .warmth = warmth, .water = water, .altitude = 5, .slope = 4, .tolerance = 4, .density = 4, .clump = 3, .patch = 1, .shade = 2, .sway = 4, .vary = 3 };
+    return dressed(encode(d), leaf, bark);
+}
+
+// ---------------------------------------------------------------------------
+// In words
+// ---------------------------------------------------------------------------
+
+const string[][] NAMES = [
+    ["tree", "slender tree", "umbrella tree", "column tree"], ["conifer", "cypress", "stone pine"], ["palm", "clump of palms", "low palm"], ["willow"],
+    ["bush", "broom", "cushion"], ["fern", "tree fern"], ["agave", "tree aloe", "rosette"], ["cactus", "barrel cactus", "organ pipe cactus"],
+    ["cluster of mushrooms", "mushroom", "troop of mushrooms"], ["coral", "sea fan", "tube coral"], ["vine", "hanging vine"], ["crystal cluster", "crystal tree", "crystal spire"],
+    ["grass"], ["reeds"], ["flowers"], ["dead tree"]];
+const string[] HUES = ["red", "orange", "yellow", "lime", "green", "jade", "cyan", "azure", "blue", "violet", "magenta", "rose"];
+
+string hue_name(float degrees, int sat, int val) {
+    if (sat == 0) return val >= 5 ? "white" : "grey";
+    int at = int(degrees / 30.0 + 0.5) % 12;
+    if (val <= 3 && at == 1) return "brown";
+    return (val <= 2 ? "dark " : "") + HUES[at];
+}
+
+// "tall green umbrella tree with red flowers", "glowing violet crystal spire"
+string describe(Genome g) {
+    Decoded d = decode(g);
+    Kind k = Kind(d.form.kind);
+    string[] names = NAMES[d.form.kind];
+    string s = d.leaf.glow > 5 ? "glowing " : "";
+    s += d.form.height <= 3 ? "small " : d.form.height >= 12 ? "tall " : "";
+    if (k != .Snag) s += hue_name(float(d.leaf.hue) * 11.25, d.leaf.sat, d.leaf.val) + " ";
+    s += names[d.form.style % names.len];
+    if (k == .Flower || (d.leaf.bloom > 4 && can_bloom(k) && k != .Reed)) {
+        string colour = d.leaf.bloom_pale == 3 ? "white" : hue_name(float(d.leaf.bloom_hue) * 22.5, 3, 6);
+        s += k == .Flower ? " in " + colour : " with " + colour + (d.leaf.bloom_size % 2 == 1 && k != .Cactus ? " fruit" : " flowers");
+    }
+    return s;
+}

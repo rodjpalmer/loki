@@ -1,0 +1,213 @@
+// examples/3d/flora/flora.loki
+//
+// Random plants from std:life/flora_genes, and what comes of them. The ground is random, too.
+//
+//     loki examples/3d/flora/flora.loki          (from the repository root)
+//
+//   click      choose a parent, or take the choice back        drag, wheel  look round, nearer
+//   Enter      the children of the parents, or variations of one
+//   Space      new random ones            0 .. 9  how strange new ones are: 0 is Earth
+//   K / A      one kind only / any        P       the presets
+//   U          summer and autumn          C       copy the genome under the mouse
+//   M          a meadow of the parents (or of all), in the hundreds       Esc  leave
+
+import "loki:math";
+import "sdl:desktop";
+import "sdl:g3d";
+import "sdl:gpu";
+import "sdl:textures";
+import "std:3d/camera3d";
+import "std:3d/groundcover";
+import "std:life/flora_genes";
+import "std:life/foliage";
+import "std:life/texture_genes";
+import "std:vec3";
+
+const int COLS = 6;
+const int ROWS = 4;
+const float GAP = 4.5;
+
+class Bed {
+    flora_genes.Genome genome;
+    g3d.Mesh wood, leaves;          // null: it has none
+    g3d.Material bark, leaf;
+    float x, z, scale;
+    bool parent;
+}
+
+Font letters = builtin_font();
+math.Rng rng = math.rng(int(time() * 1000.0));
+gpu.Target view;
+gpu.Target shade;
+g3d.Mesh ground;
+g3d.Material soil;
+g3d.Mesh ring;
+Bed[] beds = [];
+groundcover.Cover meadow;           // null: the beds
+int kind = -1;
+float strange = 0.2;
+float autumn = 0.0;
+float yaw = 0.0;
+float height = 11.0;
+float away = 27.0;
+float clock = 0.0;
+float moved = 0.0;
+Event ev = {};
+
+bool! init() {
+    try window_open_3d("Flora genes", 1400, 860);
+    view = try gpu.window_target(4);
+    shade = try g3d.shadow_target(2048);
+    ground = g3d.plane(120, 120, 40);
+    ring = g3d.cylinder(1.6, 0.03, 32);
+    try fresh();
+    return true;
+}
+
+g3d.Mesh mesh_of(foliage.MeshData m) {
+    return m.triangle_count > 0 ? g3d.mesh(m.vertices, m.indices) : null;
+}
+
+void clear_beds() {
+    for (Bed b : beds) {
+        if (b.wood != null) g3d.free_mesh(b.wood);
+        if (b.leaves != null) g3d.free_mesh(b.leaves);
+    }
+    beds = [];
+}
+
+void! show(flora_genes.Genome[] plants) {
+    clear_beds();
+    for (int i, flora_genes.Genome g : plants) {
+        foliage.Plant p = flora_genes.build(g, 0, 0, autumn);
+        textures.Maps m = try textures.maps(flora_genes.bark(g), 128);
+        beds.push(Bed{
+            .genome = g, .wood = mesh_of(p.wood), .leaves = mesh_of(p.leaves),
+            .bark = g3d.mapped(m.color, m.normal) with { bump = 0.8, specular = 0.08 },
+            .leaf = g3d.material(255, 255, 255) with { specular = 0.1, glow = flora_genes.glow(g) },
+            .x = (float(i % COLS) - float(COLS - 1) / 2.0) * GAP, .z = (float(ROWS - 1) / 2.0 - float(i / COLS)) * GAP,
+            .scale = 3.0 / max(p.height, p.radius * 1.6)            // all as large as their bed
+        });
+    }
+}
+
+void! new_ground() {
+    int[] families = [int(texture_genes.Family.Soil), int(texture_genes.Family.Sand), int(texture_genes.Family.Turf), int(texture_genes.Family.Gravel), int(texture_genes.Family.Moss)];
+    textures.Maps m = try textures.maps(texture_genes.recipe(texture_genes.random(rng, families[rng.next_int(0, 4)], strange)), 256);
+    soil = g3d.mapped(m.color, m.normal) with { specular = 0.05 };
+}
+
+void! fresh() {
+    try new_ground();
+    flora_genes.Genome[] next = [];
+    for (int i = 0; i < COLS * ROWS; i++) next.push(flora_genes.random(rng, kind, strange));
+    try show(next);
+}
+
+flora_genes.Genome[] parents() {
+    return [b.genome for b in beds if b.parent];
+}
+
+// The parents stay, the rest are their children
+void! breed() {
+    flora_genes.Genome[] next = parents();
+    int n = next.len;
+    if (n == 0) return;
+    while (next.len < COLS * ROWS) next.push(flora_genes.breed(next[rng.next_int(0, n - 1)], next[rng.next_int(0, n - 1)], rng, 0.15));
+    try show(next);
+    for (int i = 0; i < n; i++) beds[i].parent = true;
+}
+
+void sow() {
+    if (meadow != null) { meadow.free(); meadow = null; return; }
+    flora_genes.Genome[] seeds = parents();
+    if (seeds.len == 0) seeds = [b.genome for b in beds];
+    meadow = groundcover.cover((x, z) => 0.0);
+    for (int i, flora_genes.Genome g : seeds) meadow.add(flora_genes.to_cover(g), groundcover.patches(7, seeds.len > 6 ? 0.3 : 0.55, i * 7 + 1));
+    meadow.fill(vec3.zero());
+}
+
+g3d.Camera eye() {
+    return camera3d.orbit(vec3.of(0, 0.8, 0), yaw, away, height).camera() with { fov = 38 };
+}
+
+// The bed under the mouse, or null
+Bed under(float x, float y) {
+    camera3d.Ray r = camera3d.pick(eye(), x, y, window_width(), window_height());
+    Bed best;
+    float nearest = 2.0;
+    for (Bed b : beds) {
+        for (float up : [0.0, 1.0, 2.0]) {              // the middle of a plant is above its root
+            vec3.Vec3 at = vec3.of(b.x, up, b.z).sub(r.from);
+            float off = at.sub(r.dir.scale(at.dot(r.dir))).length();
+            if (off < nearest) { nearest = off; best = b; }
+        }
+    }
+    return best;
+}
+
+void scene() {
+    if (meadow != null) { meadow.draw(); return; }
+    for (Bed b : beds) {
+        g3d.Transform at = g3d.Transform{ .x = b.x, .z = b.z, .scale = b.scale };
+        if (b.wood != null) g3d.draw(b.wood, at, b.bark);
+        if (b.leaves != null) g3d.draw(b.leaves, at, b.leaf);
+    }
+}
+
+bool! frame(float dt) {
+    clock += dt;
+    while (poll_event(ev)) {
+        switch (ev.type) {
+            case .Quit: return false;
+            case .MouseWheel: away = clamp(away - ev.y * 1.5, 6.0, 50.0);
+            case .MouseDown: moved = 0.0;
+            case .MouseMove:
+                if (mouse_down(1)) {
+                    moved += abs(ev.dx) + abs(ev.dy);
+                    yaw -= ev.dx * 0.005;
+                    height = clamp(height + ev.dy * 0.05, 1.0, 30.0);
+                }
+            case .MouseUp:
+                Bed b = under(ev.x, ev.y);
+                if (moved < 6.0 && b != null && meadow == null) b.parent = !b.parent;
+            case .KeyDown:
+                switch (ev.key) {
+                    case .Escape: return false;
+                    case .Space:  try fresh();
+                    case .Return: try breed();
+                    case .K:      kind = (kind + 1) % 16; try fresh();
+                    case .A:      kind = -1; try fresh();
+                    case .P:      try show([flora_genes.preset(n) for n in flora_genes.preset_names()[0:COLS * ROWS]]);
+                    case .U:      autumn = 1.0 - autumn; try show([b.genome for b in beds]);
+                    case .M:      sow();
+                    case .C:
+                        Bed b = under(mouse_x(), mouse_y());
+                        if (b != null) desktop.set_clipboard(flora_genes.to_hex(b.genome));
+                    default:
+                        int n = int(ev.key) - int(Key.Num1) + 1;        // Num0 comes after Num9
+                        if (n >= 1 && n <= 10) { strange = float(n % 10) / 9.0; try fresh(); }
+                }
+        }
+    }
+    g3d.wind(1, 0.3, 0.6, clock);
+    g3d.begin_shadow(shade, -0.5, -0.8, -0.45, 0, 0, 0, 34);
+    scene();
+    g3d.end();
+    g3d.begin(view, eye(), 150, 185, 215);
+    g3d.sun(-0.5, -0.8, -0.45, 255, 244, 225, 1.15);
+    g3d.ambient(140, 155, 175, 0.55);
+    g3d.shadows(shade, 0.7, 0.3);
+    g3d.fog(150, 185, 215, 45, 95);
+    g3d.draw(ground, g3d.at(0, 0, 0), soil);
+    scene();
+    if (meadow == null) for (Bed b : beds) if (b.parent) g3d.draw(ring, g3d.at(b.x, 0.02, b.z), g3d.material(255, 215, 80) with { glow = 0.4 });
+    g3d.end();
+    clear();
+    draw_texture(view.texture, 0, 0, window_width(), window_height());
+    Bed at = meadow == null ? under(mouse_x(), mouse_y()) : null;
+    letters.draw(at == null ? "" : flora_genes.describe(at.genome), 12, 12, 0xFFFFFF);
+    letters.draw(format("click: parents   Enter: children   Space: new   0-9: strange {:.0f}%   K/A: kind   P: presets   U: autumn   M: meadow   C: copy", strange * 100), 12, window_height() - 24, 0xFFFFFF);
+    present();
+    return true;
+}

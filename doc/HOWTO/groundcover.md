@@ -85,13 +85,14 @@ For another shape, put one together:
 ```c
 import "std:vec3";
 import "std:3d/groundcover";
+import "std:life/tufts";
 
 groundcover.Plant fern() {
-    vec3.Vec3 low = groundcover.rgb(34, 58, 28);
-    vec3.Vec3 high = groundcover.rgb(92, 146, 60);
+    vec3.Vec3 low = tufts.rgb(34, 58, 28);
+    vec3.Vec3 high = tufts.rgb(92, 146, 60);
     // seed, blades, radius of the tuft, height, width, how far they bow, parts of a blade
     return groundcover.Plant{
-        .near = groundcover.tuft(20, 8, 0.1, 0.7, 0.16, 0.9, 5, low, high), .far = groundcover.tuft(20, 5, 0.1, 0.7, 0.2, 0.8, 2, low, high),
+        .near = tufts.tuft(20, 8, 0.1, 0.7, 0.16, 0.9, 5, low, high), .far = tufts.tuft(20, 5, 0.1, 0.7, 0.2, 0.8, 2, low, high),
         .each = 0.5, .small = 0.7, .big = 1.4, .fade = 60, .sway = 0.25, .vary = 0.3,
     };
 }

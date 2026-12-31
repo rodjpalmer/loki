@@ -1,6 +1,6 @@
 # Plan: Random Biomes
 
-A draft. Of the modules below, [`std:life/genes`, `std:life/fauna_genes` and `std:life/texture_genes`](API/std/life.md#stdlifegenes) are done. The entries in [todo.md](../todo.md) say what comes first.
+A draft. Of the modules below, [`std:life/genes`, `std:life/fauna_genes`, `std:life/texture_genes` and `std:life/flora_genes`](API/std/life.md#stdlifegenes) are done. The entries in [todo.md](../todo.md) say what comes first.
 
 **Goal:** 3 `u64`s describe a whole living world: its ground, rock and water, its plants, its animals, its sky. Every number gives a valid world, and the same number always gives the same one. It works for textures and plants as `std:life/fauna_genes` does for animals.
 
@@ -32,7 +32,7 @@ All without SDL, so they work in tests, in spawned functions and in `loki-tp`.
 | `std:life/genes` | the shared part: a struct with tags is a chromosome, and from it come reading, writing, crossing, mutating, similarity, hex and ACGT text | done |
 | `std:life/fauna_genes` | animals | done |
 | `std:life/texture_genes` | textures from 3 `u64`s | done |
-| `std:life/flora_genes` | plants from 3 `u64`s | new |
+| `std:life/flora_genes` | plants from 3 `u64`s | done |
 | `std:life/biome` | 3 `u64`s, and all of the above from them | new |
 
 A chromosome is a struct whose fields have tags, lowest bits first. Reading, writing, crossing and mutating are then the same few lines for every kind of life:
@@ -52,16 +52,7 @@ Done: `structure`, `colour`, `surface`, with sixteen families. See [its page](AP
 
 ## `std:life/flora_genes`: Plants
 
-| `u64` | Loci |
-|---|---|
-| `form` | kind (broadleaf, conifer, palm, willow, bush, fern, succulent, grass, reed, mushroom, coral, vine, crystal), height, trunk, taper, branching, angle, levels, bend towards light, hang, root flare |
-| `leaf` | style, size, count, two colours, autumn, flowers, fruit, bark and its colours, spots, glow |
-| `habit` | the heat, water, height and slope it likes, how dense, how clumped, shade, sway, how much single plants differ |
-
-- `foliage.Spec to_spec(Genome g)` for large ones, `groundcover.Plant to_cover(Genome g)` for small ones. The kind picks the axiom and rules, the genes turn its knobs. Rules themselves are not random: most random L-systems are not plants.
-- Every genome stays inside a budget (`max_symbols`, triangles). A test tries a thousand.
-- The 13 species of `std:life/foliage` convert to genomes. New kinds needed: succulent, reed, crystal.
-- Leaves and bark take texture genomes, so a tree wears the palette of its biome.
+Done: `form`, `leaf`, `habit`, with sixteen kinds. See [its page](API/std/life.md#stdlifeflora_genes).
 
 ## `std:life/biome`: All Together
 
@@ -96,7 +87,7 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 1. **Join the two versions of `std:life/fauna`:** done, and `std` has its folders.
 2. **`std:life/genes`**, and `std:life/fauna_genes` on it: done.
 3. **`std:life/texture_genes`**: done.
-4. **`std:life/flora_genes`**, the same way.
+4. **`std:life/flora_genes`**: done.
 5. **`std:life/biome`**: kit, food, climate rules, presets, code.
 6. **`examples/3d/biome`**: a small valley with everything alive. Keys for a new one, mutate, breed two, copy the code.
 7. **`apps/noise_fly`**: "Random" as a world, with its code in the menu.
