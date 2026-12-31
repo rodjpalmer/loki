@@ -117,9 +117,9 @@ test "lossless encode/decode round-trip across all 192 bits" {
     ];
     for (int i = 0; i < vals.len; i += 1) {
         u64 v = vals[i];
-        assert(fauna_genes.encode_body(fauna_genes.decode_body(v)) == v, "body round-trip failed for " + fauna_genes.u64_to_hex(v));
-        assert(fauna_genes.encode_coat(fauna_genes.decode_coat(v)) == v, "coat round-trip failed for " + fauna_genes.u64_to_hex(v));
-        assert(fauna_genes.encode_behavior(fauna_genes.decode_behavior(v)) == v, "behavior round-trip failed for " + fauna_genes.u64_to_hex(v));
+        assert(fauna_genes.encode_body(fauna_genes.decode_body(v)) == v, "body round-trip failed for " + format("{:016X}", v));
+        assert(fauna_genes.encode_coat(fauna_genes.decode_coat(v)) == v, "coat round-trip failed for " + format("{:016X}", v));
+        assert(fauna_genes.encode_behavior(fauna_genes.decode_behavior(v)) == v, "behavior round-trip failed for " + format("{:016X}", v));
     }
 
     math.Rng rng = math.rng(1337);

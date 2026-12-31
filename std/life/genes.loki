@@ -1,0 +1,402 @@
+// std:life/genes - how genes work, for every kind of life: a chromosome is 64 bits, and a struct says
+// what they mean. It needs no window.
+//
+//     struct Leaf {
+//         @bits(3) @choice(5) int shape;      // one of 0 to 5
+//         @bits(4) int size;                  // more or less of something: blends, and drifts by steps
+//         @bits(5) @wheel int hue;            // goes round: 31 is next to 0
+//         ...                                 // 64 bits in all
+//     }
+//     const genes.Locus[] LEAF = genes.table(type_of(Leaf));
+//
+//     u64 child = genes.mutate(LEAF, genes.cross(LEAF, mother, father, rng), rng, genes.Drift{ .rate = 0.08 });
+//     Leaf l = genes.decode<Leaf>(LEAF, child);
+//     float size = genes.span(l.size, 15, 0.2, 1.5);
+//
+// The first field has the lowest bits. All fields are ints. The tags:
+//     @bits(n)     how many bits. Every field needs it
+//     @choice      one of several things that have no order; @choice(n): chance picks 0 to n only
+//     @wheel       a colour: inherited whole, and a small step away is the next one around
+//     @flags       bits that are on or off for themselves
+//     @plain(n)    chance picks 0 to n, and more only if `Drift.exotic`
+//     @kind        what it is at heart (its body plan): stays the same if `Drift.lock`
+//     @showy       changes more often the more `Drift.drama` there is
+//
+// Every one of the 2^64 values means something, and decode and encode lose nothing. The same dice
+// give the same child: in the VM, without the JIT, and in what loki-tp makes.
+// std:life/fauna_genes is made of three such chromosomes.
+
+import "loki:math";
+
+enum Kind { Amount, Choice, Wheel, Flags }
+
+// One gene and where it is
+class Locus {
+    string name;
+    Kind kind;
+    int at;             // its lowest bit
+    int bits;
+    int most;           // the highest value that fits
+    int top;            // the highest that chance picks, if exotic
+    int plain;          // the highest that chance picks otherwise
+    bool whole;         // @kind
+    bool showy;
+}
+
+// How to mutate. rate: how often each gene changes, 0 to 1. drama, 0 to 1: how often by a leap to one
+// of the ends instead of a step.
+struct Drift {
+    float rate, drama;
+    bool lock, exotic;
+}
+
+// The genes of a struct. Make it once, as a const: it is the same for all of its kind
+Locus[] table(Type t) {
+    Locus[] out = [];
+    int at = 0;
+    for (TypeField f : t.fields) {
+        int bits = number(f, "bits", 0);
+        assert(bits > 0 && bits <= 32, t.name + "." + f.name + ": needs @bits(1) to @bits(32)");
+        int most = (1 << bits) - 1;
+        Kind kind = f.has_tag("choice") ? Kind.Choice : f.has_tag("wheel") ? Kind.Wheel : f.has_tag("flags") ? Kind.Flags : Kind.Amount;
+        int top = kind == .Flags ? bits - 1 : number(f, "choice", most);        // of flags: which bit
+        out.push(Locus{
+            .name = f.name, .kind = kind, .at = at, .bits = bits, .most = most, .top = top, .plain = number(f, "plain", top),
+            .whole = f.has_tag("kind"), .showy = f.has_tag("showy")
+        });
+        at += bits;
+    }
+    assert(at == 64, format("{}: a chromosome has 64 bits, not {}", t.name, at));
+    return out;
+}
+
+int number(TypeField f, string tag, int fallback) {
+    string s = f.tag(tag);
+    if (s == "") return fallback;
+    int n = parse_int(s) catch -1;
+    assert(n >= 0, f.name + ": @" + tag + "(" + s + ") isn't a number");
+    return n;
+}
+
+// null if there is none of that name
+Locus find(Locus[] t, string name) {
+    for (Locus l : t) if (l.name == name) return l;
+    return null;
+}
+
+int read(u64 c, Locus l) {
+    return int((c >> l.at) & u64(l.most));
+}
+
+// The chromosome with another value for this gene
+u64 write(u64 c, Locus l, int v) {
+    return (c & ~(u64(l.most) << l.at)) | ((u64(v) & u64(l.most)) << l.at);
+}
+
+T decode<T>(Locus[] t, u64 c) {
+    u64[] v = [];
+    for (Locus l : t) v.push((c >> l.at) & u64(l.most));
+    return T(from_bytes(type_of(T), binary(v)) catch T{});
+}
+
+u64 encode<T>(Locus[] t, T genes) {
+    u64[] v = u64[](from_bytes(type_of(u64[]), binary(genes)) catch null);
+    u64 out = 0;
+    for (int i, Locus l : t) out = out | ((v[i] & u64(l.most)) << l.at);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Dice
+// ---------------------------------------------------------------------------
+
+u64 random(math.Rng rng) {
+    u64 hi = u64(rng.next_u63()) & 0xFFFFFFFF;
+    u64 lo = u64(rng.next_u63()) & 0xFFFFFFFF;
+    return (hi << 32) | lo;
+}
+
+// 0 to most, but mostly near one of the two ends: seven times in ten
+int extreme(math.Rng rng, int most) {
+    if (most <= 2) return rng.next_int(0, most);
+    int edge = clampi(int(float(most) * 0.30 + 0.5), 1, most / 2);
+    float r = rng.next_float();
+    if (r < 0.35) return rng.next_int(0, edge);
+    if (r < 0.70) return rng.next_int(most - edge, most);
+    return rng.next_int(edge, most - edge);
+}
+
+// A child of two: each gene from one of them. With `blend`, one amount in ten lands between them or
+// a little past either
+u64 cross(Locus[] t, u64 a, u64 b, math.Rng rng, bool blend = true) {
+    u64 out = 0;
+    for (Locus l : t) {
+        int x = read(a, l);
+        int y = read(b, l);
+        int v;
+        if (blend && l.kind == .Amount) {
+            float r = rng.next_float();
+            v = r < 0.45 ? x : r < 0.90 ? y : clampi((x + y) / 2 + rng.next_int(-2, 2), 0, l.most);
+        } else {
+            v = rng.next_bool() ? x : y;
+        }
+        out = write(out, l, v);
+    }
+    return out;
+}
+
+u64 mutate(Locus[] t, u64 c, math.Rng rng, Drift d) {
+    float rate = clamp(d.rate, 0.0, 1.0);
+    float drama = clamp(d.drama, 0.0, 1.0);
+    float showy = clamp(rate + drama * 0.25, 0.0, 1.0);
+    for (Locus l : t) {
+        if (l.whole && d.lock) continue;
+        if (rng.next_float() >= (l.showy ? showy : rate)) continue;
+        int v = read(c, l);
+        if (l.kind == .Choice) {
+            v = rng.next_int(0, d.exotic ? l.top : l.plain);
+        } else if (l.kind == .Flags) {
+            v = int(u64(v) ^ (u64(1) << rng.next_int(0, d.exotic ? l.top : l.plain)));
+        } else if (drama > 0.0 && rng.next_float() < drama) {
+            v = extreme(rng, l.most);
+        } else if (rng.next_float() < 0.75) {
+            v = clampi(v + (rng.next_bool() ? 1 : -1), 0, l.most);
+        } else {
+            v = rng.next_int(0, l.most);
+        }
+        c = write(c, l, v);
+    }
+    return c;
+}
+
+// ---------------------------------------------------------------------------
+// Several chromosomes: the same calls for one, three, or any number
+// ---------------------------------------------------------------------------
+
+// Cut and swapped at one place: below bit `at`, counted through all chromosomes, a; from there on b
+u64[] splice(u64[] a, u64[] b, int at) {
+    u64[] out = [];
+    for (int i, u64 x : a) {
+        int cut = at - i * 64;
+        u64 low = cut <= 0 ? u64(0) : cut >= 64 ? ~u64(0) : (u64(1) << cut) - 1;
+        out.push((x & low) | (b[i] & ~low));
+    }
+    return out;
+}
+
+// Single bits turned over, whatever they mean
+u64[] flip(u64[] c, math.Rng rng, int flips = 1) {
+    u64[] out = clone(c);
+    for (int i = 0; i < flips; i++) {
+        int bit = rng.next_int(0, c.len * 64 - 1);
+        out[bit / 64] = out[bit / 64] ^ (u64(1) << (bit % 64));
+    }
+    return out;
+}
+
+int count_bits(u64 x) {
+    int n = 0;
+    for (; x != 0; n++) x = x & (x - 1);
+    return n;
+}
+
+// How many bits differ
+int distance(u64[] a, u64[] b) {
+    int n = 0;
+    for (int i, u64 x : a) n += count_bits(x ^ b[i]);
+    return n;
+}
+
+// How alike two chromosomes are, 0 to 1, by what the genes mean and not by their bits
+float likeness(Locus[] t, u64 a, u64 b) {
+    float sum = 0.0;
+    for (Locus l : t) {
+        int x = read(a, l);
+        int y = read(b, l);
+        int d = int(abs(x - y));
+        switch (l.kind) {
+            case .Amount: sum += 1.0 - share(d, l.most);
+            case .Wheel:  sum += 1.0 - float(d * 2 > l.most ? l.most + 1 - d : d) * 2.0 / float(l.most + 1);
+            case .Flags:  sum += 1.0 - float(count_bits(u64(x) ^ u64(y))) / float(l.bits);
+            case .Choice: sum += x == y ? 1.0 : 0.0;
+        }
+    }
+    return sum / float(t.len);
+}
+
+// The names of the genes that differ
+string[] differences(Locus[] t, u64 a, u64 b) {
+    return [l.name for l in t if read(a, l) != read(b, l)];
+}
+
+// The next generation, as many as before: the `elite` best stay as they are, the others are children
+// of the winners of small contests. score: more is better.
+T[] evolve<T>(T[] pop, float(T) score, T(T, T) breed, math.Rng rng, int elite = 2) {
+    int n = pop.len;
+    float[] scores = [];
+    int[] order = [];
+    for (int i, T x : pop) {
+        scores.push(score(x));
+        order.push(i);
+    }
+    T[] next = [];
+    for (int i = 0; i < elite && i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (scores[order[j]] > scores[order[i]]) {
+                int other = order[i];
+                order[i] = order[j];
+                order[j] = other;
+            }
+        }
+        next.push(pop[order[i]]);
+    }
+    while (next.len < n) {
+        int a = winner(scores, rng);
+        int b = winner(scores, rng);
+        next.push(breed(pop[a], pop[b]));
+    }
+    return next;
+}
+
+int winner(float[] scores, math.Rng rng) {
+    int best = rng.next_int(0, scores.len - 1);
+    if (scores.len < 3) return best;
+    for (int i = 0; i < 2; i++) {
+        int other = rng.next_int(0, scores.len - 1);
+        if (scores[other] > scores[best]) best = other;
+    }
+    return best;
+}
+
+// ---------------------------------------------------------------------------
+// As text
+// ---------------------------------------------------------------------------
+
+// "DEADBEEF12345678-8000000000000001": 16 digits for each chromosome
+string to_hex(u64[] c) {
+    return written(c, 4, "0123456789ABCDEF");
+}
+
+// How many chromosomes there must be. Upper or lower case; '-', '_' and spaces are skipped
+u64[]! from_hex(string s, int count) {
+    return parsed(s, count, 4, "0123456789ABCDEF");
+}
+
+// As the bases A, C, G and T: 32 for each chromosome
+string to_acgt(u64[] c) {
+    return written(c, 2, "ACGT");
+}
+
+u64[]! from_acgt(string s, int count) {
+    return parsed(s, count, 2, "ACGT");
+}
+
+string written(u64[] c, int bits, string digits) {
+    string out = "";
+    for (int i, u64 x : c) {
+        if (i > 0) out += "-";
+        for (int at = 64 - bits; at >= 0; at -= bits) {
+            int d = int((x >> at) & u64((1 << bits) - 1));
+            out += digits[d:d + 1];
+        }
+    }
+    return out;
+}
+
+u64[]! parsed(string s, int count, int bits, string digits) {
+    binary known = binary(digits);
+    int each = 64 / bits;
+    u64[] out = make(u64[], count);
+    int n = 0;
+    for (int b : binary(upper(s))) {
+        if (b == 45 || b == 95 || b == 32) continue;            // - _ and space
+        int d = -1;
+        for (int i = 0; i < known.len; i++) if (known[i] == b) d = i;
+        if (d < 0) return error(.Invalid, "genes are written with " + digits + " only");
+        if (n < count * each) out[n / each] = (out[n / each] << bits) | u64(d);
+        n += 1;
+    }
+    if (n != count * each) return error(.Invalid, format("expected {} letters of {}, not {}", count * each, digits, n));
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// From genes to sizes and colours
+// ---------------------------------------------------------------------------
+
+int clampi(int v, int lo, int hi) {
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+// 0 to most, as 0 to 1
+float share(int v, int most) {
+    return float(clampi(v, 0, most)) / float(most);
+}
+
+// 0 to most, as lo to hi
+float span(int v, int most, float lo, float hi) {
+    return lo + (hi - lo) * share(v, most);
+}
+
+// The gene for a size: the other way round
+int nearest(float x, float lo, float hi, int most) {
+    if (hi <= lo) return 0;
+    float t = clamp((x - lo) / (hi - lo), 0.0, 1.0);
+    return clampi(int(t * float(most) + 0.5), 0, most);
+}
+
+struct Rgb {
+    float r, g, b;          // 0 to 1
+}
+
+// h in degrees, s and v 0 to 1
+Rgb hsv(float h, float s, float v) {
+    h -= floor(h / 360.0) * 360.0;
+    float c = v * s;
+    float hp = h / 60.0;
+    float x = c * (1.0 - abs(hp - floor(hp / 2.0) * 2.0 - 1.0));
+    float m = v - c;
+    Rgb o = hp < 1.0 ? Rgb{c, x, 0.0}
+        : hp < 2.0 ? Rgb{x, c, 0.0}
+        : hp < 3.0 ? Rgb{0.0, c, x}
+        : hp < 4.0 ? Rgb{0.0, x, c}
+        : hp < 5.0 ? Rgb{x, 0.0, c}
+        : Rgb{c, 0.0, x};
+    return Rgb{clamp(o.r + m, 0.0, 1.0), clamp(o.g + m, 0.0, 1.0), clamp(o.b + m, 0.0, 1.0)};
+}
+
+// The colour of three genes: a @wheel for the hue, 2 bits for how strong and 3 for how light. The
+// ends are left out, so nothing is quite black, white or glaring, and all kinds of life match.
+Rgb colour(int hue, int hue_most, int sat, int val) {
+    return hsv(float(hue) / float(hue_most + 1) * 360.0, span(sat, 3, 0.06, 0.88), span(val, 7, 0.12, 0.94));
+}
+
+// As 0xRRGGBB, which recipes and drawing take
+int packed(Rgb c) {
+    return clampi(int(c.r * 255.0 + 0.5), 0, 255) << 16 | clampi(int(c.g * 255.0 + 0.5), 0, 255) << 8 | clampi(int(c.b * 255.0 + 0.5), 0, 255);
+}
+
+struct ColourGenes {
+    int hue, sat, val;
+}
+
+// The three genes nearest to a colour
+ColourGenes colour_genes(Rgb c, int hue_most) {
+    float r = clamp(c.r, 0.0, 1.0);
+    float g = clamp(c.g, 0.0, 1.0);
+    float b = clamp(c.b, 0.0, 1.0);
+    float light = max(r, max(g, b));
+    float d = light - min(r, min(g, b));
+    float h = 0.0;
+    if (d > 1e-5) {
+        if (light == r) h = 60.0 * ((g - b) / d);
+        else if (light == g) h = 60.0 * ((b - r) / d + 2.0);
+        else h = 60.0 * ((r - g) / d + 4.0);
+        if (h < 0.0) h += 360.0;
+    }
+    return ColourGenes{
+        .hue = int(h / 360.0 * float(hue_most + 1) + 0.5) % (hue_most + 1),
+        .sat = nearest(light > 1e-5 ? d / light : 0.0, 0.06, 0.88, 3),
+        .val = nearest(light, 0.12, 0.94, 7)
+    };
+}

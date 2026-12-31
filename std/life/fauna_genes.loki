@@ -9,14 +9,19 @@
 // is strictly lossless for all 192 bits, and chromosomes can be swapped freely
 // (e.g. Genome{ .body = wolf.body, .coat = beetle.coat, .behavior = eagle.behavior }).
 //
+// What a gene is, and how genes are crossed, changed and written, is in std:life/genes; here is what
+// they mean for an animal.
+//
 // Zero SDL dependency: works headless in VM, JIT, loki-tp, and tests.
 
 import "loki:math";
 import "loki:texture";
+import "std:slices";
 import "std:vec3";
 import "std:3d/rig";
 import "std:art/shiny";
 import "std:life/fauna";
+import "std:life/genes";
 
 // ---------------------------------------------------------------------------
 // Public enums, Genome struct, and decoded gene views
@@ -39,81 +44,85 @@ struct Genome {
     u64 behavior;
 }
 
-// 25 loci covering all 64 bits of `body`.
+// The 25 genes of `body`. The tags are those of std:life/genes; the numbers are the bits.
 struct BodyGenes {
-    int body_plan;      // 0..2   (3b) 0=Quad 1=Avian 2=Aquatic 3=Sprawling 4=Serpent 5=Arthropod (6..7 wrap % 6)
-    int scale;          // 3..6   (4b) 0.42..1.95x
-    int length_ratio;   // 7..9   (3b) 0.55..1.85x
-    int bulk;           // 10..13 (4b) 0.42..2.05x
-    int limb_len;       // 14..17 (4b) 0.38..2.25x
-    int limb_thick;     // 18..21 (4b) 0.38..2.15x
-    int limb_asym;      // 22..24 (3b) front vs hind leg asymmetry (0=gorilla/giraffe, 3=even, 7=hopper/raptor)
-    int neck_ratio;     // 25..27 (3b) 0.42..2.65x
-    int head_ratio;     // 28..30 (3b) 0.45..2.05x
-    int snout_len;      // 31..33 (3b) 0.20..2.15x
-    int tail_len;       // 34..36 (3b) 0.15..2.35x
-    int tail_thick;     // 37..39 (3b) 0.38..2.30x
-    int tail_tip;       // 40..42 (3b) 0..2=None 3=Club 4=Spikes 5=Fan 6=Stinger 7=Forked
-    int ears;           // 43..45 (3b) 0..7 exact fauna.EarStyle
-    int horns;          // 46..48 (3b) 0=None 1=Cattle 2=Curved (also for Hooked) 3=Antler 4=Tusks 5=RhinoHorn 6=Triple 7=Crown
-    int horn_size;      // 49..50 (2b) 0.65..2.35x
-    int hooves;         // 51     (1b)
-    int hooked_beak;    // 52     (1b)
-    int dorsal_fin;     // 53     (1b)
-    int scutes;         // 54     (1b)
-    int mandibles;      // 55     (1b)
-    int elytra;         // 56     (1b)
-    int leg_pairs;      // 57..58 (2b) 0/1->3, 2->4, 3->5
-    int spine_segments; // 59..60 (2b) 6, 8, 10, 12
-    int dorsal_crest;   // 61..63 (3b) 0=None 1=Spikes 2=Sail 3=Plates 4=Frill 5=Mane 6=Dragon 7=Wings
+    @bits(3) @choice(5) @kind int body_plan;      // 0..2   0=Quad 1=Avian 2=Aquatic 3=Sprawling 4=Serpent 5=Arthropod (6..7 wrap % 6)
+    @bits(4)                  int scale;          // 3..6   0.42..1.95x
+    @bits(3)                  int length_ratio;   // 7..9   0.55..1.85x
+    @bits(4)                  int bulk;           // 10..13 0.42..2.05x
+    @bits(4)                  int limb_len;       // 14..17 0.38..2.25x
+    @bits(4)                  int limb_thick;     // 18..21 0.38..2.15x
+    @bits(3)                  int limb_asym;      // 22..24 front vs hind leg asymmetry (0=gorilla/giraffe, 3=even, 7=hopper/raptor)
+    @bits(3)                  int neck_ratio;     // 25..27 0.42..2.65x
+    @bits(3)                  int head_ratio;     // 28..30 0.45..2.05x
+    @bits(3)                  int snout_len;      // 31..33 0.20..2.15x
+    @bits(3)                  int tail_len;       // 34..36 0.15..2.35x
+    @bits(3)                  int tail_thick;     // 37..39 0.38..2.30x
+    @bits(3) @choice @showy   int tail_tip;       // 40..42 0..2=None 3=Club 4=Spikes 5=Fan 6=Stinger 7=Forked
+    @bits(3) @choice @showy   int ears;           // 43..45 0..7 exact fauna.EarStyle
+    @bits(3) @choice @showy   int horns;          // 46..48 0=None 1=Cattle 2=Curved (also for Hooked) 3=Antler 4=Tusks 5=RhinoHorn 6=Triple 7=Crown
+    @bits(2) @showy           int horn_size;      // 49..50 0.65..2.35x
+    @bits(1) @choice          int hooves;         // 51
+    @bits(1) @choice          int hooked_beak;    // 52
+    @bits(1) @choice          int dorsal_fin;     // 53
+    @bits(1) @choice          int scutes;         // 54
+    @bits(1) @choice          int mandibles;      // 55
+    @bits(1) @choice          int elytra;         // 56
+    @bits(2) @choice          int leg_pairs;      // 57..58 0/1->3, 2->4, 3->5
+    @bits(2)                  int spine_segments; // 59..60 6, 8, 10, 12
+    @bits(3) @choice @showy   int dorsal_crest;   // 61..63 0=None 1=Spikes 2=Sail 3=Plates 4=Frill 5=Mane 6=Dragon 7=Wings
 }
 
-// 21 loci covering all 64 bits of `coat`.
+// The 21 genes of `coat`.
 struct CoatGenes {
-    int primary_hue;      // 0..4   (5b)
-    int primary_sat;      // 5..6   (2b)
-    int primary_val;      // 7..9   (3b)
-    int secondary_hue;    // 10..13 (4b)
-    int secondary_sat;    // 14..15 (2b)
-    int secondary_val;    // 16..18 (3b)
-    int accent_hue;       // 19..22 (4b)
-    int accent_sat;       // 23..24 (2b)
-    int accent_val;       // 25..27 (3b)
-    int belly_tone;       // 28..30 (3b)
-    int eye_color;        // 31..33 (3b)
-    int pattern;          // 34..36 (3b) 0..7 exact fauna.Pattern
-    int pattern_scale;    // 37..38 (2b) 0.60, 1.00, 1.50, 2.10
-    int pattern_contrast; // 39..40 (2b) 0.50, 0.85, 1.00, 1.30
-    int surface;          // 41..44 (4b) 0..4 organic, 5..8 plan default, 9 wool (quadrupeds), 10..15 exotic shiny
-    int tex_scale;        // 45..47 (3b) 0.55..2.20
-    int tex_relief;       // 48..50 (3b) 0.35..1.65
-    int gloss;            // 51..53 (3b) specular, shininess & dull shift
-    int tex_effects;      // 54..58 (5b) wet, mossy, snowy, weathered, scorched bitmask
-    int effect_cover;     // 59..60 (2b) 0.18, 0.32, 0.48, 0.68
-    int tex_seed;         // 61..63 (3b) 0..7
+    @bits(5) @wheel            int primary_hue;      // 0..4
+    @bits(2)                   int primary_sat;      // 5..6
+    @bits(3)                   int primary_val;      // 7..9
+    @bits(4) @wheel            int secondary_hue;    // 10..13
+    @bits(2)                   int secondary_sat;    // 14..15
+    @bits(3)                   int secondary_val;    // 16..18
+    @bits(4) @wheel            int accent_hue;       // 19..22
+    @bits(2)                   int accent_sat;       // 23..24
+    @bits(3)                   int accent_val;       // 25..27
+    @bits(3) @choice           int belly_tone;       // 28..30
+    @bits(3) @choice           int eye_color;        // 31..33
+    @bits(3) @choice           int pattern;          // 34..36 0..7 exact fauna.Pattern
+    @bits(2)                   int pattern_scale;    // 37..38 0.60, 1.00, 1.50, 2.10
+    @bits(2)                   int pattern_contrast; // 39..40 0.50, 0.85, 1.00, 1.30
+    @bits(4) @choice @plain(4) int surface;          // 41..44 0..4 organic, 5..8 plan default, 9 wool (quadrupeds), 10..15 exotic shiny
+    @bits(3)                   int tex_scale;        // 45..47 0.55..2.20
+    @bits(3)                   int tex_relief;       // 48..50 0.35..1.65
+    @bits(3)                   int gloss;            // 51..53 specular, shininess & dull shift
+    @bits(5) @flags @plain(3)  int tex_effects;      // 54..58 wet, mossy, snowy, weathered, scorched bitmask
+    @bits(2)                   int effect_cover;     // 59..60 0.18, 0.32, 0.48, 0.68
+    @bits(3) @choice           int tex_seed;         // 61..63 0..7
 }
 
-// 18 loci covering all 64 bits of `behavior`.
+// The 18 genes of `behavior`.
 struct BehaviorGenes {
-    int base_behavior;     // 0..2   (3b) 0..5 exact fauna.Behavior; 6..7 plan default
-    int speed_gene;        // 3..6   (4b) 0.55..1.65
-    int agility;           // 7..10  (4b) 0.55..1.70
-    int boldness;          // 11..14 (4b) 0.0..1.0
-    int curiosity;         // 15..18 (4b) 0.0..1.0 (roam_radius 2.5..13.5)
-    int sociality;         // 19..22 (4b) 0.0..1.6 (cohesion)
-    int personal_space;    // 23..26 (4b) 0.4..2.2 (separation)
-    int stamina;           // 27..30 (4b) 0.0..1.0 (inverse rest_bias & glide_bias)
-    int vigilance;         // 31..34 (4b) 0.5..1.8 (fear_radius)
-    int aggression;        // 35..38 (4b) 0.0..1.0
-    int diet;              // 39..41 (3b) 0..7 Diet
-    int circadian;         // 42..44 (3b) 0..2 Diurnal, 3..4 Crepuscular, 5..6 Nocturnal, 7 Cathemeral
-    int preferred_habitat; // 45..47 (3b) 0..7 fauna.Habitat
-    int cruise_alt;        // 48..50 (3b) 1.8..7.5 m
-    int gait_pref;         // 51..53 (3b) 0..2 Walk, 3..5 Trot, 6..7 Gallop
-    int thermal_pref;      // 54..56 (3b) 0.0 arctic .. 1.0 desert
-    int vocal_pitch;       // 57..59 (3b) 0.5..2.0
-    int quirk_seed;        // 60..63 (4b) 0..15
+    @bits(3) @choice(5) int base_behavior;     // 0..2   0..5 exact fauna.Behavior; 6..7 plan default
+    @bits(4)            int speed_gene;        // 3..6   0.55..1.65
+    @bits(4)            int agility;           // 7..10  0.55..1.70
+    @bits(4)            int boldness;          // 11..14 0.0..1.0
+    @bits(4)            int curiosity;         // 15..18 0.0..1.0 (roam_radius 2.5..13.5)
+    @bits(4)            int sociality;         // 19..22 0.0..1.6 (cohesion)
+    @bits(4)            int personal_space;    // 23..26 0.4..2.2 (separation)
+    @bits(4)            int stamina;           // 27..30 0.0..1.0 (inverse rest_bias & glide_bias)
+    @bits(4)            int vigilance;         // 31..34 0.5..1.8 (fear_radius)
+    @bits(4)            int aggression;        // 35..38 0.0..1.0
+    @bits(3) @choice    int diet;              // 39..41 0..7 Diet
+    @bits(3) @choice    int circadian;         // 42..44 0..2 Diurnal, 3..4 Crepuscular, 5..6 Nocturnal, 7 Cathemeral
+    @bits(3) @choice    int preferred_habitat; // 45..47 0..7 fauna.Habitat
+    @bits(3)            int cruise_alt;        // 48..50 1.8..7.5 m
+    @bits(3) @choice    int gait_pref;         // 51..53 0..2 Walk, 3..5 Trot, 6..7 Gallop
+    @bits(3)            int thermal_pref;      // 54..56 0.0 arctic .. 1.0 desert
+    @bits(3)            int vocal_pitch;       // 57..59 0.5..2.0
+    @bits(4) @choice    int quirk_seed;        // 60..63 0..15
 }
+
+const genes.Locus[] BODY = genes.table(type_of(BodyGenes));
+const genes.Locus[] COAT = genes.table(type_of(CoatGenes));
+const genes.Locus[] BEHAVIOR = genes.table(type_of(BehaviorGenes));
 
 struct Decoded {
     BodyGenes body;
@@ -125,114 +134,26 @@ Genome genome(u64 body, u64 coat, u64 behavior) {
     return Genome{.body = body, .coat = coat, .behavior = behavior};
 }
 
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.body, g.coat, g.behavior];
+}
+
+Genome of(u64[] c) {
+    return Genome{.body = c[0], .coat = c[1], .behavior = c[2]};
+}
+
 // ---------------------------------------------------------------------------
-// Internal bit / math / color helpers
+// What the values of the genes mean
 // ---------------------------------------------------------------------------
 
-int clampi(int v, int lo, int hi) {
-    if (v < lo) return lo;
-    if (v > hi) return hi;
-    return v;
+fauna.Color colour(int hue, int hue_most, int sat, int val) {
+    genes.Rgb c = genes.colour(hue, hue_most, sat, val);
+    return fauna.Color{c.r, c.g, c.b};
 }
 
-int get_bits(u64 v, int shift, int width) {
-    u64 mask = (u64(1) << width) - u64(1);
-    return int((v >> shift) & mask);
-}
-
-u64 put_bits(int val, int shift, int width) {
-    u64 mask = (u64(1) << width) - u64(1);
-    return (u64(val) & mask) << shift;
-}
-
-float norm_u(int v, int max_v) {
-    return float(clampi(v, 0, max_v)) / float(max_v);
-}
-
-float map_u(int v, int max_v, float lo, float hi) {
-    return lo + (hi - lo) * norm_u(v, max_v);
-}
-
-int quant_u(float x, float lo, float hi, int max_v) {
-    if (hi <= lo) return 0;
-    float t = clamp((x - lo) / (hi - lo), 0.0, 1.0);
-    return clampi(int(t * float(max_v) + 0.5), 0, max_v);
-}
-
-u64 rand_u64(math.Rng rng) {
-    u64 hi = u64(rng.next_u63()) & 0xFFFFFFFF;
-    u64 lo = u64(rng.next_u63()) & 0xFFFFFFFF;
-    return (hi << 32) | lo;
-}
-
-int popcount64(u64 x) {
-    int count = 0;
-    u64 v = x;
-    while (v != u64(0)) {
-        v = v & (v - u64(1));
-        count += 1;
-    }
-    return count;
-}
-
-// HSV (h in 0..360, s in 0..1, v in 0..1) -> fauna.Color
-fauna.Color hsv_to_color(float h_deg, float s, float v) {
-    float h = h_deg - floor(h_deg / 360.0) * 360.0;
-    float c = v * s;
-    float hp = h / 60.0;
-    float m2 = hp - floor(hp / 2.0) * 2.0;
-    float x = c * (1.0 - abs(m2 - 1.0));
-    float r = 0.0; float g = 0.0; float b = 0.0;
-    if (hp < 1.0) { r = c; g = x; }
-    else if (hp < 2.0) { r = x; g = c; }
-    else if (hp < 3.0) { g = c; b = x; }
-    else if (hp < 4.0) { g = x; b = c; }
-    else if (hp < 5.0) { r = x; b = c; }
-    else { r = c; b = x; }
-    float m = v - c;
-    return fauna.Color{
-        .r = clamp(r + m, 0.0, 1.0),
-        .g = clamp(g + m, 0.0, 1.0),
-        .b = clamp(b + m, 0.0, 1.0)
-    };
-}
-
-int color_to_hex_int(fauna.Color c) {
-    int r = clampi(int(c.r * 255.0 + 0.5), 0, 255);
-    int g = clampi(int(c.g * 255.0 + 0.5), 0, 255);
-    int b = clampi(int(c.b * 255.0 + 0.5), 0, 255);
-    return (r << 16) | (g << 8) | b;
-}
-
-void color_to_hsv_genes(fauna.Color c, int hue_max, int[] out_hsv) {
-    float r = clamp(c.r, 0.0, 1.0);
-    float g = clamp(c.g, 0.0, 1.0);
-    float b = clamp(c.b, 0.0, 1.0);
-    float mx = max(r, max(g, b));
-    float mn = min(r, min(g, b));
-    float d = mx - mn;
-    float h = 0.0;
-    if (d > 1e-5) {
-        if (mx == r) { h = 60.0 * ((g - b) / d); if (h < 0.0) h += 360.0; }
-        else if (mx == g) { h = 60.0 * (((b - r) / d) + 2.0); }
-        else { h = 60.0 * (((r - g) / d) + 4.0); }
-    }
-    float s = mx > 1e-5 ? d / mx : 0.0;
-    float v = mx;
-    int hue_n = hue_max + 1;
-    int hq = int(h / 360.0 * float(hue_n) + 0.5) % hue_n;
-    int sq = quant_u(s, 0.06, 0.88, 3);
-    int vq = quant_u(v, 0.12, 0.94, 7);
-    out_hsv[0] = clampi(hq, 0, hue_max);
-    out_hsv[1] = sq;
-    out_hsv[2] = vq;
-}
-
-fauna.Color hsv_genes_to_color(int hq, int hue_max, int sq, int vq) {
-    float hue = (float(hq) / float(hue_max + 1)) * 360.0;
-    float sat = map_u(sq, 3, 0.06, 0.88);
-    float val = map_u(vq, 7, 0.12, 0.94);
-    return hsv_to_color(hue, sat, val);
+genes.ColourGenes colour_genes(fauna.Color c, int hue_most) {
+    return genes.colour_genes(genes.Rgb{c.r, c.g, c.b}, hue_most);
 }
 
 int resolve_plan_id(int raw_plan) {
@@ -278,7 +199,7 @@ int resolve_surface_id(int raw_surface, int plan_id) {
         }
         return 0;
     }
-    return clampi(raw_surface, 0, 15);
+    return genes.clampi(raw_surface, 0, 15);
 }
 
 fauna.SurfaceKind surface_kind_from_id(int id) {
@@ -300,166 +221,40 @@ fauna.SurfaceKind surface_kind_from_id(int id) {
 }
 
 fauna.EarStyle ear_from_gene(int raw) {
-    switch (raw & 7) {
-        case 0: return fauna.EarStyle.None;
-        case 1: return fauna.EarStyle.Pointed;
-        case 2: return fauna.EarStyle.Rounded;
-        case 3: return fauna.EarStyle.Long;
-        case 4: return fauna.EarStyle.Floppy;
-        case 5: return fauna.EarStyle.Giant;
-        case 6: return fauna.EarStyle.Tufted;
-        case 7: return fauna.EarStyle.Fin;
-    }
-    return fauna.EarStyle.Pointed;
+    return fauna.EarStyle(raw & 7);
 }
 
-int ear_to_gene(fauna.EarStyle e) {
-    switch (e) {
-        case fauna.EarStyle.None:    return 0;
-        case fauna.EarStyle.Pointed: return 1;
-        case fauna.EarStyle.Rounded: return 2;
-        case fauna.EarStyle.Long:    return 3;
-        case fauna.EarStyle.Floppy:  return 4;
-        case fauna.EarStyle.Giant:   return 5;
-        case fauna.EarStyle.Tufted:  return 6;
-        case fauna.EarStyle.Fin:     return 7;
-    }
-    return 1;
-}
+// The horns by their gene. Hooked ones have no value of their own and are stored as curved
+const fauna.HornStyle[] HORNS = [.None, .Cattle, .Curved, .Antler, .Tusks, .RhinoHorn, .Triple, .Crown];
 
 fauna.HornStyle horn_from_gene(int raw) {
-    switch (raw & 7) {
-        case 1: return fauna.HornStyle.Cattle;
-        case 2: return fauna.HornStyle.Curved;
-        case 3: return fauna.HornStyle.Antler;
-        case 4: return fauna.HornStyle.Tusks;
-        case 5: return fauna.HornStyle.RhinoHorn;
-        case 6: return fauna.HornStyle.Triple;
-        case 7: return fauna.HornStyle.Crown;
-    }
-    return fauna.HornStyle.None;
+    return HORNS[raw & 7];
 }
 
 int horn_to_gene(fauna.HornStyle h) {
-    switch (h) {
-        case fauna.HornStyle.None:      return 0;
-        case fauna.HornStyle.Cattle:    return 1;
-        case fauna.HornStyle.Curved:    return 2;
-        case fauna.HornStyle.Hooked:    return 2;     // no value is left for it
-        case fauna.HornStyle.Antler:    return 3;
-        case fauna.HornStyle.Tusks:     return 4;
-        case fauna.HornStyle.RhinoHorn: return 5;
-        case fauna.HornStyle.Triple:    return 6;
-        case fauna.HornStyle.Crown:     return 7;
-    }
-    return 0;
+    return h == .Hooked ? 2 : slices.index_of(HORNS, h);
 }
 
 fauna.DorsalCrest crest_from_gene(int raw) {
-    switch (raw & 7) {
-        case 0: return fauna.DorsalCrest.None;
-        case 1: return fauna.DorsalCrest.Spikes;
-        case 2: return fauna.DorsalCrest.Sail;
-        case 3: return fauna.DorsalCrest.Plates;
-        case 4: return fauna.DorsalCrest.Frill;
-        case 5: return fauna.DorsalCrest.Mane;
-        case 6: return fauna.DorsalCrest.Dragon;
-        case 7: return fauna.DorsalCrest.Wings;
-    }
-    return fauna.DorsalCrest.None;
+    return fauna.DorsalCrest(raw & 7);
 }
 
-int crest_to_gene(fauna.DorsalCrest dc) {
-    switch (dc) {
-        case fauna.DorsalCrest.None:   return 0;
-        case fauna.DorsalCrest.Spikes: return 1;
-        case fauna.DorsalCrest.Sail:   return 2;
-        case fauna.DorsalCrest.Plates: return 3;
-        case fauna.DorsalCrest.Frill:  return 4;
-        case fauna.DorsalCrest.Mane:   return 5;
-        case fauna.DorsalCrest.Dragon: return 6;
-        case fauna.DorsalCrest.Wings:  return 7;
-    }
-    return 0;
-}
+const fauna.TailTip[] TAIL_TIPS = [.None, .None, .None, .Club, .Spikes, .Fan, .Stinger, .Forked];
 
 fauna.TailTip tail_tip_from_gene(int raw) {
-    switch (raw & 7) {
-        case 3: return fauna.TailTip.Club;
-        case 4: return fauna.TailTip.Spikes;
-        case 5: return fauna.TailTip.Fan;
-        case 6: return fauna.TailTip.Stinger;
-        case 7: return fauna.TailTip.Forked;
-    }
-    return fauna.TailTip.None;
+    return TAIL_TIPS[raw & 7];
 }
 
-int tail_tip_to_gene(fauna.TailTip tt) {
-    switch (tt) {
-        case fauna.TailTip.None:    return 0;
-        case fauna.TailTip.Club:    return 3;
-        case fauna.TailTip.Spikes:  return 4;
-        case fauna.TailTip.Fan:     return 5;
-        case fauna.TailTip.Stinger: return 6;
-        case fauna.TailTip.Forked:  return 7;
-    }
-    return 0;
+int tail_tip_to_gene(fauna.TailTip t) {
+    return slices.index_of(TAIL_TIPS, t);
 }
 
-float front_leg_scale_from_asym(int asym) {
-    switch (asym & 7) {
-        case 0: return 1.65;
-        case 1: return 1.40;
-        case 2: return 1.18;
-        case 3: return 1.00;
-        case 4: return 0.90;
-        case 5: return 0.78;
-        case 6: return 0.64;
-        case 7: return 0.52;
-    }
-    return 1.00;
-}
-
-float hind_leg_scale_from_asym(int asym) {
-    switch (asym & 7) {
-        case 0: return 0.72;
-        case 1: return 0.84;
-        case 2: return 0.94;
-        case 3: return 1.00;
-        case 4: return 1.14;
-        case 5: return 1.32;
-        case 6: return 1.50;
-        case 7: return 1.68;
-    }
-    return 1.00;
-}
+// Front and hind legs, from high shoulders to a hopper
+const float[] FRONT_LEGS = [1.65, 1.40, 1.18, 1.00, 0.90, 0.78, 0.64, 0.52];
+const float[] HIND_LEGS = [0.72, 0.84, 0.94, 1.00, 1.14, 1.32, 1.50, 1.68];
 
 fauna.Pattern pattern_from_gene(int raw) {
-    switch (raw) {
-        case 0: return fauna.Pattern.Solid;
-        case 1: return fauna.Pattern.Dorsal;
-        case 2: return fauna.Pattern.Striped;
-        case 3: return fauna.Pattern.Spotted;
-        case 4: return fauna.Pattern.Banded;
-        case 5: return fauna.Pattern.Calico;
-        case 6: return fauna.Pattern.Patched;
-        case 7: return fauna.Pattern.Points;
-    }
-    return fauna.Pattern.Dorsal;
-}
-
-int pattern_to_gene(fauna.Pattern p) {
-    switch (p) {
-        case fauna.Pattern.Solid:   return 0;
-        case fauna.Pattern.Dorsal:  return 1;
-        case fauna.Pattern.Striped: return 2;
-        case fauna.Pattern.Spotted: return 3;
-        case fauna.Pattern.Banded:  return 4;
-        case fauna.Pattern.Calico:  return 5;
-        case fauna.Pattern.Patched: return 6;
-        case fauna.Pattern.Points:  return 7;
-    }
-    return 1;
+    return fauna.Pattern(raw & 7);
 }
 
 fauna.Color belly_from_gene(int tone, fauna.Color primary) {
@@ -477,45 +272,36 @@ fauna.Color belly_from_gene(int tone, fauna.Color primary) {
 }
 
 int belly_to_gene(fauna.Color belly, fauna.Color primary) {
-    float best_d = 1e9;
-    int best_i = 3;
-    for (int i = 0; i < 8; i += 1) {
-        fauna.Color c = belly_from_gene(i, primary);
-        float dr = belly.r - c.r;
-        float dg = belly.g - c.g;
-        float db = belly.b - c.b;
-        float d = dr * dr + dg * dg + db * db;
-        if (d < best_d) { best_d = d; best_i = i; }
-    }
-    return best_i;
+    return nearest_colour(belly, [belly_from_gene(i, primary) for i in [0, 1, 2, 3, 4, 5, 6, 7]]);
 }
 
-fauna.Color eye_from_gene(int idx) {
-    switch (idx & 7) {
-        case 0: return fauna.rgb(18, 16, 20);
-        case 1: return fauna.rgb(54, 38, 26);
-        case 2: return fauna.rgb(212, 148, 42);
-        case 3: return fauna.rgb(232, 196, 58);
-        case 4: return fauna.rgb(58, 188, 112);
-        case 5: return fauna.rgb(92, 182, 236);
-        case 6: return fauna.rgb(206, 48, 42);
-        case 7: return fauna.rgb(152, 86, 218);
+int nearest_colour(fauna.Color c, fauna.Color[] from) {
+    int best = 0;
+    float least = 1e9;
+    for (int i, fauna.Color o : from) {
+        float r = c.r - o.r;
+        float g = c.g - o.g;
+        float b = c.b - o.b;
+        float d = r * r + g * g + b * b;
+        if (d < least) {
+            least = d;
+            best = i;
+        }
     }
-    return fauna.rgb(212, 148, 42);
+    return best;
+}
+
+const fauna.Color[] EYES = [
+    fauna.rgb(18, 16, 20), fauna.rgb(54, 38, 26), fauna.rgb(212, 148, 42), fauna.rgb(232, 196, 58),
+    fauna.rgb(58, 188, 112), fauna.rgb(92, 182, 236), fauna.rgb(206, 48, 42), fauna.rgb(152, 86, 218)
+];
+
+fauna.Color eye_from_gene(int raw) {
+    return EYES[raw & 7];
 }
 
 int eye_to_gene(fauna.Color eye) {
-    float best_d = 1e9;
-    int best_i = 2;
-    for (int i = 0; i < 8; i += 1) {
-        fauna.Color c = eye_from_gene(i);
-        float dr = eye.r - c.r;
-        float dg = eye.g - c.g;
-        float db = eye.b - c.b;
-        float d = dr * dr + dg * dg + db * db;
-        if (d < best_d) { best_d = d; best_i = i; }
-    }
-    return best_i;
+    return nearest_colour(eye, EYES);
 }
 
 int leg_pairs_from_gene(int raw) {
@@ -551,35 +337,9 @@ int spine_segs_to_gene(int segs) {
     return 0;
 }
 
-float pattern_scale_val(int g) {
-    switch (g & 3) {
-        case 0: return 0.60;
-        case 1: return 1.00;
-        case 2: return 1.50;
-        case 3: return 2.10;
-    }
-    return 1.00;
-}
-
-float pattern_contrast_val(int g) {
-    switch (g & 3) {
-        case 0: return 0.50;
-        case 1: return 0.85;
-        case 2: return 1.00;
-        case 3: return 1.30;
-    }
-    return 1.00;
-}
-
-float effect_cover_val(int g) {
-    switch (g & 3) {
-        case 0: return 0.18;
-        case 1: return 0.32;
-        case 2: return 0.48;
-        case 3: return 0.68;
-    }
-    return 0.32;
-}
+const float[] PATTERN_SCALES = [0.60, 1.00, 1.50, 2.10];
+const float[] PATTERN_CONTRASTS = [0.50, 0.85, 1.00, 1.30];
+const float[] EFFECT_COVERS = [0.18, 0.32, 0.48, 0.68];
 
 fauna.Behavior behavior_from_gene(int raw, int plan_id) {
     switch (raw) {
@@ -599,17 +359,7 @@ fauna.Behavior behavior_from_gene(int raw, int plan_id) {
 }
 
 Diet diet_from_gene(int raw) {
-    switch (raw & 7) {
-        case 0: return Diet.Herbivore;
-        case 1: return Diet.Omnivore;
-        case 2: return Diet.Carnivore;
-        case 3: return Diet.Insectivore;
-        case 4: return Diet.Piscivore;
-        case 5: return Diet.Scavenger;
-        case 6: return Diet.Filter;
-        case 7: return Diet.Opportunist;
-    }
-    return Diet.Omnivore;
+    return Diet(raw & 7);
 }
 
 Circadian circadian_from_gene(int raw) {
@@ -621,31 +371,7 @@ Circadian circadian_from_gene(int raw) {
 }
 
 fauna.Habitat habitat_from_gene(int raw) {
-    switch (raw & 7) {
-        case 0: return fauna.Habitat.Forest;
-        case 1: return fauna.Habitat.Grassland;
-        case 2: return fauna.Habitat.Water;
-        case 3: return fauna.Habitat.Wetland;
-        case 4: return fauna.Habitat.Mountain;
-        case 5: return fauna.Habitat.Desert;
-        case 6: return fauna.Habitat.Urban;
-        case 7: return fauna.Habitat.Sky;
-    }
-    return fauna.Habitat.Forest;
-}
-
-int habitat_to_gene(fauna.Habitat h) {
-    switch (h) {
-        case fauna.Habitat.Forest:    return 0;
-        case fauna.Habitat.Grassland: return 1;
-        case fauna.Habitat.Water:     return 2;
-        case fauna.Habitat.Wetland:   return 3;
-        case fauna.Habitat.Mountain:  return 4;
-        case fauna.Habitat.Desert:    return 5;
-        case fauna.Habitat.Urban:     return 6;
-        case fauna.Habitat.Sky:       return 7;
-    }
-    return 0;
+    return fauna.Habitat(raw & 7);
 }
 
 rig.QuadGait gait_from_gene(int raw) {
@@ -656,287 +382,57 @@ rig.QuadGait gait_from_gene(int raw) {
 }
 
 // ---------------------------------------------------------------------------
-// Lossless Encode / Decode for all 3 chromosomes
+// Reading and writing, without loss
 // ---------------------------------------------------------------------------
 
 BodyGenes decode_body(u64 b) {
-    return BodyGenes{
-        .body_plan = get_bits(b, 0, 3),
-        .scale = get_bits(b, 3, 4),
-        .length_ratio = get_bits(b, 7, 3),
-        .bulk = get_bits(b, 10, 4),
-        .limb_len = get_bits(b, 14, 4),
-        .limb_thick = get_bits(b, 18, 4),
-        .limb_asym = get_bits(b, 22, 3),
-        .neck_ratio = get_bits(b, 25, 3),
-        .head_ratio = get_bits(b, 28, 3),
-        .snout_len = get_bits(b, 31, 3),
-        .tail_len = get_bits(b, 34, 3),
-        .tail_thick = get_bits(b, 37, 3),
-        .tail_tip = get_bits(b, 40, 3),
-        .ears = get_bits(b, 43, 3),
-        .horns = get_bits(b, 46, 3),
-        .horn_size = get_bits(b, 49, 2),
-        .hooves = get_bits(b, 51, 1),
-        .hooked_beak = get_bits(b, 52, 1),
-        .dorsal_fin = get_bits(b, 53, 1),
-        .scutes = get_bits(b, 54, 1),
-        .mandibles = get_bits(b, 55, 1),
-        .elytra = get_bits(b, 56, 1),
-        .leg_pairs = get_bits(b, 57, 2),
-        .spine_segments = get_bits(b, 59, 2),
-        .dorsal_crest = get_bits(b, 61, 3)
-    };
+    return genes.decode<BodyGenes>(BODY, b);
 }
 
 u64 encode_body(BodyGenes g) {
-    return put_bits(g.body_plan, 0, 3)
-        | put_bits(g.scale, 3, 4)
-        | put_bits(g.length_ratio, 7, 3)
-        | put_bits(g.bulk, 10, 4)
-        | put_bits(g.limb_len, 14, 4)
-        | put_bits(g.limb_thick, 18, 4)
-        | put_bits(g.limb_asym, 22, 3)
-        | put_bits(g.neck_ratio, 25, 3)
-        | put_bits(g.head_ratio, 28, 3)
-        | put_bits(g.snout_len, 31, 3)
-        | put_bits(g.tail_len, 34, 3)
-        | put_bits(g.tail_thick, 37, 3)
-        | put_bits(g.tail_tip, 40, 3)
-        | put_bits(g.ears, 43, 3)
-        | put_bits(g.horns, 46, 3)
-        | put_bits(g.horn_size, 49, 2)
-        | put_bits(g.hooves, 51, 1)
-        | put_bits(g.hooked_beak, 52, 1)
-        | put_bits(g.dorsal_fin, 53, 1)
-        | put_bits(g.scutes, 54, 1)
-        | put_bits(g.mandibles, 55, 1)
-        | put_bits(g.elytra, 56, 1)
-        | put_bits(g.leg_pairs, 57, 2)
-        | put_bits(g.spine_segments, 59, 2)
-        | put_bits(g.dorsal_crest, 61, 3);
+    return genes.encode(BODY, g);
 }
 
 CoatGenes decode_coat(u64 c) {
-    return CoatGenes{
-        .primary_hue = get_bits(c, 0, 5),
-        .primary_sat = get_bits(c, 5, 2),
-        .primary_val = get_bits(c, 7, 3),
-        .secondary_hue = get_bits(c, 10, 4),
-        .secondary_sat = get_bits(c, 14, 2),
-        .secondary_val = get_bits(c, 16, 3),
-        .accent_hue = get_bits(c, 19, 4),
-        .accent_sat = get_bits(c, 23, 2),
-        .accent_val = get_bits(c, 25, 3),
-        .belly_tone = get_bits(c, 28, 3),
-        .eye_color = get_bits(c, 31, 3),
-        .pattern = get_bits(c, 34, 3),
-        .pattern_scale = get_bits(c, 37, 2),
-        .pattern_contrast = get_bits(c, 39, 2),
-        .surface = get_bits(c, 41, 4),
-        .tex_scale = get_bits(c, 45, 3),
-        .tex_relief = get_bits(c, 48, 3),
-        .gloss = get_bits(c, 51, 3),
-        .tex_effects = get_bits(c, 54, 5),
-        .effect_cover = get_bits(c, 59, 2),
-        .tex_seed = get_bits(c, 61, 3)
-    };
+    return genes.decode<CoatGenes>(COAT, c);
 }
 
 u64 encode_coat(CoatGenes g) {
-    return put_bits(g.primary_hue, 0, 5)
-        | put_bits(g.primary_sat, 5, 2)
-        | put_bits(g.primary_val, 7, 3)
-        | put_bits(g.secondary_hue, 10, 4)
-        | put_bits(g.secondary_sat, 14, 2)
-        | put_bits(g.secondary_val, 16, 3)
-        | put_bits(g.accent_hue, 19, 4)
-        | put_bits(g.accent_sat, 23, 2)
-        | put_bits(g.accent_val, 25, 3)
-        | put_bits(g.belly_tone, 28, 3)
-        | put_bits(g.eye_color, 31, 3)
-        | put_bits(g.pattern, 34, 3)
-        | put_bits(g.pattern_scale, 37, 2)
-        | put_bits(g.pattern_contrast, 39, 2)
-        | put_bits(g.surface, 41, 4)
-        | put_bits(g.tex_scale, 45, 3)
-        | put_bits(g.tex_relief, 48, 3)
-        | put_bits(g.gloss, 51, 3)
-        | put_bits(g.tex_effects, 54, 5)
-        | put_bits(g.effect_cover, 59, 2)
-        | put_bits(g.tex_seed, 61, 3);
+    return genes.encode(COAT, g);
 }
 
-BehaviorGenes decode_behavior(u64 bh) {
-    return BehaviorGenes{
-        .base_behavior = get_bits(bh, 0, 3),
-        .speed_gene = get_bits(bh, 3, 4),
-        .agility = get_bits(bh, 7, 4),
-        .boldness = get_bits(bh, 11, 4),
-        .curiosity = get_bits(bh, 15, 4),
-        .sociality = get_bits(bh, 19, 4),
-        .personal_space = get_bits(bh, 23, 4),
-        .stamina = get_bits(bh, 27, 4),
-        .vigilance = get_bits(bh, 31, 4),
-        .aggression = get_bits(bh, 35, 4),
-        .diet = get_bits(bh, 39, 3),
-        .circadian = get_bits(bh, 42, 3),
-        .preferred_habitat = get_bits(bh, 45, 3),
-        .cruise_alt = get_bits(bh, 48, 3),
-        .gait_pref = get_bits(bh, 51, 3),
-        .thermal_pref = get_bits(bh, 54, 3),
-        .vocal_pitch = get_bits(bh, 57, 3),
-        .quirk_seed = get_bits(bh, 60, 4)
-    };
+BehaviorGenes decode_behavior(u64 b) {
+    return genes.decode<BehaviorGenes>(BEHAVIOR, b);
 }
 
 u64 encode_behavior(BehaviorGenes g) {
-    return put_bits(g.base_behavior, 0, 3)
-        | put_bits(g.speed_gene, 3, 4)
-        | put_bits(g.agility, 7, 4)
-        | put_bits(g.boldness, 11, 4)
-        | put_bits(g.curiosity, 15, 4)
-        | put_bits(g.sociality, 19, 4)
-        | put_bits(g.personal_space, 23, 4)
-        | put_bits(g.stamina, 27, 4)
-        | put_bits(g.vigilance, 31, 4)
-        | put_bits(g.aggression, 35, 4)
-        | put_bits(g.diet, 39, 3)
-        | put_bits(g.circadian, 42, 3)
-        | put_bits(g.preferred_habitat, 45, 3)
-        | put_bits(g.cruise_alt, 48, 3)
-        | put_bits(g.gait_pref, 51, 3)
-        | put_bits(g.thermal_pref, 54, 3)
-        | put_bits(g.vocal_pitch, 57, 3)
-        | put_bits(g.quirk_seed, 60, 4);
+    return genes.encode(BEHAVIOR, g);
 }
 
 Decoded decode(Genome g) {
-    return Decoded{
-        .body = decode_body(g.body),
-        .coat = decode_coat(g.coat),
-        .behavior = decode_behavior(g.behavior)
-    };
+    return Decoded{.body = decode_body(g.body), .coat = decode_coat(g.coat), .behavior = decode_behavior(g.behavior)};
 }
 
 Genome encode(Decoded d) {
-    return Genome{
-        .body = encode_body(d.body),
-        .coat = encode_coat(d.coat),
-        .behavior = encode_behavior(d.behavior)
-    };
+    return Genome{.body = encode_body(d.body), .coat = encode_coat(d.coat), .behavior = encode_behavior(d.behavior)};
 }
 
-// ---------------------------------------------------------------------------
-// Hex & ACGT Codon Serialization
-// ---------------------------------------------------------------------------
-
-const string HEX_DIGITS = "0123456789ABCDEF";
-const string CODON_BASES = "ACGT";
-
-string u64_to_hex(u64 v) {
-    string out = "";
-    for (int i = 15; i >= 0; i -= 1) {
-        int nib = int((v >> (i * 4)) & u64(0xF));
-        out += HEX_DIGITS[nib:nib + 1];
-    }
-    return out;
-}
-
-int hex_nibble(int byte_val) {
-    if (byte_val >= 48 && byte_val <= 57) return byte_val - 48;
-    if (byte_val >= 65 && byte_val <= 70) return byte_val - 55;
-    if (byte_val >= 97 && byte_val <= 102) return byte_val - 87;
-    return -1;
-}
-
-u64! u64_from_hex(string s) {
-    binary raw = binary(s);
-    u64 out = 0;
-    int digits = 0;
-    for (int i = 0; i < raw.len; i += 1) {
-        int b = int(raw[i]);
-        if (b == 45 || b == 95 || b == 32) continue; // ignore '-', '_', ' '
-        int nib = hex_nibble(b);
-        if (nib < 0) return error(.Invalid, "invalid hex character in genome");
-        if (digits >= 16) return error(.Invalid, "too many hex digits for u64 chromosome");
-        out = (out << 4) | u64(nib);
-        digits += 1;
-    }
-    if (digits != 16) return error(.Invalid, "expected 16 hex digits for u64 chromosome");
-    return out;
-}
-
+// 48 digits, with a dash between the chromosomes. Reading skips dashes, '_' and spaces
 string to_hex(Genome g) {
-    return u64_to_hex(g.body) + "-" + u64_to_hex(g.coat) + "-" + u64_to_hex(g.behavior);
+    return genes.to_hex(all(g));
 }
 
 Genome! from_hex(string s) {
-    binary raw = binary(s);
-    string clean = "";
-    for (int i = 0; i < raw.len; i += 1) {
-        int b = int(raw[i]);
-        if (b == 45 || b == 95 || b == 32) continue;
-        clean += s[i:i + 1];
-    }
-    if (clean.len != 48) return error(.Invalid, "expected 48 hex digits for 3-chromosome genome");
-    u64 body = try u64_from_hex(clean[0:16]);
-    u64 coat = try u64_from_hex(clean[16:32]);
-    u64 beh = try u64_from_hex(clean[32:48]);
-    return Genome{.body = body, .coat = coat, .behavior = beh};
+    return of(try genes.from_hex(s, 3));
 }
 
-string u64_to_codons(u64 v) {
-    string out = "";
-    for (int i = 31; i >= 0; i -= 1) {
-        int b = int((v >> (i * 2)) & u64(0x3));
-        out += CODON_BASES[b:b + 1];
-    }
-    return out;
-}
-
-int codon_val(int byte_val) {
-    if (byte_val == 65 || byte_val == 97) return 0; // A/a
-    if (byte_val == 67 || byte_val == 99) return 1; // C/c
-    if (byte_val == 71 || byte_val == 103) return 2; // G/g
-    if (byte_val == 84 || byte_val == 116) return 3; // T/t
-    return -1;
-}
-
-u64! u64_from_codons(string s) {
-    binary raw = binary(s);
-    u64 out = 0;
-    int count = 0;
-    for (int i = 0; i < raw.len; i += 1) {
-        int b = int(raw[i]);
-        if (b == 45 || b == 95 || b == 32) continue;
-        int cv = codon_val(b);
-        if (cv < 0) return error(.Invalid, "invalid codon base (expected A/C/G/T)");
-        if (count >= 32) return error(.Invalid, "too many codon bases for u64 chromosome");
-        out = (out << 2) | u64(cv);
-        count += 1;
-    }
-    if (count != 32) return error(.Invalid, "expected 32 codon bases for u64 chromosome");
-    return out;
-}
-
+// 96 of the bases A, C, G and T
 string to_codons(Genome g) {
-    return u64_to_codons(g.body) + "-" + u64_to_codons(g.coat) + "-" + u64_to_codons(g.behavior);
+    return genes.to_acgt(all(g));
 }
 
 Genome! from_codons(string s) {
-    binary raw = binary(s);
-    string clean = "";
-    for (int i = 0; i < raw.len; i += 1) {
-        int b = int(raw[i]);
-        if (b == 45 || b == 95 || b == 32) continue;
-        clean += s[i:i + 1];
-    }
-    if (clean.len != 96) return error(.Invalid, "expected 96 ACGT bases for 3-chromosome genome");
-    u64 body = try u64_from_codons(clean[0:32]);
-    u64 coat = try u64_from_codons(clean[32:64]);
-    u64 beh = try u64_from_codons(clean[64:96]);
-    return Genome{.body = body, .coat = coat, .behavior = beh};
+    return of(try genes.from_acgt(s, 3));
 }
 
 // ---------------------------------------------------------------------------
@@ -955,35 +451,35 @@ fauna.Spec to_spec(Genome g, int lod = 0, string name = "") {
     int plan_id = resolve_plan_id(b.body_plan);
     int surf_id = resolve_surface_id(c.surface, plan_id);
 
-    float sc = map_u(b.scale, 15, 0.42, 1.95);
-    float lr = map_u(b.length_ratio, 7, 0.55, 1.85);
-    float bk = map_u(b.bulk, 15, 0.42, 2.05);
-    float ll = map_u(b.limb_len, 15, 0.38, 2.25);
-    float lt = map_u(b.limb_thick, 15, 0.38, 2.15);
-    float fls = front_leg_scale_from_asym(b.limb_asym);
-    float hls = hind_leg_scale_from_asym(b.limb_asym);
-    float nr = map_u(b.neck_ratio, 7, 0.42, 2.65);
-    float hr = map_u(b.head_ratio, 7, 0.45, 2.05);
-    float sn = map_u(b.snout_len, 7, 0.20, 2.15);
-    float tl = map_u(b.tail_len, 7, 0.15, 2.35);
-    float tt = map_u(b.tail_thick, 7, 0.38, 2.30);
-    float hsz = map_u(b.horn_size, 3, 0.65, 2.35);
+    float sc = genes.span(b.scale, 15, 0.42, 1.95);
+    float lr = genes.span(b.length_ratio, 7, 0.55, 1.85);
+    float bk = genes.span(b.bulk, 15, 0.42, 2.05);
+    float ll = genes.span(b.limb_len, 15, 0.38, 2.25);
+    float lt = genes.span(b.limb_thick, 15, 0.38, 2.15);
+    float fls = FRONT_LEGS[b.limb_asym];
+    float hls = HIND_LEGS[b.limb_asym];
+    float nr = genes.span(b.neck_ratio, 7, 0.42, 2.65);
+    float hr = genes.span(b.head_ratio, 7, 0.45, 2.05);
+    float sn = genes.span(b.snout_len, 7, 0.20, 2.15);
+    float tl = genes.span(b.tail_len, 7, 0.15, 2.35);
+    float tt = genes.span(b.tail_thick, 7, 0.38, 2.30);
+    float hsz = genes.span(b.horn_size, 3, 0.65, 2.35);
     fauna.DorsalCrest dc = crest_from_gene(b.dorsal_crest);
     fauna.TailTip ttip = tail_tip_from_gene(b.tail_tip);
 
-    fauna.Color primary = hsv_genes_to_color(c.primary_hue, 31, c.primary_sat, c.primary_val);
-    fauna.Color secondary = hsv_genes_to_color(c.secondary_hue, 15, c.secondary_sat, c.secondary_val);
-    fauna.Color accent = hsv_genes_to_color(c.accent_hue, 15, c.accent_sat, c.accent_val);
+    fauna.Color primary = colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
+    fauna.Color secondary = colour(c.secondary_hue, 15, c.secondary_sat, c.secondary_val);
+    fauna.Color accent = colour(c.accent_hue, 15, c.accent_sat, c.accent_val);
     fauna.Color belly = belly_from_gene(c.belly_tone, primary);
     fauna.Color eye = eye_from_gene(c.eye_color);
 
-    float spec_str = map_u(c.gloss, 7, 0.06, 0.76);
-    float shiny_val = map_u(c.gloss, 7, 10.0, 92.0);
-    float ps = pattern_scale_val(c.pattern_scale);
-    float pc = pattern_contrast_val(c.pattern_contrast);
+    float spec_str = genes.span(c.gloss, 7, 0.06, 0.76);
+    float shiny_val = genes.span(c.gloss, 7, 10.0, 92.0);
+    float ps = PATTERN_SCALES[c.pattern_scale];
+    float pc = PATTERN_CONTRASTS[c.pattern_contrast];
 
     fauna.Spec spec = fauna.Spec{
-        .name = name == "" ? "genome_" + u64_to_hex(g.body)[0:6] : name,
+        .name = name == "" ? "genome_" + genes.to_hex([g.body])[0:6] : name,
         .plan = plan_enum_from_id(plan_id),
         .surface = surface_kind_from_id(surf_id),
         .seed = fold_seed(g),
@@ -1121,21 +617,21 @@ Genome from_spec(fauna.Spec spec) {
 
     BodyGenes bg = BodyGenes{
         .body_plan = plan_id,
-        .scale = quant_u(sc, 0.42, 1.95, 15),
-        .length_ratio = quant_u(spec.length / max(0.05, base_len * sc), 0.55, 1.85, 7),
-        .bulk = quant_u(spec.width / max(0.05, base_w * sc), 0.42, 2.05, 15),
-        .limb_len = quant_u(limb_ratio, 0.38, 2.25, 15),
-        .limb_thick = quant_u(spec.leg_thickness > 0.0 ? spec.leg_thickness / max(0.005, base_lt * sc) : 1.0, 0.38, 2.15, 15),
+        .scale = genes.nearest(sc, 0.42, 1.95, 15),
+        .length_ratio = genes.nearest(spec.length / max(0.05, base_len * sc), 0.55, 1.85, 7),
+        .bulk = genes.nearest(spec.width / max(0.05, base_w * sc), 0.42, 2.05, 15),
+        .limb_len = genes.nearest(limb_ratio, 0.38, 2.25, 15),
+        .limb_thick = genes.nearest(spec.leg_thickness > 0.0 ? spec.leg_thickness / max(0.005, base_lt * sc) : 1.0, 0.38, 2.15, 15),
         .limb_asym = 3,
-        .neck_ratio = quant_u(spec.neck_len > 0.0 ? spec.neck_len : 1.0, 0.42, 2.65, 7),
-        .head_ratio = quant_u(spec.head_size > 0.0 ? spec.head_size / max(0.05, base_head * sc) : 1.0, 0.45, 2.05, 7),
-        .snout_len = quant_u(spec.snout_len > 0.0 ? spec.snout_len : base_sn, 0.20, 2.15, 7),
-        .tail_len = quant_u(spec.tail_len > 0.0 ? spec.tail_len : base_tl, 0.15, 2.35, 7),
-        .tail_thick = quant_u(spec.tail_radius > 0.0 ? spec.tail_radius / max(0.005, base_tt * sc) : 1.0, 0.38, 2.30, 7),
+        .neck_ratio = genes.nearest(spec.neck_len > 0.0 ? spec.neck_len : 1.0, 0.42, 2.65, 7),
+        .head_ratio = genes.nearest(spec.head_size > 0.0 ? spec.head_size / max(0.05, base_head * sc) : 1.0, 0.45, 2.05, 7),
+        .snout_len = genes.nearest(spec.snout_len > 0.0 ? spec.snout_len : base_sn, 0.20, 2.15, 7),
+        .tail_len = genes.nearest(spec.tail_len > 0.0 ? spec.tail_len : base_tl, 0.15, 2.35, 7),
+        .tail_thick = genes.nearest(spec.tail_radius > 0.0 ? spec.tail_radius / max(0.005, base_tt * sc) : 1.0, 0.38, 2.30, 7),
         .tail_tip = tail_tip_to_gene(spec.tail_tip),
-        .ears = ear_to_gene(spec.ears),
+        .ears = int(spec.ears),
         .horns = horn_to_gene(spec.horns),
-        .horn_size = quant_u(spec.horn_size > 0.0 ? spec.horn_size : 1.0, 0.65, 2.35, 3),
+        .horn_size = genes.nearest(spec.horn_size > 0.0 ? spec.horn_size : 1.0, 0.65, 2.35, 3),
         .hooves = spec.hooves ? 1 : 0,
         .hooked_beak = spec.hooked_beak ? 1 : 0,
         .dorsal_fin = spec.dorsal_fin ? 1 : 0,
@@ -1144,15 +640,12 @@ Genome from_spec(fauna.Spec spec) {
         .elytra = spec.elytra ? 1 : 0,
         .leg_pairs = leg_pairs_to_gene(spec.leg_pairs > 0 ? spec.leg_pairs : 3),
         .spine_segments = spine_segs_to_gene(spec.spine_segments > 0 ? spec.spine_segments : 8),
-        .dorsal_crest = spec.dorsal_crest != fauna.DorsalCrest.None ? crest_to_gene(spec.dorsal_crest) : (spec.mane ? 5 : 0)
+        .dorsal_crest = spec.dorsal_crest != fauna.DorsalCrest.None ? int(spec.dorsal_crest) : (spec.mane ? 5 : 0)
     };
 
-    int[] phsv = [0, 0, 0];
-    int[] shsv = [0, 0, 0];
-    int[] ahsv = [0, 0, 0];
-    color_to_hsv_genes(spec.primary, 31, phsv);
-    color_to_hsv_genes(spec.secondary, 15, shsv);
-    color_to_hsv_genes(spec.accent, 15, ahsv);
+    genes.ColourGenes first = colour_genes(spec.primary, 31);
+    genes.ColourGenes second = colour_genes(spec.secondary, 15);
+    genes.ColourGenes third = colour_genes(spec.accent, 15);
 
     int surf_id = 0;
     switch (spec.surface) {
@@ -1165,27 +658,27 @@ Genome from_spec(fauna.Spec spec) {
     }
 
     CoatGenes cg = CoatGenes{
-        .primary_hue = phsv[0],
-        .primary_sat = phsv[1],
-        .primary_val = phsv[2],
-        .secondary_hue = shsv[0],
-        .secondary_sat = shsv[1],
-        .secondary_val = shsv[2],
-        .accent_hue = ahsv[0],
-        .accent_sat = ahsv[1],
-        .accent_val = ahsv[2],
+        .primary_hue = first.hue,
+        .primary_sat = first.sat,
+        .primary_val = first.val,
+        .secondary_hue = second.hue,
+        .secondary_sat = second.sat,
+        .secondary_val = second.val,
+        .accent_hue = third.hue,
+        .accent_sat = third.sat,
+        .accent_val = third.val,
         .belly_tone = belly_to_gene(spec.belly, spec.primary),
         .eye_color = eye_to_gene(spec.eye_color),
-        .pattern = pattern_to_gene(spec.pattern),
-        .pattern_scale = quant_u(spec.pattern_scale > 0.0 ? spec.pattern_scale : 1.0, 0.60, 2.10, 3),
-        .pattern_contrast = quant_u(spec.pattern_contrast > 0.0 ? spec.pattern_contrast : 1.0, 0.50, 1.30, 3),
+        .pattern = int(spec.pattern),
+        .pattern_scale = genes.nearest(spec.pattern_scale > 0.0 ? spec.pattern_scale : 1.0, 0.60, 2.10, 3),
+        .pattern_contrast = genes.nearest(spec.pattern_contrast > 0.0 ? spec.pattern_contrast : 1.0, 0.50, 1.30, 3),
         .surface = surf_id,
         .tex_scale = 2,
         .tex_relief = 3,
-        .gloss = quant_u(spec.specular, 0.06, 0.76, 7),
+        .gloss = genes.nearest(spec.specular, 0.06, 0.76, 7),
         .tex_effects = 0,
         .effect_cover = 1,
-        .tex_seed = clampi(spec.seed & 7, 0, 7)
+        .tex_seed = genes.clampi(spec.seed & 7, 0, 7)
     };
 
     BehaviorGenes bh = BehaviorGenes{
@@ -1206,7 +699,7 @@ Genome from_spec(fauna.Spec spec) {
         .gait_pref = 4,
         .thermal_pref = 3,
         .vocal_pitch = 3,
-        .quirk_seed = clampi(spec.seed & 15, 0, 15)
+        .quirk_seed = genes.clampi(spec.seed & 15, 0, 15)
     };
 
     return Genome{
@@ -1304,11 +797,11 @@ fauna.Habitat preferred_habitat(Genome g) {
 }
 
 float vocal_pitch(Genome g) {
-    return map_u(decode_behavior(g.behavior).vocal_pitch, 7, 0.50, 2.00);
+    return genes.span(decode_behavior(g.behavior).vocal_pitch, 7, 0.50, 2.00);
 }
 
 float thermal_pref(Genome g) {
-    return norm_u(decode_behavior(g.behavior).thermal_pref, 7);
+    return genes.share(decode_behavior(g.behavior).thermal_pref, 7);
 }
 
 fauna.Agent spawn_agent(Genome g, fauna.Animal a, vec3.Vec3 home, int seed = 1) {
@@ -1316,20 +809,20 @@ fauna.Agent spawn_agent(Genome g, fauna.Animal a, vec3.Vec3 home, int seed = 1) 
     fauna.Behavior st = default_behavior(g);
     int s = seed == 0 ? (fold_seed(g) ^ bh.quirk_seed) : seed;
     fauna.Agent ag = fauna.agent(a, home, st, s == 0 ? 1 : s);
-    ag.speed_scale = map_u(bh.speed_gene, 15, 0.55, 1.65);
-    ag.turn_rate = map_u(bh.agility, 15, 2.8, 9.5);
-    ag.boldness = norm_u(bh.boldness, 15);
-    ag.aggression = norm_u(bh.aggression, 15);
-    ag.roam_radius = map_u(bh.curiosity, 15, 2.5, 13.5);
-    ag.cohesion = map_u(bh.sociality, 15, 0.0, 1.6);
-    ag.separation = map_u(bh.personal_space, 15, 0.4, 2.2);
-    float stam = norm_u(bh.stamina, 15);
+    ag.speed_scale = genes.span(bh.speed_gene, 15, 0.55, 1.65);
+    ag.turn_rate = genes.span(bh.agility, 15, 2.8, 9.5);
+    ag.boldness = genes.share(bh.boldness, 15);
+    ag.aggression = genes.share(bh.aggression, 15);
+    ag.roam_radius = genes.span(bh.curiosity, 15, 2.5, 13.5);
+    ag.cohesion = genes.span(bh.sociality, 15, 0.0, 1.6);
+    ag.separation = genes.span(bh.personal_space, 15, 0.4, 2.2);
+    float stam = genes.share(bh.stamina, 15);
     ag.rest_bias = 1.0 - stam;
     ag.glide_bias = stam;
-    ag.fear_radius = map_u(bh.vigilance, 15, 1.8, 7.2);
+    ag.fear_radius = genes.span(bh.vigilance, 15, 1.8, 7.2);
     ag.preferred_gait = gait_from_gene(bh.gait_pref);
     if (a.spec.plan == fauna.BodyPlan.Avian) {
-        ag.cruise_height = map_u(bh.cruise_alt, 7, 1.8, 7.5);
+        ag.cruise_height = genes.span(bh.cruise_alt, 7, 1.8, 7.5);
     } else if (a.spec.plan == fauna.BodyPlan.Aquatic) {
         ag.cruise_height = home.y;
     }
@@ -1350,7 +843,7 @@ u64 texture_key(Genome g) {
 
 float bump_strength(Genome g) {
     CoatGenes c = decode_coat(g.coat);
-    return map_u(c.tex_relief, 7, 0.30, 1.15);
+    return genes.span(c.tex_relief, 7, 0.30, 1.15);
 }
 
 texture.Recipe base_surface_recipe(int surf_id, int seed, fauna.Color primary) {
@@ -1361,7 +854,7 @@ texture.Recipe base_surface_recipe(int surf_id, int seed, fauna.Color primary) {
         case 3:  return shiny.reptile_skin(seed);
         case 4:  return shiny.chitin(seed);
         case 9:  return shiny.wool(seed);
-        case 10: return shiny.scales(seed, color_to_hex_int(primary));
+        case 10: return shiny.scales(seed, genes.packed(genes.Rgb{primary.r, primary.g, primary.b}));
         case 11: return shiny.bark(seed);
         case 12: return shiny.stone(seed);
         case 13: return shiny.marble(seed);
@@ -1376,23 +869,23 @@ texture.Recipe surface_recipe(Genome g, int seed = 0) {
     CoatGenes c = decode_coat(g.coat);
     int surf_id = resolve_surface_id(c.surface, resolve_plan_id(b.body_plan));
     int sd = seed + c.tex_seed * 13;
-    fauna.Color primary = hsv_genes_to_color(c.primary_hue, 31, c.primary_sat, c.primary_val);
+    fauna.Color primary = colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
 
     texture.Recipe r = base_surface_recipe(surf_id, sd, primary);
-    float fscale = map_u(c.tex_scale, 7, 0.55, 2.20);
-    float dull_shift = map_u(c.gloss, 7, 0.25, -0.35);
+    float fscale = genes.span(c.tex_scale, 7, 0.55, 2.20);
+    float dull_shift = genes.span(c.gloss, 7, 0.25, -0.35);
 
     texture.Layer[] scaled = [];
     for (texture.Layer l : r.layers) {
-        int ac = l.across > 0 ? clampi(int(float(l.across) * fscale + 0.5), 1, 256) : 0;
-        int dn = l.down > 0 ? clampi(int(float(l.down) * fscale + 0.5), 1, 256) : 0;
+        int ac = l.across > 0 ? genes.clampi(int(float(l.across) * fscale + 0.5), 1, 256) : 0;
+        int dn = l.down > 0 ? genes.clampi(int(float(l.down) * fscale + 0.5), 1, 256) : 0;
         float ndull = clamp(l.dull + dull_shift, -1.0, 1.0);
         scaled.push(l with { across = ac, down = dn, dull = ndull });
     }
-    r = r with { layers = scaled, relief = map_u(c.tex_relief, 7, 0.35, 1.65) };
+    r = r with { layers = scaled, relief = genes.span(c.tex_relief, 7, 0.35, 1.65) };
 
     u64 fx = u64(c.tex_effects);
-    float cover = effect_cover_val(c.effect_cover);
+    float cover = EFFECT_COVERS[c.effect_cover];
     if ((fx & EFFECT_WET) != u64(0))       r = r |> shiny.wet(cover, sd + 101);
     if ((fx & EFFECT_MOSSY) != u64(0))     r = r |> shiny.mossy(cover * 0.85, sd + 211);
     if ((fx & EFFECT_SNOWY) != u64(0))     r = r |> shiny.snowy(cover * 0.85, sd + 307);
@@ -1579,9 +1072,9 @@ string describe_behavior(Genome g) {
 // ---------------------------------------------------------------------------
 
 Genome random(math.Rng rng, int body_plan = -1, bool exotic_surfaces = false) {
-    u64 b = rand_u64(rng);
-    u64 c = rand_u64(rng);
-    u64 bh = rand_u64(rng);
+    u64 b = genes.random(rng);
+    u64 c = genes.random(rng);
+    u64 bh = genes.random(rng);
 
     BodyGenes bg = decode_body(b);
     if (body_plan >= 0) {
@@ -1607,32 +1100,22 @@ Genome random(math.Rng rng, int body_plan = -1, bool exotic_surfaces = false) {
     return Genome{.body = b, .coat = c, .behavior = bh};
 }
 
-// U-shaped bimodal draw: 70% outer extremes (0..30% or 70..100%), 30% middle.
-int rand_extreme(math.Rng rng, int max_v) {
-    if (max_v <= 2) return rng.next_int(0, max_v);
-    int edge = clampi(int(float(max_v) * 0.30 + 0.5), 1, max_v / 2);
-    float r = rng.next_float();
-    if (r < 0.35) return rng.next_int(0, edge);
-    if (r < 0.70) return rng.next_int(max_v - edge, max_v);
-    return rng.next_int(edge, max_v - edge);
-}
-
 // Dramatic fantasy/mutant generator: exaggerated limbs, necks, spikes, sails,
 // plates, frills, wings, tail weapons, horns, vivid coats, and exotic textures.
 Genome random_wild(math.Rng rng, int body_plan = -1, bool exotic_surfaces = true) {
     Genome base = random(rng, body_plan, exotic_surfaces);
     BodyGenes bg = decode_body(base.body);
     bg.scale = rng.next_int(5, 14);
-    bg.length_ratio = rand_extreme(rng, 7);
-    bg.bulk = rand_extreme(rng, 15);
-    bg.limb_len = rand_extreme(rng, 15);
-    bg.limb_thick = rand_extreme(rng, 15);
-    bg.limb_asym = rand_extreme(rng, 7);
-    bg.neck_ratio = rand_extreme(rng, 7);
-    bg.head_ratio = rand_extreme(rng, 7);
-    bg.snout_len = rand_extreme(rng, 7);
-    bg.tail_len = rand_extreme(rng, 7);
-    bg.tail_thick = rand_extreme(rng, 7);
+    bg.length_ratio = genes.extreme(rng, 7);
+    bg.bulk = genes.extreme(rng, 15);
+    bg.limb_len = genes.extreme(rng, 15);
+    bg.limb_thick = genes.extreme(rng, 15);
+    bg.limb_asym = genes.extreme(rng, 7);
+    bg.neck_ratio = genes.extreme(rng, 7);
+    bg.head_ratio = genes.extreme(rng, 7);
+    bg.snout_len = genes.extreme(rng, 7);
+    bg.tail_len = genes.extreme(rng, 7);
+    bg.tail_thick = genes.extreme(rng, 7);
     bg.tail_tip = rng.next_float() < 0.65 ? rng.next_int(3, 7) : 0;
     bg.ears = rng.next_int(1, 7);
     bg.horns = rng.next_float() < 0.70 ? rng.next_int(2, 7) : 0;
@@ -1668,7 +1151,7 @@ Genome random_for_habitat(fauna.Habitat h, math.Rng rng) {
     Genome g = preset(pick.name);
     g = mutate(g, rng, 0.14, true, false);
     BehaviorGenes bh = decode_behavior(g.behavior);
-    bh.preferred_habitat = habitat_to_gene(h);
+    bh.preferred_habitat = int(h);
     CoatGenes cg = decode_coat(g.coat);
     if (h == fauna.Habitat.Wetland || h == fauna.Habitat.Water) {
         cg.tex_effects = cg.tex_effects | int(EFFECT_WET);
@@ -1680,231 +1163,32 @@ Genome random_for_habitat(fauna.Habitat h, math.Rng rng) {
     return Genome{.body = g.body, .coat = encode_coat(cg), .behavior = encode_behavior(bh)};
 }
 
-int cross_gene(int a, int b, math.Rng rng, bool blend, int max_v) {
-    if (blend) {
-        float r = rng.next_float();
-        if (r < 0.45) return a;
-        if (r < 0.90) return b;
-        // 10% transgressive overshoot: breeding can push slightly past either parent
-        int delta = rng.next_int(-2, 2);
-        return clampi((a + b) / 2 + delta, 0, max_v);
-    }
-    return rng.next_bool() ? a : b;
-}
-
 Genome crossover(Genome a, Genome b, math.Rng rng, bool blend_continuous = true) {
-    BodyGenes ba = decode_body(a.body);
-    BodyGenes bb = decode_body(b.body);
-    BodyGenes bo = BodyGenes{
-        .body_plan = cross_gene(ba.body_plan, bb.body_plan, rng, false, 7),
-        .scale = cross_gene(ba.scale, bb.scale, rng, blend_continuous, 15),
-        .length_ratio = cross_gene(ba.length_ratio, bb.length_ratio, rng, blend_continuous, 7),
-        .bulk = cross_gene(ba.bulk, bb.bulk, rng, blend_continuous, 15),
-        .limb_len = cross_gene(ba.limb_len, bb.limb_len, rng, blend_continuous, 15),
-        .limb_thick = cross_gene(ba.limb_thick, bb.limb_thick, rng, blend_continuous, 15),
-        .limb_asym = cross_gene(ba.limb_asym, bb.limb_asym, rng, blend_continuous, 7),
-        .neck_ratio = cross_gene(ba.neck_ratio, bb.neck_ratio, rng, blend_continuous, 7),
-        .head_ratio = cross_gene(ba.head_ratio, bb.head_ratio, rng, blend_continuous, 7),
-        .snout_len = cross_gene(ba.snout_len, bb.snout_len, rng, blend_continuous, 7),
-        .tail_len = cross_gene(ba.tail_len, bb.tail_len, rng, blend_continuous, 7),
-        .tail_thick = cross_gene(ba.tail_thick, bb.tail_thick, rng, blend_continuous, 7),
-        .tail_tip = cross_gene(ba.tail_tip, bb.tail_tip, rng, false, 7),
-        .ears = cross_gene(ba.ears, bb.ears, rng, false, 7),
-        .horns = cross_gene(ba.horns, bb.horns, rng, false, 7),
-        .horn_size = cross_gene(ba.horn_size, bb.horn_size, rng, blend_continuous, 3),
-        .hooves = cross_gene(ba.hooves, bb.hooves, rng, false, 1),
-        .hooked_beak = cross_gene(ba.hooked_beak, bb.hooked_beak, rng, false, 1),
-        .dorsal_fin = cross_gene(ba.dorsal_fin, bb.dorsal_fin, rng, false, 1),
-        .scutes = cross_gene(ba.scutes, bb.scutes, rng, false, 1),
-        .mandibles = cross_gene(ba.mandibles, bb.mandibles, rng, false, 1),
-        .elytra = cross_gene(ba.elytra, bb.elytra, rng, false, 1),
-        .leg_pairs = cross_gene(ba.leg_pairs, bb.leg_pairs, rng, false, 3),
-        .spine_segments = cross_gene(ba.spine_segments, bb.spine_segments, rng, blend_continuous, 3),
-        .dorsal_crest = cross_gene(ba.dorsal_crest, bb.dorsal_crest, rng, false, 7)
+    return Genome{
+        .body = genes.cross(BODY, a.body, b.body, rng, blend_continuous),
+        .coat = genes.cross(COAT, a.coat, b.coat, rng, blend_continuous),
+        .behavior = genes.cross(BEHAVIOR, a.behavior, b.behavior, rng, blend_continuous)
     };
-
-    CoatGenes ca = decode_coat(a.coat);
-    CoatGenes cb = decode_coat(b.coat);
-    CoatGenes co = CoatGenes{
-        .primary_hue = cross_gene(ca.primary_hue, cb.primary_hue, rng, false, 31),
-        .primary_sat = cross_gene(ca.primary_sat, cb.primary_sat, rng, blend_continuous, 3),
-        .primary_val = cross_gene(ca.primary_val, cb.primary_val, rng, blend_continuous, 7),
-        .secondary_hue = cross_gene(ca.secondary_hue, cb.secondary_hue, rng, false, 15),
-        .secondary_sat = cross_gene(ca.secondary_sat, cb.secondary_sat, rng, blend_continuous, 3),
-        .secondary_val = cross_gene(ca.secondary_val, cb.secondary_val, rng, blend_continuous, 7),
-        .accent_hue = cross_gene(ca.accent_hue, cb.accent_hue, rng, false, 15),
-        .accent_sat = cross_gene(ca.accent_sat, cb.accent_sat, rng, blend_continuous, 3),
-        .accent_val = cross_gene(ca.accent_val, cb.accent_val, rng, blend_continuous, 7),
-        .belly_tone = cross_gene(ca.belly_tone, cb.belly_tone, rng, false, 7),
-        .eye_color = cross_gene(ca.eye_color, cb.eye_color, rng, false, 7),
-        .pattern = cross_gene(ca.pattern, cb.pattern, rng, false, 7),
-        .pattern_scale = cross_gene(ca.pattern_scale, cb.pattern_scale, rng, blend_continuous, 3),
-        .pattern_contrast = cross_gene(ca.pattern_contrast, cb.pattern_contrast, rng, blend_continuous, 3),
-        .surface = cross_gene(ca.surface, cb.surface, rng, false, 15),
-        .tex_scale = cross_gene(ca.tex_scale, cb.tex_scale, rng, blend_continuous, 7),
-        .tex_relief = cross_gene(ca.tex_relief, cb.tex_relief, rng, blend_continuous, 7),
-        .gloss = cross_gene(ca.gloss, cb.gloss, rng, blend_continuous, 7),
-        .tex_effects = cross_gene(ca.tex_effects, cb.tex_effects, rng, false, 31),
-        .effect_cover = cross_gene(ca.effect_cover, cb.effect_cover, rng, blend_continuous, 3),
-        .tex_seed = cross_gene(ca.tex_seed, cb.tex_seed, rng, false, 7)
-    };
-
-    BehaviorGenes ha = decode_behavior(a.behavior);
-    BehaviorGenes hb = decode_behavior(b.behavior);
-    BehaviorGenes ho = BehaviorGenes{
-        .base_behavior = cross_gene(ha.base_behavior, hb.base_behavior, rng, false, 7),
-        .speed_gene = cross_gene(ha.speed_gene, hb.speed_gene, rng, blend_continuous, 15),
-        .agility = cross_gene(ha.agility, hb.agility, rng, blend_continuous, 15),
-        .boldness = cross_gene(ha.boldness, hb.boldness, rng, blend_continuous, 15),
-        .curiosity = cross_gene(ha.curiosity, hb.curiosity, rng, blend_continuous, 15),
-        .sociality = cross_gene(ha.sociality, hb.sociality, rng, blend_continuous, 15),
-        .personal_space = cross_gene(ha.personal_space, hb.personal_space, rng, blend_continuous, 15),
-        .stamina = cross_gene(ha.stamina, hb.stamina, rng, blend_continuous, 15),
-        .vigilance = cross_gene(ha.vigilance, hb.vigilance, rng, blend_continuous, 15),
-        .aggression = cross_gene(ha.aggression, hb.aggression, rng, blend_continuous, 15),
-        .diet = cross_gene(ha.diet, hb.diet, rng, false, 7),
-        .circadian = cross_gene(ha.circadian, hb.circadian, rng, false, 7),
-        .preferred_habitat = cross_gene(ha.preferred_habitat, hb.preferred_habitat, rng, false, 7),
-        .cruise_alt = cross_gene(ha.cruise_alt, hb.cruise_alt, rng, blend_continuous, 7),
-        .gait_pref = cross_gene(ha.gait_pref, hb.gait_pref, rng, false, 7),
-        .thermal_pref = cross_gene(ha.thermal_pref, hb.thermal_pref, rng, blend_continuous, 7),
-        .vocal_pitch = cross_gene(ha.vocal_pitch, hb.vocal_pitch, rng, blend_continuous, 7),
-        .quirk_seed = cross_gene(ha.quirk_seed, hb.quirk_seed, rng, false, 15)
-    };
-
-    return Genome{.body = encode_body(bo), .coat = encode_coat(co), .behavior = encode_behavior(ho)};
 }
 
-u64 splice_u64(u64 a, u64 b, int bit_pos) {
-    if (bit_pos <= 0) return b;
-    if (bit_pos >= 64) return a;
-    u64 lo_mask = (u64(1) << bit_pos) - u64(1);
-    return (a & lo_mask) | (b & (~lo_mask));
-}
-
+// Below bit `bit_pos` (0 to 192, body first) it is a, from there on b
 Genome crossover_point(Genome a, Genome b, int bit_pos) {
-    int p = clampi(bit_pos, 0, 192);
-    if (p < 64) {
-        return Genome{.body = splice_u64(a.body, b.body, p), .coat = b.coat, .behavior = b.behavior};
-    }
-    if (p < 128) {
-        return Genome{.body = a.body, .coat = splice_u64(a.coat, b.coat, p - 64), .behavior = b.behavior};
-    }
-    return Genome{.body = a.body, .coat = b.coat, .behavior = splice_u64(a.behavior, b.behavior, p - 128)};
+    return of(genes.splice(all(a), all(b), bit_pos));
 }
 
-int mut_cont(int v, int max_v, math.Rng rng, float rate, float drama = 0.0) {
-    if (rng.next_float() >= rate) return v;
-    if (drama > 0.0 && rng.next_float() < drama) {
-        return rand_extreme(rng, max_v);
-    }
-    if (rng.next_float() < 0.75) {
-        int delta = rng.next_bool() ? 1 : -1;
-        return clampi(v + delta, 0, max_v);
-    }
-    return rng.next_int(0, max_v);
-}
-
-int mut_disc(int v, int max_v, math.Rng rng, float rate) {
-    if (rng.next_float() >= rate) return v;
-    return rng.next_int(0, max_v);
-}
-
+// drama (0 to 1) is for the body only: leaps to extremes, and more new horns, ears, crests and tails
 Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_plan = true, bool exotic_surfaces = false, float drama = 0.0) {
-    float r = clamp(rate, 0.0, 1.0);
-    float dr = clamp(drama, 0.0, 1.0);
-    float orn_r = clamp(r + dr * 0.25, 0.0, 1.0);
-    BodyGenes b = decode_body(g.body);
-    if (!lock_plan && rng.next_float() < r) {
-        b.body_plan = rng.next_int(0, 5);
-    }
-    b.scale = mut_cont(b.scale, 15, rng, r, dr);
-    b.length_ratio = mut_cont(b.length_ratio, 7, rng, r, dr);
-    b.bulk = mut_cont(b.bulk, 15, rng, r, dr);
-    b.limb_len = mut_cont(b.limb_len, 15, rng, r, dr);
-    b.limb_thick = mut_cont(b.limb_thick, 15, rng, r, dr);
-    b.limb_asym = mut_cont(b.limb_asym, 7, rng, r, dr);
-    b.neck_ratio = mut_cont(b.neck_ratio, 7, rng, r, dr);
-    b.head_ratio = mut_cont(b.head_ratio, 7, rng, r, dr);
-    b.snout_len = mut_cont(b.snout_len, 7, rng, r, dr);
-    b.tail_len = mut_cont(b.tail_len, 7, rng, r, dr);
-    b.tail_thick = mut_cont(b.tail_thick, 7, rng, r, dr);
-    b.tail_tip = mut_disc(b.tail_tip, 7, rng, orn_r);
-    b.ears = mut_disc(b.ears, 7, rng, orn_r);
-    b.horns = mut_disc(b.horns, 7, rng, orn_r);
-    b.horn_size = mut_cont(b.horn_size, 3, rng, orn_r, dr);
-    b.hooves = mut_disc(b.hooves, 1, rng, r);
-    b.hooked_beak = mut_disc(b.hooked_beak, 1, rng, r);
-    b.dorsal_fin = mut_disc(b.dorsal_fin, 1, rng, r);
-    b.scutes = mut_disc(b.scutes, 1, rng, r);
-    b.mandibles = mut_disc(b.mandibles, 1, rng, r);
-    b.elytra = mut_disc(b.elytra, 1, rng, r);
-    b.leg_pairs = mut_disc(b.leg_pairs, 3, rng, r);
-    b.spine_segments = mut_cont(b.spine_segments, 3, rng, r, dr);
-    b.dorsal_crest = mut_disc(b.dorsal_crest, 7, rng, orn_r);
-
-    CoatGenes c = decode_coat(g.coat);
-    c.primary_hue = mut_cont(c.primary_hue, 31, rng, r);
-    c.primary_sat = mut_cont(c.primary_sat, 3, rng, r);
-    c.primary_val = mut_cont(c.primary_val, 7, rng, r);
-    c.secondary_hue = mut_cont(c.secondary_hue, 15, rng, r);
-    c.secondary_sat = mut_cont(c.secondary_sat, 3, rng, r);
-    c.secondary_val = mut_cont(c.secondary_val, 7, rng, r);
-    c.accent_hue = mut_cont(c.accent_hue, 15, rng, r);
-    c.accent_sat = mut_cont(c.accent_sat, 3, rng, r);
-    c.accent_val = mut_cont(c.accent_val, 7, rng, r);
-    c.belly_tone = mut_disc(c.belly_tone, 7, rng, r);
-    c.eye_color = mut_disc(c.eye_color, 7, rng, r);
-    c.pattern = mut_disc(c.pattern, 7, rng, r);
-    c.pattern_scale = mut_cont(c.pattern_scale, 3, rng, r);
-    c.pattern_contrast = mut_cont(c.pattern_contrast, 3, rng, r);
-    if (rng.next_float() < r) {
-        c.surface = exotic_surfaces ? rng.next_int(0, 15) : rng.next_int(0, 4);
-    }
-    c.tex_scale = mut_cont(c.tex_scale, 7, rng, r);
-    c.tex_relief = mut_cont(c.tex_relief, 7, rng, r);
-    c.gloss = mut_cont(c.gloss, 7, rng, r);
-    if (rng.next_float() < r) {
-        int bit = rng.next_int(0, exotic_surfaces ? 4 : 3);
-        c.tex_effects = int(u64(c.tex_effects) ^ (u64(1) << bit));
-    }
-    c.effect_cover = mut_cont(c.effect_cover, 3, rng, r);
-    c.tex_seed = mut_disc(c.tex_seed, 7, rng, r);
-
-    BehaviorGenes bh = decode_behavior(g.behavior);
-    bh.base_behavior = mut_disc(bh.base_behavior, 5, rng, r);
-    bh.speed_gene = mut_cont(bh.speed_gene, 15, rng, r);
-    bh.agility = mut_cont(bh.agility, 15, rng, r);
-    bh.boldness = mut_cont(bh.boldness, 15, rng, r);
-    bh.curiosity = mut_cont(bh.curiosity, 15, rng, r);
-    bh.sociality = mut_cont(bh.sociality, 15, rng, r);
-    bh.personal_space = mut_cont(bh.personal_space, 15, rng, r);
-    bh.stamina = mut_cont(bh.stamina, 15, rng, r);
-    bh.vigilance = mut_cont(bh.vigilance, 15, rng, r);
-    bh.aggression = mut_cont(bh.aggression, 15, rng, r);
-    bh.diet = mut_disc(bh.diet, 7, rng, r);
-    bh.circadian = mut_disc(bh.circadian, 7, rng, r);
-    bh.preferred_habitat = mut_disc(bh.preferred_habitat, 7, rng, r);
-    bh.cruise_alt = mut_cont(bh.cruise_alt, 7, rng, r);
-    bh.gait_pref = mut_disc(bh.gait_pref, 7, rng, r);
-    bh.thermal_pref = mut_cont(bh.thermal_pref, 7, rng, r);
-    bh.vocal_pitch = mut_cont(bh.vocal_pitch, 7, rng, r);
-    bh.quirk_seed = mut_disc(bh.quirk_seed, 15, rng, r);
-
-    return Genome{.body = encode_body(b), .coat = encode_coat(c), .behavior = encode_behavior(bh)};
+    genes.Drift wild = genes.Drift{.rate = rate, .drama = drama, .lock = lock_plan, .exotic = exotic_surfaces};
+    genes.Drift calm = wild with { drama = 0.0 };
+    return Genome{
+        .body = genes.mutate(BODY, g.body, rng, wild),
+        .coat = genes.mutate(COAT, g.coat, rng, calm),
+        .behavior = genes.mutate(BEHAVIOR, g.behavior, rng, calm)
+    };
 }
 
 Genome mutate_bits(Genome g, math.Rng rng, int flips = 1) {
-    u64 b = g.body;
-    u64 c = g.coat;
-    u64 bh = g.behavior;
-    for (int i = 0; i < flips; i += 1) {
-        int idx = rng.next_int(0, 191);
-        if (idx < 64) b = b ^ (u64(1) << idx);
-        else if (idx < 128) c = c ^ (u64(1) << (idx - 64));
-        else bh = bh ^ (u64(1) << (idx - 128));
-    }
-    return Genome{.body = b, .coat = c, .behavior = bh};
+    return of(genes.flip(all(g), rng, flips));
 }
 
 Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool lock_plan = true, bool exotic_surfaces = false, float drama = 0.0) {
@@ -1913,9 +1197,7 @@ Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool 
 }
 
 int bit_distance(Genome a, Genome b) {
-    return popcount64(a.body ^ b.body)
-        + popcount64(a.coat ^ b.coat)
-        + popcount64(a.behavior ^ b.behavior);
+    return genes.distance(all(a), all(b));
 }
 
 float diff_norm(int a, int b, int max_v) {
@@ -1948,7 +1230,7 @@ float similarity(Genome a, Genome b) {
         + (1.0 - diff_norm(ca.primary_val, cb.primary_val, 7)) * 0.14
         + (1.0 - diff_norm(ca.primary_sat, cb.primary_sat, 3)) * 0.10
         + (1.0 - diff_norm(ca.gloss, cb.gloss, 7)) * 0.10
-        + (1.0 - float(popcount64(u64(ca.tex_effects) ^ u64(cb.tex_effects))) / 5.0) * 0.08
+        + (1.0 - float(genes.count_bits(u64(ca.tex_effects) ^ u64(cb.tex_effects))) / 5.0) * 0.08
         + (1.0 - float(abs(ca.primary_hue - cb.primary_hue) > 16 ? 32 - abs(ca.primary_hue - cb.primary_hue) : abs(ca.primary_hue - cb.primary_hue)) / 16.0) * 0.10;
 
     BehaviorGenes ha = decode_behavior(a.behavior);
@@ -1970,48 +1252,7 @@ bool compatible(Genome a, Genome b) {
 
 signature float Fitness(Genome g);
 
-int tournament_pick(float[] scores, math.Rng rng, int k = 3) {
-    int n = scores.len;
-    int best_i = rng.next_int(0, n - 1);
-    float best_s = scores[best_i];
-    for (int i = 1; i < k; i += 1) {
-        int cand = rng.next_int(0, n - 1);
-        if (scores[cand] > best_s) {
-            best_i = cand;
-            best_s = scores[cand];
-        }
-    }
-    return best_i;
-}
-
+// As many as before. The `elite` best live on, the others are bred from winners of small contests
 Genome[] evolve_generation(Genome[] pop, Fitness score, math.Rng rng, float mutation_rate = 0.08, int elite = 2, bool lock_plan = true, bool exotic_surfaces = false) {
-    int n = pop.len;
-    if (n == 0) return [];
-    float[] scores = [];
-    int[] order = [];
-    for (int i = 0; i < n; i += 1) {
-        scores.push(score(pop[i]));
-        order.push(i);
-    }
-    // Simple descending index sort by fitness (small pop sizes)
-    for (int i = 0; i < n; i += 1) {
-        for (int j = i + 1; j < n; j += 1) {
-            if (scores[order[j]] > scores[order[i]]) {
-                int tmp = order[i];
-                order[i] = order[j];
-                order[j] = tmp;
-            }
-        }
-    }
-    int keep = clampi(elite, 0, n);
-    Genome[] next = [];
-    for (int i = 0; i < keep; i += 1) {
-        next.push(pop[order[i]]);
-    }
-    while (next.len < n) {
-        int ia = tournament_pick(scores, rng, n >= 3 ? 3 : 1);
-        int ib = tournament_pick(scores, rng, n >= 3 ? 3 : 1);
-        next.push(breed(pop[ia], pop[ib], rng, mutation_rate, lock_plan, exotic_surfaces));
-    }
-    return next;
+    return genes.evolve(pop, score, (a, b) => breed(a, b, rng, mutation_rate, lock_plan, exotic_surfaces), rng, elite);
 }
