@@ -1,0 +1,829 @@
+// std:life/humanoid_genes - 192-bit 3-chromosome procedural genetics for std:life/humanoid.
+//
+// Each person is encoded in three independent 64-bit chromosomes:
+//   body     - build, proportions, age, face, hair, beard, ears, horns, skin kind, stance, marks
+//   looks    - skin, hair, eye and garment colours, garment and its length, fabric, trim, paint, what they carry
+//   behavior - temperament, speed, agility, boldness, sociality, vocation, quirks
+//
+// Every possible bit pattern decodes to a valid person, encode(decode(g)) == g
+// is strictly lossless for all 192 bits, and chromosomes can be swapped freely
+// (e.g. Genome{ .body = guard.body, .looks = nomad.looks, .behavior = shaman.behavior }).
+//
+// What a gene is, and how genes are crossed, changed and written, is in std:life/genes; here is what
+// they mean for a person.
+//
+// Zero SDL dependency: works headless in VM, JIT, loki-tp, and tests.
+
+import "loki:math";
+import "std:vec3";
+import "std:life/humanoid";
+import "std:life/genes";
+
+// ---------------------------------------------------------------------------
+// Public enums, Genome struct, and decoded gene views
+// ---------------------------------------------------------------------------
+
+enum Temper { Docile, Calm, Wary, Bold, Fierce, Erratic }
+enum Shape { Slender, Lean, Average, Sturdy, Heavy, Broad }
+enum Age { Child, Older "older child", Youth, Young, Adult, Mature, Elder, Ancient "very old" }
+enum Vocation { Farmer, Hunter, Crafter, Merchant, Guard, Scholar, Healer, Wanderer }
+
+// 192-bit 3-chromosome value struct.
+struct Genome {
+    u64 body;
+    u64 looks;
+    u64 behavior;
+}
+
+// The 21 genes of `body`. The tags are those of std:life/genes
+struct BodyGenes {
+    @bits(3) @choice(5) @kind int shape;        // Shape (6 and 7: again the first two)
+    @bits(4)                  int height;       // 1.48..2.04 m
+    @bits(4)                  int bulk;         // 0.74..1.50
+    @bits(3)                  int shoulder;     // 0.88..1.14
+    @bits(3)                  int hip;          // 0.88..1.14
+    @bits(4)                  int limb_len;     // 0.94..1.06
+    @bits(4)                  int limb_thick;   // 0.80..1.26
+    @bits(3)                  int head_size;    // 0.92..1.10
+    @bits(3)                  int neck_len;     // 0.80..1.25
+    @bits(3) @choice          int age;          // Age
+    @bits(1) @choice          int frame;        // humanoid.Frame
+    @bits(4) @choice @showy   int hair;         // humanoid.HairStyle
+    @bits(3) @choice @showy   int beard;        // humanoid.Beard; women and children have none
+    @bits(2) @choice @showy   int ears;         // humanoid.EarShape
+    @bits(3) @choice @showy   int horns;        // humanoid.HornKind, small in 0..3 and large in 4..7
+    @bits(3) @choice @plain(5) int skin_kind;   // 0..3 plain, 4..5 weathered, 6..7 any colour, and stranger proportions
+    @bits(3) @choice @showy   int face;         // humanoid.Face
+    @bits(3)                  int nose;         // 0.82..1.24
+    @bits(3)                  int eyes;         // 0.90..1.14
+    @bits(3) @choice          int marks;        // humanoid.Marks
+    @bits(2) @choice @showy   int stance;       // humanoid.Stance
+}
+// The 21 genes of `looks`.
+struct LooksGenes {
+    @bits(5) @wheel            int skin_hue;      // 0..4   cool to warm; any colour if skin_kind is 6 or 7
+    @bits(2)                   int skin_sat;      // 5..6
+    @bits(3)                   int skin_val;      // 7..9   dark to light
+    @bits(4) @choice(12)       int hair_hue;      // 10..13 HAIR; 13..15 are dyed
+    @bits(2)                   int hair_sat;      // 14..15
+    @bits(3)                   int hair_val;      // 16..18
+    @bits(3) @choice           int eye_color;     // 19..21 0..7 eye palette
+    @bits(3) @choice           int garment;       // 22..24 humanoid.Garment
+    @bits(4) @wheel            int garment_hue;   // 25..28
+    @bits(2)                   int garment_sat;   // 29..30
+    @bits(3)                   int garment_val;   // 31..33
+    @bits(2)                   int coverage;      // 34..35 how long it is: from much shorter to a little longer than usual
+    @bits(3) @choice           int fabric;        // 36..38 humanoid.Fabric
+    @bits(4) @wheel            int accent_hue;    // 39..42
+    @bits(2)                   int accent_sat;    // 43..44
+    @bits(3)                   int accent_val;    // 45..47
+    @bits(3) @choice           int makeup;        // 48..50 humanoid.Makeup
+    @bits(3) @choice           int trim;          // 51..53 humanoid.Trim
+    @bits(3) @choice           int accessory;     // 54..56 humanoid.Accessory
+    @bits(3) @plain(6)         int texture_seed;  // 57..59 0..7
+    @bits(4) @plain(12)        int pattern_seed;  // 60..63 0..15
+}
+
+// The 18 genes of `behavior`.
+struct BehaviorGenes {
+    @bits(3) @choice(5) @kind int temperament;   // 0..2   0..5 exact Temper (6..7 wrap % 6)
+    @bits(4)            int speed_gene;          // 3..6   0.55..1.65
+    @bits(4)            int agility;             // 7..10  0.55..1.70
+    @bits(4)            int boldness;            // 11..14 0.0..1.0
+    @bits(4)            int curiosity;           // 15..18 0.0..1.0 (roam_radius 2.5..13.5)
+    @bits(4)            int sociality;           // 19..22 0.0..1.6 (cohesion)
+    @bits(4)            int personal_space;      // 23..26 0.4..2.2 (separation)
+    @bits(4)            int stamina;             // 27..30 0.0..1.0
+    @bits(4)            int vigilance;           // 31..34 0.5..1.8 (fear_radius)
+    @bits(4)            int aggression;          // 35..38 0.0..1.0
+    @bits(3) @choice    int vocation;            // 39..41 0..7 exact Vocation
+    @bits(3) @choice    int gait;                // 42..44 0..2 walk, 3..5 run, 6..7 sneak
+    @bits(3)            int thermal_pref;        // 45..47 0.0 arctic .. 1.0 desert
+    @bits(3) @choice    int vocal_pitch;         // 48..50 0.6..2.0
+    @bits(3) @choice    int diet;                // 51..53 0..7 foraging preference (described)
+    @bits(3) @choice    int habitat;             // 54..56 0..7 fauna.Habitat affinity (described)
+    @bits(3) @choice    int music;               // 57..59 0..7 taste in music (described)
+    @bits(4) @choice    int quirk_seed;          // 60..63 0..15
+}
+
+const genes.Locus[] BODY = genes.table(type_of(BodyGenes));
+const genes.Locus[] LOOKS = genes.table(type_of(LooksGenes));
+const genes.Locus[] BEHAVIOR = genes.table(type_of(BehaviorGenes));
+
+struct Decoded {
+    BodyGenes body;
+    LooksGenes looks;
+    BehaviorGenes behavior;
+}
+
+Genome genome(u64 body, u64 looks, u64 behavior) {
+    return Genome{.body = body, .looks = looks, .behavior = behavior};
+}
+
+// The three chromosomes as std:life/genes wants them, and back
+u64[] all(Genome g) {
+    return [g.body, g.looks, g.behavior];
+}
+
+Genome of(u64[] c) {
+    return Genome{.body = c[0], .looks = c[1], .behavior = c[2]};
+}
+// ---------------------------------------------------------------------------
+// What the values of the genes mean
+// ---------------------------------------------------------------------------
+
+humanoid.Color colour(int hue, int hue_most, int sat, int val) {
+    genes.Rgb c = genes.colour(hue, hue_most, sat, val);
+    return humanoid.Color{c.r, c.g, c.b};
+}
+
+genes.ColourGenes colour_genes(humanoid.Color c, int hue_most) {
+    return genes.colour_genes(genes.Rgb{c.r, c.g, c.b}, hue_most);
+}
+
+int resolve_shape_id(int raw) { return raw % 6; }
+
+// The shape archetypes bias bulk, shoulders and hips
+const float[] SHAPE_BULK = [0.74, 0.87, 1.00, 1.14, 1.32, 1.08];
+const float[] SHAPE_SHOULDER = [0.86, 0.94, 1.00, 1.06, 1.12, 1.26];
+const float[] SHAPE_HIP = [0.88, 0.94, 1.00, 1.04, 1.14, 0.96];
+
+// How long a garment is, times what is usual for its kind
+const float[] COVERAGE_LEVELS = [0.72, 0.90, 1.00, 1.10];
+
+int coverage_to_gene(humanoid.Garment g, float cov) {
+    if (cov <= 0.0) return 2;
+    int best = 2;
+    float usual = humanoid.default_coverage(g);
+    for (int i, float level : COVERAGE_LEVELS) if (abs(level * usual - cov) < abs(COVERAGE_LEVELS[best] * usual - cov)) best = i;
+    return best;
+}
+
+const humanoid.Color[] EYES = [
+    humanoid.rgb(46, 34, 26), humanoid.rgb(96, 66, 42), humanoid.rgb(158, 122, 52), humanoid.rgb(206, 178, 72),
+    humanoid.rgb(58, 118, 78), humanoid.rgb(76, 96, 128), humanoid.rgb(148, 62, 48), humanoid.rgb(122, 96, 148)
+];
+
+humanoid.Color eye_from_gene(int raw) {
+    return EYES[raw & 7];
+}
+
+int eye_to_gene(humanoid.Color eye) {
+    int best = 0;
+    float least = 1e9;
+    for (int i, humanoid.Color o : EYES) {
+        float r = eye.r - o.r;
+        float g = eye.g - o.g;
+        float b = eye.b - o.b;
+        float d = r * r + g * g + b * b;
+        if (d < least) {
+            least = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// From dark to light, as skin_val has them
+const humanoid.Color[] SKINS = [
+    humanoid.rgb(72, 46, 34), humanoid.rgb(100, 64, 46), humanoid.rgb(130, 86, 60), humanoid.rgb(160, 110, 76),
+    humanoid.rgb(188, 136, 100), humanoid.rgb(212, 162, 126), humanoid.rgb(230, 184, 152), humanoid.rgb(242, 204, 178)
+];
+
+humanoid.Color natural_skin(int hue, int sat, int val) {
+    humanoid.Color c = SKINS[val & 7];
+    float warm = (hue / 31.0 - 0.5) * 2.0;
+    float grey = (c.r + c.g + c.b) / 3.0;
+    float k = 0.86 + sat * 0.08;
+    return humanoid.Color{
+        clamp((grey + (c.r - grey) * k) * (1.0 + 0.025 * warm), 0.0, 1.0),
+        clamp((grey + (c.g - grey) * k) * (1.0 - 0.020 * warm), 0.0, 1.0),
+        clamp((grey + (c.b - grey) * k) * (1.0 - 0.085 * warm), 0.0, 1.0)
+    };
+}
+
+// Weathered skin is darker and duller; hides can be of any colour
+humanoid.Color skin_from_genes(LooksGenes l, int skin_kind) {
+    if (skin_kind >= 6) return humanoid.tint_color(colour(l.skin_hue, 31, l.skin_sat, l.skin_val), 0.9);
+    humanoid.Color skin = natural_skin(l.skin_hue, l.skin_sat, l.skin_val);
+    return skin_kind >= 4 ? humanoid.tint_color(skin, 0.90) : skin;
+}
+
+struct HairColor { string name; humanoid.Color color; }
+const HairColor[] HAIR = [
+    {"black", humanoid.rgb(26, 22, 22)}, {"dark brown", humanoid.rgb(48, 34, 26)}, {"brown", humanoid.rgb(84, 56, 38)}, {"chestnut", humanoid.rgb(108, 62, 36)},
+    {"auburn", humanoid.rgb(122, 54, 32)}, {"red", humanoid.rgb(172, 82, 36)}, {"light brown", humanoid.rgb(130, 94, 60)}, {"dark blond", humanoid.rgb(158, 122, 72)},
+    {"blond", humanoid.rgb(204, 164, 96)}, {"pale blond", humanoid.rgb(228, 206, 156)}, {"ash", humanoid.rgb(108, 98, 90)}, {"grey", humanoid.rgb(148, 144, 138)},
+    {"white", humanoid.rgb(222, 218, 210)}, {"blue", humanoid.rgb(48, 78, 140)}, {"green", humanoid.rgb(54, 110, 76)}, {"violet", humanoid.rgb(110, 56, 122)}
+];
+
+humanoid.Color hair_from_genes(LooksGenes l) {
+    return humanoid.tint_color(HAIR[l.hair_hue & 15].color, 0.82 + 0.05 * l.hair_val + 0.01 * l.hair_sat);
+}
+
+// Clothes are dyed, not painted
+humanoid.Color dye(int hue, int sat, int val) {
+    humanoid.Color c = colour(hue, 15, sat, val);
+    float grey = c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+    return humanoid.color_lerp(c, humanoid.Color{grey * 1.02, grey, grey * 0.92}, 0.28);
+}
+
+float apart(humanoid.Color a, humanoid.Color b) {
+    float r = a.r - b.r;
+    float g = a.g - b.g;
+    float c = a.b - b.b;
+    return r * r + g * g + c * c;
+}
+
+// The genes that dye() makes the nearest colour of
+genes.ColourGenes dye_genes(humanoid.Color c) {
+    genes.ColourGenes best = genes.ColourGenes{};
+    float least = 1e9;
+    for (int h = 0; h < 16; h++) for (int s = 0; s < 4; s++) for (int v = 0; v < 8; v++) {
+        float d = apart(dye(h, s, v), c);
+        if (d < least) {
+            least = d;
+            best = genes.ColourGenes{.hue = h, .sat = s, .val = v};
+        }
+    }
+    return best;
+}
+
+Temper temperament_from_gene(int raw) {
+    int t = raw % 6;
+    if (t < 0) t += 6;
+    return Temper(t);
+}
+
+Vocation vocation_from_gene(int raw) {
+    return Vocation(raw & 7);
+}
+// ---------------------------------------------------------------------------
+// Reading and writing, without loss
+// ---------------------------------------------------------------------------
+
+BodyGenes decode_body(u64 b) {
+    return genes.decode<BodyGenes>(BODY, b);
+}
+
+u64 encode_body(BodyGenes g) {
+    return genes.encode(BODY, g);
+}
+
+LooksGenes decode_looks(u64 l) {
+    return genes.decode<LooksGenes>(LOOKS, l);
+}
+
+u64 encode_looks(LooksGenes g) {
+    return genes.encode(LOOKS, g);
+}
+
+BehaviorGenes decode_behavior(u64 b) {
+    return genes.decode<BehaviorGenes>(BEHAVIOR, b);
+}
+
+u64 encode_behavior(BehaviorGenes g) {
+    return genes.encode(BEHAVIOR, g);
+}
+
+Decoded decode(Genome g) {
+    return Decoded{.body = decode_body(g.body), .looks = decode_looks(g.looks), .behavior = decode_behavior(g.behavior)};
+}
+
+Genome encode(Decoded d) {
+    return Genome{.body = encode_body(d.body), .looks = encode_looks(d.looks), .behavior = encode_behavior(d.behavior)};
+}
+
+// 48 digits, with a dash between the chromosomes. Reading skips dashes, '_' and spaces
+string to_hex(Genome g) {
+    return genes.to_hex(all(g));
+}
+
+Genome! from_hex(string s) {
+    return of(try genes.from_hex(s, 3));
+}
+
+// 96 of the bases A, C, G and T
+string to_codons(Genome g) {
+    return genes.to_acgt(all(g));
+}
+
+Genome! from_codons(string s) {
+    return of(try genes.from_acgt(s, 3));
+}
+
+// ---------------------------------------------------------------------------
+// Phenotype Bridge: std:life/humanoid
+// ---------------------------------------------------------------------------
+
+int fold_seed(Genome g) {
+    u64 mix = g.body ^ ((g.looks << 13) | (g.looks >> 51)) ^ ((g.behavior << 29) | (g.behavior >> 35));
+    int s = int(mix & u64(0x7FFFFFFF));
+    return s == 0 ? 1 : s;
+}
+
+// How far from the middle a hide's proportions go, against a plain one's
+float reach(BodyGenes b) { return (b.skin_kind & 7) >= 6 ? 1.7 : 1.0; }
+
+float share_of(int gene, int most, float lo, float hi, float wide) {
+    float mid = (lo + hi) * 0.5;
+    return mid + (genes.span(gene, most, lo, hi) - mid) * wide;
+}
+
+humanoid.Spec to_spec(Genome g, int lod = 0, string name = "") {
+    BodyGenes b = decode_body(g.body);
+    LooksGenes l = decode_looks(g.looks);
+    int shape = resolve_shape_id(b.shape);
+    float w = reach(b);
+
+    float tall = share_of(b.height, 15, 1.48, 2.04, w);
+    float bulk = share_of(b.bulk, 15, 0.74, 1.50, min(w, 1.3)) * SHAPE_BULK[shape];
+    float shoulder = share_of(b.shoulder, 7, 0.88, 1.14, w) * SHAPE_SHOULDER[shape];
+    float hip = share_of(b.hip, 7, 0.88, 1.14, w) * SHAPE_HIP[shape];
+    float thick = share_of(b.limb_thick, 15, 0.80, 1.26, w);
+    float head = share_of(b.head_size, 7, 0.92, 1.10, w);
+    float limb = share_of(b.limb_len, 15, 0.94, 1.06, w);
+    humanoid.Frame frame = humanoid.Frame(b.frame);
+    if (frame == .Feminine) tall *= 0.95;
+
+    // Children are smaller, with larger heads and shorter legs, and dressed as such
+    Age age = Age(b.age);
+    bool child = age <= .Youth;
+    if (age == .Child)      { tall *= 0.62; head *= 1.42; bulk *= 0.92; limb *= 0.88; shoulder *= 0.90; }
+    else if (age == .Older) { tall *= 0.77; head *= 1.24; bulk *= 0.90; limb *= 0.94; shoulder *= 0.92; }
+    else if (age == .Youth) { tall *= 0.92; head *= 1.06; bulk *= 0.92; }
+    else if (age >= .Elder) { tall *= 0.96; }
+
+    humanoid.Color hair = hair_from_genes(l);
+    if (age >= .Elder) hair = humanoid.color_lerp(hair, humanoid.rgb(214, 210, 202), age == .Ancient ? 0.85 : 0.5);
+
+    humanoid.Garment garment = humanoid.Garment(l.garment);
+    if (child && (garment == .Wrap || garment == .Armour)) garment = .Tunic;
+    humanoid.Marks marks = humanoid.Marks(b.marks);
+    if (age >= .Elder && marks == .None) marks = .Lined;
+    else if (child && (marks == .Lined || marks == .Scar || marks == .Tattoo)) marks = .Freckles;
+    humanoid.Accessory carries = humanoid.Accessory(l.accessory);
+    if (child && (carries == .Sword || carries == .Spear || carries == .Staff)) carries = .Satchel;
+    humanoid.Stance stance = humanoid.Stance(b.stance);
+    if (age == .Ancient) stance = .Hunched;
+
+    return humanoid.Spec{
+        .name = name == "" ? "humanoid_" + genes.to_hex([g.body])[0:6] : name,
+        .seed = fold_seed(g),
+        .lod = lod,
+        .height = tall, .bulk = bulk, .shoulder = shoulder, .hip = hip,
+        .limb_len = limb, .limb_thick = thick, .head_size = head, .neck_len = share_of(b.neck_len, 7, 0.80, 1.25, w),
+        .frame = child ? .Masculine : frame, .stance = stance,
+        .hair = humanoid.HairStyle(b.hair),
+        .beard = child || frame == .Feminine ? .None : humanoid.Beard(b.beard),
+        .face = child ? (b.face % 2 == 0 ? .Delicate : .Round) : humanoid.Face(b.face),
+        .nose = child ? 0.80 : genes.span(b.nose, 7, 0.82, 1.24),
+        .eyes = genes.span(b.eyes, 7, 0.90, 1.14) * (child ? 1.12 : 1.0),
+        .ears = humanoid.EarShape(b.ears),
+        .horns = humanoid.HornKind(b.horns & 3), .horn_size = b.horns >= 4 ? 1.45 : 1.0,
+        .marks = marks, .makeup = child ? .None : humanoid.Makeup(l.makeup),
+        .garment = garment, .garment_coverage = min(humanoid.default_coverage(garment) * COVERAGE_LEVELS[l.coverage & 3], 0.96),
+        .fabric = humanoid.Fabric(l.fabric), .trim = humanoid.Trim(l.trim), .accessory = carries,
+        .skin = skin_from_genes(l, b.skin_kind & 7), .hair_color = hair, .eye_color = eye_from_gene(l.eye_color),
+        .garment_color = dye(l.garment_hue, l.garment_sat, l.garment_val), .accent = dye(l.accent_hue, l.accent_sat, l.accent_val)
+    };
+}
+
+humanoid.Human build(Genome g, int lod = 0) {
+    return humanoid.build(to_spec(g, lod));
+}
+// How many times the usual size. 1 if the spec says nothing
+float times(float x, float usual) {
+    return x > 0.0 && usual > 0.0 ? x / usual : 1.0;
+}
+
+// The genome nearest to any humanoid.Spec: to_spec gives about the same person again
+Genome from_spec(humanoid.Spec spec) {
+    float bulk = times(spec.bulk, 1.0);
+    float sho = times(spec.shoulder, 1.0);
+    float hipw = times(spec.hip, 1.0);
+
+    // The shape archetype whose biases leave the smallest residual
+    int shape = 2;
+    float least = 1e9;
+    for (int i = 0; i < 6; i += 1) {
+        float off = abs(bulk / SHAPE_BULK[i] - 1.0) + abs(sho / SHAPE_SHOULDER[i] - 1.0) + abs(hipw / SHAPE_HIP[i] - 1.0);
+        if (off < least) {
+            least = off;
+            shape = i;
+        }
+    }
+
+    LooksGenes lg = LooksGenes{};
+    int kind = 1;
+    float worst = 1e9;
+    for (int h = 0; h < 32; h += 3) for (int sat = 0; sat < 4; sat++) for (int v = 0; v < 8; v++) {
+        float d = apart(natural_skin(h, sat, v), spec.skin);
+        if (d < worst) {
+            worst = d;
+            lg.skin_hue = h; lg.skin_sat = sat; lg.skin_val = v;
+        }
+    }
+    if (worst > 0.03) {         // nobody has such a skin
+        genes.ColourGenes hide = colour_genes(humanoid.tint_color(spec.skin, 1.0 / 0.9), 31);
+        lg.skin_hue = hide.hue; lg.skin_sat = hide.sat; lg.skin_val = hide.val;
+        kind = 6;
+    }
+    float w = kind >= 6 ? 1.7 : 1.0;
+
+    BodyGenes bg = BodyGenes{
+        .shape = shape,
+        .height = gene_of((spec.height > 0.0 ? spec.height : 1.75) / (spec.frame == .Feminine ? 0.95 : 1.0), 15, 1.48, 2.04, w),
+        .bulk = gene_of(bulk / SHAPE_BULK[shape], 15, 0.74, 1.50, min(w, 1.3)),
+        .shoulder = gene_of(sho / SHAPE_SHOULDER[shape], 7, 0.88, 1.14, w),
+        .hip = gene_of(hipw / SHAPE_HIP[shape], 7, 0.88, 1.14, w),
+        .limb_len = gene_of(times(spec.limb_len, 1.0), 15, 0.94, 1.06, w),
+        .limb_thick = gene_of(times(spec.limb_thick, 1.0), 15, 0.80, 1.26, w),
+        .head_size = gene_of(times(spec.head_size, 1.0), 7, 0.92, 1.10, w),
+        .neck_len = gene_of(times(spec.neck_len, 1.0), 7, 0.80, 1.25, w),
+        .age = int(Age.Adult),
+        .frame = int(spec.frame),
+        .hair = int(spec.hair),
+        .beard = int(spec.beard),
+        .ears = int(spec.ears),
+        .horns = int(spec.horns) + (spec.horn_size > 1.2 ? 4 : 0),
+        .skin_kind = kind,
+        .face = int(spec.face),
+        .nose = genes.nearest(times(spec.nose, 1.0), 0.82, 1.24, 7),
+        .eyes = genes.nearest(times(spec.eyes, 1.0), 0.90, 1.14, 7),
+        .marks = int(spec.marks),
+        .stance = int(spec.stance)
+    };
+
+    float close = 1e9;
+    for (int h = 0; h < 16; h++) for (int v = 0; v < 8; v++) {
+        LooksGenes try_it = LooksGenes{.hair_hue = h, .hair_val = v, .hair_sat = 1};
+        float d = apart(hair_from_genes(try_it), spec.hair_color);
+        if (d < close) {
+            close = d;
+            lg.hair_hue = h; lg.hair_val = v; lg.hair_sat = 1;
+        }
+    }
+    genes.ColourGenes garment = dye_genes(spec.garment_color);
+    genes.ColourGenes accent = dye_genes(spec.accent);
+    lg.eye_color = eye_to_gene(spec.eye_color);
+    lg.garment = int(spec.garment);
+    lg.garment_hue = garment.hue; lg.garment_sat = garment.sat; lg.garment_val = garment.val;
+    lg.coverage = coverage_to_gene(spec.garment, spec.garment_coverage);
+    lg.accent_hue = accent.hue; lg.accent_sat = accent.sat; lg.accent_val = accent.val;
+    lg.fabric = int(spec.fabric);
+    lg.makeup = int(spec.makeup);
+    lg.trim = int(spec.trim);
+    lg.accessory = int(spec.accessory);
+    lg.texture_seed = genes.clampi(spec.seed & 7, 0, 7);
+    lg.pattern_seed = genes.clampi((spec.seed >> 3) & 15, 0, 15);
+
+    BehaviorGenes bh = default_behavior_genes(spec.seed);
+
+    return Genome{
+        .body = encode_body(bg),
+        .looks = encode_looks(lg),
+        .behavior = encode_behavior(bh)
+    };
+}
+
+// share_of() the other way round
+int gene_of(float x, int most, float lo, float hi, float wide) {
+    float mid = (lo + hi) * 0.5;
+    return genes.nearest(mid + (x - mid) / wide, lo, hi, most);
+}
+
+BehaviorGenes default_behavior_genes(int seed) {
+    return BehaviorGenes{
+        .temperament = 1,
+        .speed_gene = 7,
+        .agility = 7,
+        .boldness = 6,
+        .curiosity = 7,
+        .sociality = 6,
+        .personal_space = 7,
+        .stamina = 7,
+        .vigilance = 7,
+        .aggression = 4,
+        .vocation = 0,
+        .gait = 1,
+        .thermal_pref = 3,
+        .vocal_pitch = 3,
+        .diet = 1,
+        .habitat = 0,
+        .music = 3,
+        .quirk_seed = genes.clampi(seed & 15, 0, 15)
+    };
+}
+// ---------------------------------------------------------------------------
+// Presets, and behaviour & trait accessors
+// ---------------------------------------------------------------------------
+
+string[] preset_names() {
+    return humanoid.preset_names();
+}
+
+u64 make_beh(int temp, int spd, int agi, int bold, int cur, int soc, int pspace, int stam, int vig, int agg, int voc, int gait, int therm, int pitch, int diet_i, int hab, int mus, int qk) {
+    return encode_behavior(BehaviorGenes{
+        .temperament = temp,
+        .speed_gene = spd,
+        .agility = agi,
+        .boldness = bold,
+        .curiosity = cur,
+        .sociality = soc,
+        .personal_space = pspace,
+        .stamina = stam,
+        .vigilance = vig,
+        .aggression = agg,
+        .vocation = voc,
+        .gait = gait,
+        .thermal_pref = therm,
+        .vocal_pitch = pitch,
+        .diet = diet_i,
+        .habitat = hab,
+        .music = mus,
+        .quirk_seed = qk
+    });
+}
+
+Genome preset(string name) {
+    string k = lower(name);
+    Genome g = from_spec(humanoid.spec_by_name(k, 1, 0));
+    u64 bh = g.behavior;
+    switch (k) {
+        case "villager": bh = make_beh(1, 6, 6, 5, 6, 8, 7, 7, 6, 3, 0, 1, 3, 3, 1, 0, 3, 2);
+        case "farmer":   bh = make_beh(1, 7, 6, 6, 5, 10, 6, 10, 6, 3, 0, 1, 3, 5, 1, 1, 3, 1);
+        case "guard":    bh = make_beh(3, 8, 8, 12, 6, 9, 5, 9, 9, 9, 4, 1, 3, 1, 1, 6, 2, 5);
+        case "nomad":    bh = make_beh(1, 8, 8, 8, 9, 10, 6, 9, 6, 4, 1, 1, 5, 2, 1, 5, 4, 6);
+        case "merchant": bh = make_beh(1, 5, 5, 7, 10, 9, 5, 5, 8, 2, 2, 1, 3, 4, 3, 6, 5, 7);
+        case "beggar":   bh = make_beh(2, 5, 5, 3, 5, 4, 9, 4, 9, 3, 7, 0, 3, 5, 1, 6, 1, 9);
+        case "warrior":  bh = make_beh(4, 9, 9, 14, 7, 8, 5, 10, 7, 13, 4, 2, 3, 0, 2, 4, 2, 4);
+        case "shaman":   bh = make_beh(1, 6, 7, 9, 12, 7, 7, 7, 10, 5, 5, 1, 3, 6, 1, 0, 6, 10);
+        case "noble":    bh = make_beh(2, 5, 6, 10, 8, 8, 4, 6, 10, 6, 3, 0, 2, 2, 3, 6, 7, 3);
+        case "wildling": bh = make_beh(4, 10, 10, 11, 6, 5, 8, 11, 8, 10, 1, 2, 4, 1, 2, 0, 0, 11);
+    }
+    return g with { behavior = bh };
+}
+
+Temper temperament(Genome g) {
+    return temperament_from_gene(decode_behavior(g.behavior).temperament);
+}
+
+Vocation vocation(Genome g) {
+    return vocation_from_gene(decode_behavior(g.behavior).vocation);
+}
+
+humanoid.Garment garment(Genome g) {
+    return humanoid.Garment(decode_looks(g.looks).garment);
+}
+
+humanoid.HairStyle hair_style(Genome g) {
+    return humanoid.HairStyle(decode_body(g.body).hair);
+}
+
+// In metres
+float height(Genome g) {
+    return to_spec(g).height;
+}
+
+float speed(Genome g) {
+    return genes.span(decode_behavior(g.behavior).speed_gene, 15, 0.55, 1.65);
+}
+
+float boldness(Genome g) {
+    return genes.share(decode_behavior(g.behavior).boldness, 15);
+}
+
+float aggression(Genome g) {
+    return genes.share(decode_behavior(g.behavior).aggression, 15);
+}
+
+float sociality(Genome g) {
+    return genes.span(decode_behavior(g.behavior).sociality, 15, 0.0, 1.6);
+}
+
+float curiosity(Genome g) {
+    return genes.span(decode_behavior(g.behavior).curiosity, 15, 2.5, 13.5);
+}
+
+float vocal_pitch(Genome g) {
+    return genes.span(decode_behavior(g.behavior).vocal_pitch, 7, 0.60, 2.00);
+}
+
+float thermal_pref(Genome g) {
+    return genes.share(decode_behavior(g.behavior).thermal_pref, 7);
+}
+
+// Puts the behavior genes onto a wandering agent
+humanoid.Agent spawn_agent(Genome g, humanoid.Human h, vec3.Vec3 home, int seed = 1) {
+    BehaviorGenes bh = decode_behavior(g.behavior);
+    int s = seed == 0 ? (fold_seed(g) ^ bh.quirk_seed) : seed;
+    humanoid.Agent ag = humanoid.agent(h, home, s == 0 ? 1 : s);
+    ag.speed_scale = genes.span(bh.speed_gene, 15, 0.55, 1.65);
+    ag.turn_rate = genes.span(bh.agility, 15, 2.8, 9.5);
+    ag.roam_radius = genes.span(bh.curiosity, 15, 2.5, 13.5);
+    ag.boldness = genes.share(bh.boldness, 15);
+    ag.aggression = genes.share(bh.aggression, 15);
+    return ag;
+}
+// ---------------------------------------------------------------------------
+// Human-readable descriptions
+// ---------------------------------------------------------------------------
+
+// How much colour is in it: 0 for a grey
+float vivid(humanoid.Color c) {
+    float light = max(c.r, max(c.g, c.b));
+    return light <= 0.0 ? 0.0 : 1.0 - min(c.r, min(c.g, c.b)) / light;
+}
+
+// What the eye calls a colour: with little colour in it, it is a grey
+string color_word(humanoid.Color c) {
+    float light = max(c.r, max(c.g, c.b));
+    float chroma = light - min(c.r, min(c.g, c.b));
+    if (light < 0.16) return "black";
+    if (chroma < 0.07 || vivid(c) < 0.20) return light > 0.80 ? "ivory" : light > 0.55 ? "pale grey" : light > 0.32 ? "grey" : "charcoal";
+    float turn = light == c.r ? (c.g - c.b) / chroma : light == c.g ? 2.0 + (c.b - c.r) / chroma : 4.0 + (c.r - c.g) / chroma;
+    float degrees = (turn < 0.0 ? turn + 6.0 : turn) * 60.0;
+    if (degrees >= 14.0 && degrees < 46.0) return light < 0.62 ? "brown" : chroma < light * 0.5 ? "sand" : "orange";
+    return (light < 0.32 ? "dark " : "") + hue_name(degrees);
+}
+
+string hue_name(float degrees) {
+    if (degrees < 14.0) return "red";
+    if (degrees < 46.0) return "orange";
+    if (degrees < 66.0) return "golden";
+    if (degrees < 90.0) return "olive";
+    if (degrees < 160.0) return "green";
+    if (degrees < 195.0) return "teal";
+    if (degrees < 250.0) return "blue";
+    if (degrees < 300.0) return "purple";
+    return degrees < 345.0 ? "crimson" : "red";
+}
+
+string describe(Genome g) {
+    BodyGenes b = decode_body(g.body);
+    LooksGenes l = decode_looks(g.looks);
+    humanoid.Spec s = to_spec(g);
+    Age age = Age(b.age);
+    bool woman = humanoid.Frame(b.frame) == .Feminine;
+
+    string out = Shape(resolve_shape_id(b.shape)).description;
+    if (age > .Youth && s.height >= 1.88) out += " tall";
+    else if (age > .Youth && s.height <= 1.56) out += " short";
+    if (age >= .Elder) out += " old";
+    if (s.ears == .Pointed || s.ears == .Large) out += s.ears == .Pointed ? " point-eared" : " large-eared";
+    if (s.horns != .None) out += " horned";
+    out += age <= .Older ? (woman ? " girl" : " boy") : woman ? " woman" : " man";
+
+    HairColor hc = HAIR[l.hair_hue & 15];
+    string shade = age == .Ancient ? "white" : age == .Elder ? "greying " + hc.name : hc.name;
+    out += s.hair == .Bald ? ", bald" : s.hair == .Shaved ? ", with a shaved head" : ", with " + shade + " " + trim_article(s.hair.description);
+    if (s.beard != .None) out += " and " + (s.beard == .Sides || s.beard == .Stubble ? "" : "a ") + lower(s.beard.description);
+    if (s.marks != .None && s.marks != .Blush) out += ", " + (s.marks == .Lined ? "a lined face" : s.marks == .Scar ? "a scar" : s.marks == .Tattoo ? "a tattoo" : lower(s.marks.description));
+    string dyed = color_word(s.garment_color);
+    if (s.garment == .Armour && dyed != "black" && vivid(s.garment_color) < 0.3) dyed = "steel";
+    bool many = s.garment == .Rags || s.garment == .Armour || s.garment == .Ceremonial;
+    out += "; in " + (many ? dyed : with_article(dyed)) + " " + lower(s.garment.description);
+    if (s.accessory != .None) out += ", with " + with_article(lower(s.accessory.description));
+    if ((b.skin_kind & 7) >= 6) out += ". The skin is " + color_word(s.skin);
+    return out;
+}
+
+string with_article(string s) {
+    switch (s[0:1]) {
+        case "a", "e", "i", "o", "u": return "an " + s;
+    }
+    return "a " + s;
+}
+
+// "a bun" is "bun" after its colour
+string trim_article(string s) {
+    string t = lower(s);
+    return t.len > 2 && t[0:2] == "a " ? t[2:] : t;
+}
+
+string describe_behavior(Genome g) {
+    BehaviorGenes bh = decode_behavior(g.behavior);
+    string spd = bh.speed_gene >= 11 ? "Swift" : bh.speed_gene <= 4 ? "Measured" : "Steady";
+    string tmp = lower(temperament(g).description);
+    if (bh.boldness >= 11 && tmp != "bold") tmp = "bold, " + tmp;
+    else if (bh.boldness <= 4 && tmp != "bold") tmp = "timid, " + tmp;
+    if (bh.aggression >= 11 && temperament(g) != .Fierce) tmp += ", quarrelsome";
+    return spd + ", " + tmp + " " + lower(vocation(g).description);
+}
+// ---------------------------------------------------------------------------
+// Random generation, Crossover, Mutation, Distance & Evolution
+// ---------------------------------------------------------------------------
+
+Genome random(math.Rng rng, bool exotic = false) {
+    u64 b = genes.random(rng);
+    u64 l = genes.random(rng);
+    u64 bh = genes.random(rng);
+
+    BodyGenes bg = decode_body(b);
+    if (!exotic) {
+        // Most people are plain: no horns, ordinary ears and skin
+        bg.horns = 0;
+        if (bg.age <= int(Age.Youth) && rng.next_float() < 0.4) bg.age = int(Age.Adult);
+        bg.ears = rng.next_float() < 0.92 ? 0 : int(humanoid.EarShape.Large);
+        bg.skin_kind = rng.next_float() < 0.72 ? rng.next_int(0, 3) : rng.next_int(4, 5);
+        if (rng.next_float() < 0.5) bg.marks = 0;
+        if (bg.frame == 1 && (bg.hair == int(humanoid.HairStyle.Bald) || bg.hair == int(humanoid.HairStyle.Shaved))) bg.hair = int(humanoid.HairStyle.Tail);
+    }
+    b = encode_body(bg);
+
+    LooksGenes lg = decode_looks(l);
+    if (!exotic) {
+        if (lg.hair_hue > 12) lg.hair_hue = rng.next_int(0, 8);
+        if (lg.makeup != 0 && rng.next_float() < 0.75) lg.makeup = 0;
+        // few wear armour, hides or their best
+        humanoid.Garment gm = humanoid.Garment(lg.garment);
+        if ((gm == .Wrap || gm == .Rags || gm == .Armour || gm == .Ceremonial) && rng.next_float() < 0.65) lg.garment = int(rng.next_float() < 0.5 ? humanoid.Garment.Tunic : humanoid.Garment.Coat);
+        if (gm == .Dress && bg.frame == 0) lg.garment = int(humanoid.Garment.Tunic);
+        if (bg.frame == 1 && lg.garment == int(humanoid.Garment.Tunic) && rng.next_float() < 0.6) lg.garment = int(humanoid.Garment.Dress);
+        if (lg.accessory != 0 && rng.next_float() < 0.4) lg.accessory = 0;
+    }
+    l = encode_looks(lg);
+
+    return Genome{.body = b, .looks = l, .behavior = bh};
+}
+
+// Dramatic fantasy generator: exaggerated builds, vivid colours, horns and exotic skins
+Genome random_wild(math.Rng rng) {
+    Genome base = random(rng, true);
+    BodyGenes bg = decode_body(base.body);
+    bg.shape = rng.next_int(0, 5);
+    bg.height = genes.extreme(rng, 15);
+    bg.bulk = genes.extreme(rng, 15);
+    bg.limb_len = genes.extreme(rng, 15);
+    bg.limb_thick = genes.extreme(rng, 15);
+    bg.head_size = genes.extreme(rng, 7);
+    bg.horns = rng.next_float() < 0.75 ? rng.next_int(1, 3) + 4 * rng.next_int(0, 1) : 0;
+    bg.ears = rng.next_float() < 0.60 ? rng.next_int(1, 3) : 0;
+    bg.skin_kind = rng.next_int(5, 7);
+    bg.hair = rng.next_int(0, 15);
+
+    LooksGenes lg = decode_looks(base.looks);
+    lg.skin_sat = rng.next_int(1, 3);
+    if (rng.next_float() < 0.4) lg.hair_hue = rng.next_int(13, 15);
+    lg.garment_sat = rng.next_int(2, 3);
+    lg.accent_sat = rng.next_int(2, 3);
+    lg.accent_val = rng.next_int(4, 7);
+
+    return Genome{.body = encode_body(bg), .looks = encode_looks(lg), .behavior = base.behavior};
+}
+
+Genome crossover(Genome a, Genome b, math.Rng rng, bool blend_continuous = true) {
+    return Genome{
+        .body = genes.cross(BODY, a.body, b.body, rng, blend_continuous),
+        .looks = genes.cross(LOOKS, a.looks, b.looks, rng, blend_continuous),
+        .behavior = genes.cross(BEHAVIOR, a.behavior, b.behavior, rng, blend_continuous)
+    };
+}
+
+// Below bit `bit_pos` (0 to 192, body first) it is a, from there on b
+Genome crossover_point(Genome a, Genome b, int bit_pos) {
+    return of(genes.splice(all(a), all(b), bit_pos));
+}
+
+Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_shape = true, bool exotic = false, float drama = 0.0) {
+    genes.Drift wild = genes.Drift{.rate = rate, .drama = drama, .lock = lock_shape, .exotic = exotic};
+    genes.Drift calm = wild with { drama = 0.0 };
+    return Genome{
+        .body = genes.mutate(BODY, g.body, rng, wild),
+        .looks = genes.mutate(LOOKS, g.looks, rng, calm),
+        .behavior = genes.mutate(BEHAVIOR, g.behavior, rng, calm)
+    };
+}
+
+Genome mutate_bits(Genome g, math.Rng rng, int flips = 1) {
+    return of(genes.flip(all(g), rng, flips));
+}
+
+Genome breed(Genome a, Genome b, math.Rng rng, float mutation_rate = 0.08, bool lock_shape = true, bool exotic = false, float drama = 0.0) {
+    Genome child = crossover(a, b, rng, true);
+    return mutate(child, rng, mutation_rate, lock_shape, exotic, drama);
+}
+
+int bit_distance(Genome a, Genome b) {
+    return genes.distance(all(a), all(b));
+}
+
+// 0 to 1: how alike two people are, gene by gene
+float similarity(Genome a, Genome b) {
+    float body = genes.likeness(BODY, a.body, b.body);
+    float looks = genes.likeness(LOOKS, a.looks, b.looks);
+    return body * 0.5 + looks * 0.3 + genes.likeness(BEHAVIOR, a.behavior, b.behavior) * 0.2;
+}
+
+bool compatible(Genome a, Genome b) {
+    return resolve_shape_id(decode_body(a.body).shape)
+        == resolve_shape_id(decode_body(b.body).shape);
+}
+
+signature float Fitness(Genome g);
+
+// As many as before. The `elite` best live on, the others are bred from winners of small contests
+Genome[] evolve_generation(Genome[] pop, Fitness score, math.Rng rng, float mutation_rate = 0.08, int elite = 2, bool lock_shape = true, bool exotic = false, float drama = 0.0) {
+    return genes.evolve(pop, score, (a, b) => breed(a, b, rng, mutation_rate, lock_shape, exotic, drama), rng, elite);
+}

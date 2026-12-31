@@ -31,6 +31,7 @@ Node_Kind :: enum u8 {
 	Smooth_Subtract,
 	Smooth_Intersect,
 	Onion,
+	Grow,
 
 	Paint,
 	Paint_Grad,
@@ -187,6 +188,7 @@ eval_dist :: proc(s: ^Field_Store, id: i32, p: Vec3) -> f32 {
 	case .Smooth_Subtract:  return smax(eval_dist(s, n.a, p), -eval_dist(s, n.b, p), n.f0)
 	case .Smooth_Intersect: return smax(eval_dist(s, n.a, p), eval_dist(s, n.b, p), n.f0)
 	case .Onion:            return abs(eval_dist(s, n.a, p)) - n.f0
+	case .Grow:             return eval_dist(s, n.a, p) - n.f0
 
 	case .Paint, .Paint_Grad: return eval_dist(s, n.a, p)
 	}
@@ -261,6 +263,9 @@ eval_sdf :: proc(s: ^Field_Store, id: i32, p: Vec3) -> (dist: f32, col: Vec3, ha
 	case .Onion:
 		d, c, hc := eval_sdf(s, n.a, p)
 		return abs(d) - n.f0, c, hc
+	case .Grow:
+		d, c, hc := eval_sdf(s, n.a, p)
+		return d - n.f0, c, hc
 
 	case .Paint:
 		d, _, _ := eval_sdf(s, n.a, p)
@@ -365,6 +370,19 @@ extract_surface_nets :: proc(
 	grid := make([]f32, sx * sy * (nz + 1), context.temp_allocator)
 	gidx :: #force_inline proc(x, y, z, sx, sy: int) -> int { return x + sx * (y + sy * z) }
 
+	// Blocks that are far from the surface need one sample, and most blocks are. Twice the reach of a block, because
+	// an ellipsoid's distance is only about right.
+	BLOCK :: 4
+	bx, by := nx / BLOCK + 1, ny / BLOCK + 1
+	far := make([]f32, bx * by * (nz / BLOCK + 1), context.temp_allocator)
+	reach := linalg.length(step) * f32(BLOCK - 1) * 0.5
+	for &f, i in far {
+		o := [3]int{i % bx, i / bx % by, i / (bx * by)} * BLOCK
+		mid := Vec3{f32(o.x), f32(o.y), f32(o.z)} + f32(BLOCK - 1) * 0.5
+		d := eval_dist(s, id, bmin2 + mid * step)
+		f = d if abs(d) > reach * 2.0 else 0.0
+	}
+
 	shell_min := cell * 0.05
 	for z in 0 ..= nz {
 		pz := bmin2.z + f32(z) * step.z
@@ -374,7 +392,8 @@ extract_surface_nets :: proc(
 			on_yz := on_z || y == 0 || y == ny
 			for x in 0 ..= nx {
 				px := bmin2.x + f32(x) * step.x
-				d := eval_dist(s, id, {px, py, pz})
+				d := far[x / BLOCK + bx * (y / BLOCK + by * (z / BLOCK))]
+				if d == 0.0 do d = eval_dist(s, id, {px, py, pz})
 				if on_yz || x == 0 || x == nx {
 					d = max(d, shell_min)
 				}

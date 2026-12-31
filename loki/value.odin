@@ -64,7 +64,8 @@ enum_add :: proc(t: ^Type, name: string, value: i64, has_text: bool, text: strin
 	append(&t.enum_names, name)
 	append(&t.enum_vals, value)
 	append(&t.enum_strs, make_const_string(name))
-	append(&t.enum_texts, make_const_string(text if has_text else enum_words(name)))
+	// a copy: a window frees temporary memory with every frame
+	append(&t.enum_texts, make_const_string(strings.clone(text if has_text else enum_words(name))))
 }
 
 // The description of a member without one: "NeonCity" is "Neon City", "CRTScreen"

@@ -34,6 +34,7 @@ Right-handed Y-up coordinates matching `sdl:g3d`, rotation angles in degrees (`R
 | `Field smooth_subtract(a, b, float k = 0.08)` | smooth cavity carving (eye sockets, hollows) |
 | `Field smooth_intersect(a, b, float k = 0.08)` | smooth intersection |
 | `Field onion(Field f, float thickness)` | hollow shell |
+| `Field grow(Field f, float by)` | everywhere thicker by so much, thinner below 0: clothes over a body, with `intersect` for where they end |
 | `Field paint(Field f, r, g, b)` | solid RGB `0..255` |
 | `Field paint_grad(Field f, top_r, top_g, top_b, bot_r, bot_g, bot_b, y_lo, y_hi)` | vertical dorsal/belly gradient |
 

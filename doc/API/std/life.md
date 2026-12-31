@@ -9,6 +9,8 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
 | [`std:life/genes`](#stdlifegenes) | how genes work for any kind of life: a struct with tags is a chromosome of 64 bits |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
+| [`std:life/humanoid`](#stdlifehumanoid) | people over `std:3d/rig` + `loki:sdf`: 10 presets, or your own from faces, hair, beards, garments, fabrics and what they carry; they walk, run and wander |
+| [`std:life/humanoid_genes`](#stdlifehumanoid_genes) | those people from three `u64`s (`body`, `looks`, `behavior`), to breed, mutate and describe |
 | [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
 | [`std:life/flora_genes`](#stdlifeflora_genes) | plants from three `u64`s: trees, cactus, coral, grass, their children, and where they grow |
 | [`std:life/building_genes`](#stdlifebuilding_genes) | houses, shops, towers, castles and temples of 32 cultures from three `u64`s, cut with `loki:csg` |
@@ -109,6 +111,68 @@ import "std:life/fauna_genes";
 | `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
 | `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
 | `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ..., drama)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
+
+## `std:life/humanoid`
+
+```c
+import "std:life/humanoid";
+```
+
+People, sculpted with `loki:sdf` onto a skeleton of `std:3d/rig`. It needs no SDL. A person is a list of parts (head, eyes, hair, hands, top, skirt, belt, boots, ...), each of one stuff, with its colours in the corners of its mesh. Skin is only made where one sees it. [examples/3d/humanoid](../../../examples/3d/humanoid/humanoid.loki) draws them.
+
+```c
+humanoid.Human h = humanoid.from_name("guard");
+humanoid.Human own = humanoid.build(humanoid.Spec{ .height = 1.70, .frame = .Feminine, .hair = .Bun, .garment = .Dress,
+    .fabric = .Checked, .trim = .Shawl, .skin = humanoid.rgb(214, 160, 128), .hair_color = humanoid.rgb(90, 50, 30),
+    .eye_color = humanoid.rgb(80, 110, 80), .garment_color = humanoid.rgb(70, 96, 120), .accent = humanoid.rgb(200, 180, 140) });
+```
+
+| API | Notes |
+|---|---|
+| `class Spec` | sizes (`height` in metres; `bulk`, `shoulder`, `hip`, `limb_len`, `limb_thick`, `head_size`, `neck_len`, `nose`, `eyes`, `horn_size` around 1, and 0 is 1), the enums below, `garment_coverage` (0..1 how long it is, 0: as usual), `skin`, `hair_color`, `eye_color`, `garment_color`, `accent`, `seed`, `lod` |
+| `enum Frame`, `Stance`, `Face` | `Masculine`, `Feminine`; `Upright`, `Relaxed`, `Hunched`, `Proud`; `Oval`, `Square`, `Long`, `Round`, `Sharp`, `Broad`, `Rugged`, `Delicate` |
+| `enum HairStyle`, `Beard` | 16 of hair, `Bald` to `Shaved`; `None`, `Stubble`, `Moustache`, `Goatee`, `Short`, `Full`, `Long`, `Sides` |
+| `enum Garment`, `Fabric`, `Trim` | `Wrap`, `Rags`, `Tunic`, `Dress`, `Robe`, `Coat`, `Armour`, `Ceremonial`; `Linen`, `Wool`, `Striped`, `Checked`, `Quilted`, `Patched`, `Silk`, `Felt`; `None`, `Hem`, `Border`, `Sash`, `Buttons`, `Shawl`, `Hood`, `Cloak` |
+| `enum Accessory`, `Marks`, `Makeup` | `None`, `Hat`, `Staff`, `Spear`, `Satchel`, `Pack`, `Sword`, `Necklace`; freckles, scars, tattoos and the like; kohl, painted lips, stripes and the like |
+| `enum EarShape`, `HornKind` | `Rounded`, `Pointed`, `Large`, `None`; `None`, `Nub`, `Curved`, `Ram` |
+| `Human build(Spec)` | `lod` 0: 100,000 to 170,000 triangles, about a second. 1: a third of that. 2: about 10,000, for crowds, in a twentieth of a second |
+| `Human` | `parts`, `sk` (`rig.Rig`), `hum` (`rig.Humanoid`), `set_root(pos, yaw, ...)`, `animate(phase, speed, time, has_look, look_target, ground)`, `deform_part(i)`, `total_triangles()`, `free()` |
+| `class Part` | `name`, `stuff`, `mesh`, `specular`, `shininess`. If `skinned`, `deform_part(i)` gives the corners for `g3d.update_mesh`; if not, draw it with the matrix of `bone` |
+| `texture.Recipe surface(Part, Spec)` | threads, hair, leather, metal: light and relief, nearly white. For `textures.maps(recipe, 256)` and `g3d.mapped` |
+| `string surface_key(Part, Spec)` | parts with the same key can share those maps |
+| `from_name(name, seed, lod)`, `spec_by_name(...)`, `preset_names()` | `villager`, `farmer`, `guard`, `nomad`, `merchant`, `beggar`, `warrior`, `shaman`, `noble`, `wildling` (and `villager_spec(seed, lod)`, ...) |
+| `string preset_for(string taxon)` | the preset for a latin or common name (`"Homo Sapiens"` → `villager`, `"wizard"` → `shaman`), `""` if none fits |
+| `rig.Humanoid human_rig(...)` | only the skeleton. The height stays right whatever the limbs are |
+| `Agent agent(Human, home, seed)` | `update(dt, ground)`: wanders near home, walks or runs, and animates |
+
+## `std:life/humanoid_genes`
+
+```c
+import "std:life/humanoid_genes";
+```
+
+The people of `std:life/humanoid` from three `u64`s, without SDL. How genes work is in [`std:life/genes`](#stdlifegenes). Every number is a person, and `encode(decode(g)) == g`. Skin and hair have natural colours unless `skin_kind` is 6 or 7. Children are always dressed and carry no weapons.
+
+```c
+math.Rng rng = math.rng(7);
+humanoid_genes.Genome g = humanoid_genes.breed(humanoid_genes.preset("guard"), humanoid_genes.random(rng), rng);
+humanoid.Human h = humanoid_genes.build(g);
+print(humanoid_genes.describe(g));      // "Sturdy man, with a shaved head and a short beard; in steel armour, with a spear"
+```
+
+| API | Notes |
+|---|---|
+| `struct Genome { u64 body; u64 looks; u64 behavior; }` | three independent chromosomes (`g with { looks = other.looks }`) |
+| `BodyGenes`, `LooksGenes`, `BehaviorGenes`, `Decoded` | sizes, face, hair, beard, ears, horns, age, stance; colours, garment, fabric, trim, makeup, accessory; how they behave. `decode_body` / `encode_body` and so on, `decode` / `encode`. `BODY`, `LOOKS` and `BEHAVIOR` are their tables for `std:life/genes`; `all(g)` and `of(c)` go to three `u64`s and back |
+| `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48 hex digits (with dashes), or 96 letters of ACGT |
+| `build(g, lod)`, `to_spec(g, lod, name)` | the person, or only the `humanoid.Spec` |
+| `preset(name)`, `preset_names()`, `from_spec(spec)` | the genome nearest to a preset or a spec: sizes come back within some percent |
+| `random(rng, exotic)`, `random_wild(rng)` | plain people, or strange ones with horns, pointed ears and any colour of skin |
+| `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed`, `evolve_generation` | as in `fauna_genes`: the same `rng` gives the same children |
+| `bit_distance`, `similarity`, `compatible` | 0..192, 0..1 by what one sees, the same shape |
+| `temperament`, `vocation`, `height`, `speed`, `boldness`, `aggression`, `sociality`, `curiosity`, `vocal_pitch`, `thermal_pref` | single traits (`enum Shape`, `Age`, `Temper`, `Vocation`) |
+| `spawn_agent(g, human, home, seed)` | a wandering `humanoid.Agent` that behaves as its genes say |
+| `describe`, `describe_behavior` | a line of text each |
 
 ## `std:life/texture_genes`
 

@@ -277,7 +277,7 @@ bool frame(float dt) {
             orbit_height = clamp(orbit_height + float(ev.dy) * 0.015, 0.4, 8.0);
         }
         if (ev.type == .MouseWheel) {
-            orbit_dist = clamp(orbit_dist - float(ev.dy) * 0.45, 1.4, 18.0);
+            orbit_dist = clamp(orbit_dist - float(ev.y) * 0.45, 1.4, 18.0);
         }
         if (ev.type == .KeyDown) {
             if (ev.key == Key.Escape) return false;

@@ -62,6 +62,7 @@ test "SDF transforms, booleans, smooth blending, and onion" {
     assert(sdf.eval(soft_u, 0, 0.4, 0) < sdf.eval(hard_u, 0, 0.4, 0));
 
     // Onion makes a hollow shell
+    assert(abs(sdf.eval(sdf.grow(sdf.sphere(1.0), 0.25), 2.0, 0.0, 0.0) - 0.75) < 1e-5);
     sdf.Field sh = sdf.onion(sdf.sphere(1.0), 0.1);
     assert(sdf.eval(sh, 0, 0, 0) > 0.5);
     assert(sdf.eval(sh, 1.0, 0, 0) < 0.0);

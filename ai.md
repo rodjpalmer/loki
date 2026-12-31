@@ -95,6 +95,7 @@ apps/critter/
 | map of the world, places, GPX | `apps/atlas/` |
 | the real world as files for a game | `apps/geofetch/` (`preview.loki` reads every layer); flying over them: `apps/fly/country.loki`, `settle.loki`; its animals: `wildlife.loki` |
 | a random biome as a game world: chunks from a thread, trees as copies, animals in poses | `examples/3d/biome/biome.loki` (small); `apps/fly/wilds.loki`, `growth.loki` |
+| 3D people: presets, random ones, a village | `examples/3d/humanoid/humanoid.loki` (small); `std/life/humanoid.loki`, `std/life/humanoid_genes.loki` |
 | play or show `.mid` files | `apps/midi/` (`song.loki` reads one: channels, bars, lyrics; `midi.loki` window) |
 | windows with buttons and sliders | `examples/ui/widgets/ui_demo.loki` |
 | command-line tool | `examples/cli/term/cli.loki`, `examples/cli/words/` |
@@ -340,7 +341,7 @@ Always import with `import "collection:path";` — access via the **last segment
 
 ### `std:` Core & Shared Game Modules
 
-Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `nature`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
+Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `humanoid`, `humanoid_genes`, `texture_genes`, `flora_genes`, `building_genes`, `biome`, `tufts`, `foliage`), `std:art/` (`shiny`, `sprites`, `font`), `std:game/` (`actions`, `scene`, `saves`, `procgen`, `nav`, `weather`), `std:earth/` (`geo`, `tiles`, `terrain`, `places`, `region`, `nature`, `slippy`), `std:ui/` (`forms`, `forms_ui`, `cells`, `cells_ui`, `tui`, `themes_ui`, `vector_ui`), `std:audio/`, `std:2d/`, `std:3d/`. Only `strings`, `slices`, `path`, `set`, `queue`, `signal`, `iter`, `coro`, `vec2`, `vec3`, `spline`, `timer`, `tween`, `lasm` are without a folder.
 
 | Import | Prefix | Key API |
 |---|---|---|
@@ -383,6 +384,8 @@ Folders: `std:life/` (`fauna`, `genes`, `fauna_genes`, `texture_genes`, `flora_g
 | `std:3d/sky` / `std:3d/water` | `sky.` / `water.` | Dynamic sky/rain/lightning (`above.apply()`, `above.draw_weather()`); wave/depth water (`water.surface(...)`) |
 | `std:life/foliage` / `std:3d/groundcover` | `foliage.` / `groundcover.` | Procedural L-system trees (`foliage.oak(seed)`); instanced grass/flowers (`groundcover.cover(height)`) |
 | `std:life/fauna_genes` | `fauna_genes.` | Animals from 3 `u64`s: `g = fauna_genes.preset("wolf")` or `random(rng)`, `breed(a, b, rng)`, `mutate(g, rng)`, `a = fauna_genes.build(g)` (a `fauna.Animal`), `to_hex(g)`, `describe(g)` |
+| `std:life/humanoid` | `humanoid.` | 3D people: `h = humanoid.from_name("guard")` (10 presets: `preset_names()`) or `humanoid.build(humanoid.Spec{...})`; `h.animate(phase, speed, time)`; draw each of `h.parts` (`skinned`: `g3d.update_mesh` with `h.deform_part(i)`; else the matrix of its `bone`); `surface(part, h.spec)` is its texture; `agent(h, home)` wanders |
+| `std:life/humanoid_genes` | `humanoid_genes.` | People from 3 `u64`s: `g = humanoid_genes.preset("guard")` or `random(rng)`, `breed(a, b, rng)`, `mutate(g, rng)`, `h = humanoid_genes.build(g)` (a `humanoid.Human`), `to_hex(g)`, `describe(g)` |
 | `std:life/texture_genes` | `texture_genes.` | Textures from 3 `u64`s: `g = texture_genes.random(rng)` or `preset("lava")`, `breed(a, b, rng)`, `mutate(g, rng)`, `texture.tile(texture_genes.recipe(g), 256)`, `to_hex(g)`, `describe(g)` |
 | `std:life/flora_genes` | `flora_genes.` | Plants from 3 `u64`s: `g = flora_genes.random(rng)` or `preset("oak")` (by latin name: `preset(flora_genes.preset_for("Picea abies"))`), `foliage.Plant p = flora_genes.build(g, seed)`, `g3d.mesh(p.wood.vertices, p.wood.indices)`, the same for `p.leaves`; `cover.add(flora_genes.to_cover(g))` for the ground |
 | `std:life/building_genes` | `building_genes.` | Buildings from 3 `u64`s: `g = building_genes.random(rng)`, `preset("castle")` or `plain(.House, .Japanese)`; `building_genes.Building b = building_genes.build(g)`; `for (csg.MeshData m : b.parts) g3d.mesh(m.vertices, m.indices)` with the texture `building_genes.skin(m.material)`; `neighbour(g, rng)` for more of the same town |

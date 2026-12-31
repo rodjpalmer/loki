@@ -52,6 +52,7 @@ extern Field smooth_union(Field a, Field b, float k = 0.1);
 extern Field smooth_subtract(Field a, Field b, float k = 0.08);
 extern Field smooth_intersect(Field a, Field b, float k = 0.08);
 extern Field onion(Field f, float thickness);
+extern Field grow(Field f, float by);        // everywhere thicker by so much: clothes over a body. Below 0: thinner
 
 // Colouring
 extern Field paint(Field f, int r, int g, int b);
@@ -260,6 +261,9 @@ register :: proc(vm: ^loki.VM) {
 	})
 	loki.vm_bind(vm, "loki_sdf.onion", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		return add_node(vm, Node{kind = .Onion, a = handle_id(a[0]), f0 = max(num(a[1]), 1e-4)})
+	})
+	loki.vm_bind(vm, "loki_sdf.grow", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		return add_node(vm, Node{kind = .Grow, a = handle_id(a[0]), f0 = num(a[1])})
 	})
 
 	// Paint

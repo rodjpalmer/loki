@@ -1,0 +1,184 @@
+// bench/tests/humanoid.loki
+// std:life/humanoid and std:life/humanoid_genes: people, and what they inherit. No window.
+import "loki:math";
+import "std:vec3";
+import "std:life/humanoid";
+import "std:life/humanoid_genes";
+import "std:life/genes";
+
+// From the soles to the top of the head, in the pose they were made in
+vec3.Vec3 bounds(humanoid.Human h, string part) {
+    float lo = 1e9; float hi = -1e9;
+    for (int i, humanoid.Part p : h.parts) {
+        if (part != "" && p.name != part) continue;
+        float[] v = p.skinned ? h.deform_part(i) : p.mesh.vertices;
+        for (int o = 0; o < v.len; o += 12) {
+            float y = p.skinned ? v[o + 1] : h.sk.bones[p.bone].world.point(vec3.of(v[o], v[o + 1], v[o + 2])).y;
+            lo = min(lo, y); hi = max(hi, y);
+        }
+    }
+    return vec3.of(lo, hi, 0);
+}
+
+test "presets build, animate and deform" {
+    assert(humanoid.preset_names().len == 10);
+    for (string n : humanoid.preset_names()) {
+        humanoid.Human h = humanoid.from_name(n, 3, 2);
+        assert(h.parts.len >= 8 && h.total_triangles() > 3000 && h.total_triangles() < 25000, n);
+        h.animate(0.7, 0.8, 1.3);
+        for (int i, humanoid.Part p : h.parts) {
+            assert(p.mesh.vertices.len == p.mesh.vertex_count * 12 && p.mesh.indices.len == p.mesh.triangle_count * 3, n + " " + p.name);
+            if (p.skinned) assert(h.deform_part(i).len == p.mesh.vertices.len, n + " " + p.name);
+        }
+        h.free();
+    }
+}
+
+test "every kind of thing builds" {
+    humanoid.Spec s = humanoid.villager_spec(2, 2);
+    int n = 0;
+    humanoid.Spec[] all = [];
+    for (humanoid.HairStyle x : humanoid.HairStyle.values) { all.push(s with { hair = x, accessory = n % 3 == 0 ? .Hat : .None }); n++; }
+    for (humanoid.Beard x : humanoid.Beard.values) all.push(s with { beard = x });
+    for (humanoid.Garment x : humanoid.Garment.values) { all.push(s with { garment = x, trim = .None }); all.push(s with { garment = x, frame = .Feminine, trim = .Buttons, bulk = 1.5 }); }
+    for (humanoid.Trim x : humanoid.Trim.values) all.push(s with { trim = x, garment = .Coat });
+    for (humanoid.Accessory x : humanoid.Accessory.values) all.push(s with { accessory = x, garment = .Armour, trim = .Border });
+    for (humanoid.HornKind x : humanoid.HornKind.values) all.push(s with { horns = x, ears = humanoid.EarShape(int(x)) });
+    for (humanoid.Marks x : humanoid.Marks.values) all.push(s with { marks = x, makeup = humanoid.Makeup(int(x)), face = humanoid.Face(int(x)), stance = humanoid.Stance(int(x) % 4) });
+    for (humanoid.Spec x : all) {
+        humanoid.Human h = humanoid.build(x);
+        string what = format("{} {} {} {} {}", x.hair, x.garment, x.trim, x.accessory, x.horns);
+        for (humanoid.Part p : h.parts) {
+            assert(p.mesh.triangle_count > 0, what + ": no " + p.name);
+            int bad = 0;
+            for (float f : p.mesh.vertices) if (!(abs(f) < 100.0)) bad++;
+            assert(bad == 0, what + ": " + p.name);
+        }
+        h.free();
+    }
+}
+
+test "feet on the ground, and as tall as the spec says" {
+    for (float limb : [0.9, 1.0, 1.1]) {
+        humanoid.Human h = humanoid.build(humanoid.villager_spec(1, 1) with { limb_len = limb, hair = .Bald, height = 1.8 });
+        vec3.Vec3 feet = bounds(h, "boots");
+        vec3.Vec3 head = bounds(h, "head");
+        assert(abs(feet.x) < 0.03, format("feet at {}", feet.x));
+        assert(abs(head.y - 1.8) < 0.07, format("head at {}", head.y));
+        h.free();
+    }
+}
+
+test "building twice gives the same" {
+    humanoid.Human a = humanoid.build(humanoid.merchant_spec(9, 2));
+    humanoid.Human b = humanoid.build(humanoid.merchant_spec(9, 2));
+    assert(a.total_triangles() == b.total_triangles());
+    for (int i, humanoid.Part p : a.parts) for (int k, float x : p.mesh.vertices) assert(x == b.parts[i].mesh.vertices[k]);
+    a.free();
+    b.free();
+}
+
+test "less detail, fewer triangles" {
+    int last = 1000000;
+    for (int lod = 0; lod < 3; lod++) {
+        humanoid.Human h = humanoid.from_name("farmer", 1, lod);
+        assert(h.total_triangles() * 2 < last);
+        last = h.total_triangles();
+        h.free();
+    }
+}
+
+test "surfaces: one for everything, and cloth by its fabric" {
+    humanoid.Human h = humanoid.from_name("warrior", 1, 2);
+    for (humanoid.Part p : h.parts) assert(humanoid.surface(p, h.spec).layers.len >= 2, p.name);
+    humanoid.Part cloth = [p for p in h.parts if p.stuff == .Cloth][0];
+    assert(humanoid.surface_key(cloth, h.spec) != humanoid.surface_key(cloth, h.spec with { fabric = .Checked }));
+    h.free();
+}
+
+test "agents wander and stay near home" {
+    humanoid.Human h = humanoid.from_name("nomad", 4, 2);
+    humanoid.Agent a = humanoid.agent(h, vec3.of(0, 0, 0), 5);
+    a.roam_radius = 3.0;
+    for (int i = 0; i < 60; i += 1) a.update(0.05);
+    assert(a.time > 2.5 && a.pos.length() < 12.0);
+    h.free();
+}
+
+test "preset_for finds people by name" {
+    assert(humanoid.preset_for("Homo Sapiens") == "villager");
+    assert(humanoid.preset_for("wizard") == "shaman");
+    assert(humanoid.preset_for("guard") == "guard");
+    assert(humanoid.preset_for("dragon") == "");
+}
+
+test "children are dressed, small and unarmed" {
+    math.Rng rng = math.rng(3);
+    for (int i = 0; i < 200; i++) {
+        humanoid_genes.Genome g = humanoid_genes.random_wild(rng);
+        humanoid_genes.BodyGenes b = humanoid_genes.decode_body(g.body);
+        b.age = i % 3;
+        humanoid.Spec s = humanoid_genes.to_spec(g with { body = humanoid_genes.encode_body(b) });
+        assert(s.garment != .Wrap && s.garment != .Armour && s.beard == .None && !humanoid.holds_pole(s.accessory) && s.accessory != .Sword);
+        assert(s.height < 2.1);
+    }
+}
+
+test "genome round trip" {
+    math.Rng rng = math.rng(11);
+    for (int i = 0; i < 8; i += 1) {
+        humanoid_genes.Genome g = humanoid_genes.random(rng);
+        assert(humanoid_genes.encode(humanoid_genes.decode(g)) == g);
+        string h = humanoid_genes.to_hex(g);
+        assert(h.len == 50);
+        humanoid_genes.Genome back = humanoid_genes.from_hex(h) catch humanoid_genes.Genome{};
+        assert(back == g);
+        humanoid_genes.Genome cod = humanoid_genes.from_codons(humanoid_genes.to_codons(g)) catch humanoid_genes.Genome{};
+        assert(cod == g);
+    }
+}
+
+test "genomes of presets build" {
+    for (string n : humanoid_genes.preset_names()) {
+        humanoid_genes.Genome g = humanoid_genes.preset(n);
+        humanoid.Human h = humanoid_genes.build(g, 2);
+        assert(h.parts.len >= 1 && h.total_triangles() > 0, n);
+        h.free();
+    }
+}
+
+test "from_spec round trip" {
+    for (string n : humanoid_genes.preset_names()) {
+        humanoid.Spec s = humanoid.spec_by_name(n, 1, 0);
+        humanoid_genes.Genome g = humanoid_genes.from_spec(s);
+        humanoid.Spec back = humanoid_genes.to_spec(g, 2, n);
+        assert(abs(back.height - s.height) < 0.12, n);
+        assert(back.garment == s.garment, n);
+        assert(back.hair == s.hair, n);
+    }
+}
+
+test "breed, mutate and describe" {
+    math.Rng rng = math.rng(5);
+    humanoid_genes.Genome a = humanoid_genes.preset("guard");
+    humanoid_genes.Genome b = humanoid_genes.preset("nomad");
+    humanoid_genes.Genome c = humanoid_genes.breed(a, b, rng);
+    humanoid_genes.Genome m = humanoid_genes.mutate(c, rng, 0.5, true, false, 0.3);
+    assert(humanoid_genes.describe(m).len > 10);
+    assert(humanoid_genes.describe_behavior(m).len > 5);
+    assert(humanoid_genes.bit_distance(a, b) > 0 && humanoid_genes.bit_distance(a, a) == 0);
+    assert(humanoid_genes.compatible(a, a) && !humanoid_genes.compatible(a, b));
+    float sim = humanoid_genes.similarity(a, c);
+    assert(sim >= 0.0 && sim <= 1.0);
+    humanoid_genes.Genome w = humanoid_genes.random_wild(rng);
+    assert(humanoid_genes.describe(w).len > 10);
+}
+
+test "spawn_agent applies behaviour" {
+    humanoid_genes.Genome g = humanoid_genes.preset("warrior");
+    humanoid.Human h = humanoid_genes.build(g, 2);
+    humanoid.Agent ag = humanoid_genes.spawn_agent(g, h, vec3.of(0, 0, 0), 7);
+    assert(ag.speed_scale > 0.5 && ag.speed_scale < 1.7);
+    ag.update(0.05);
+    h.free();
+}
