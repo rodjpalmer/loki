@@ -1,0 +1,92 @@
+// OTEL demo: traces, counters and logs through std:otel.
+//
+// Run from the repository root:
+//   loki examples/net/otel_demo
+//   loki examples/net/otel_demo -- --otlp=http://localhost:4318
+//
+// Defaults to console output. Use --no-console to send OTLP only.
+
+import "loki:sys";
+import "std:otel/otel";
+import "std:strings";
+
+struct DemoOptions {
+    string endpoint;
+    bool console;
+    int loops;
+}
+
+DemoOptions options(string[] args) {
+    DemoOptions out = DemoOptions{.endpoint = "", .console = true, .loops = 3};
+    for (string arg : args) {
+        if (strings.starts_with(arg, "--otlp=")) out.endpoint = strings.after(arg, "=");
+        else if (arg == "--no-console") out.console = false;
+        else if (arg == "--console") out.console = true;
+        else if (strings.starts_with(arg, "--loops=")) out.loops = imin(100, imax(1, parse_int(strings.after(arg, "=")) catch 3));
+    }
+    return out;
+}
+
+void! run(DemoOptions opt) {
+    otel.Config cfg = otel.from_env("otel-demo");
+    cfg.console_export = opt.console;
+    if (opt.endpoint != "") cfg.endpoint = opt.endpoint;
+    else if (opt.console) cfg.endpoint = "";
+    otel.configure(cfg);
+
+    otel.Tracer tr = otel.tracer("otel-demo");
+    otel.Counter jobs = otel.counter("demo.jobs", {"component": "worker"});
+    otel.Counter failures = otel.counter("demo.failures", {"component": "worker"});
+    otel.Counter progress = otel.counter("demo.progress", {"component": "worker"});
+    otel.Counter work_units = otel.counter("demo.work_units", {"component": "worker"});
+
+    otel.Span root = tr.start("demo.run");
+    root.set_string("demo.mode", opt.endpoint == "" ? "console" : "otlp");
+    root.set_int("demo.loops", opt.loops);
+
+    otel.write_log("OTEL demo run started", otel.LogSeverity.Info,
+        {"component": "demo", "mode": opt.endpoint == "" ? "console" : "otlp"});
+
+    for (int i : 1..opt.loops + 1) {
+        jobs.add();
+        progress.add(i * 7);
+        work_units.add((i % 3 + 1) * 5);
+        otel.metrics_flush();
+        otel.Span child = tr.start_child(format("demo.work.{}", i), otel.context(root));
+        child.set_int("work.item", i);
+        child.set_string("work.kind", i % 2 == 0 ? "even" : "odd");
+
+        if (i == opt.loops) {
+            child.set_bool("work.last", true);
+            otel.write_log_span(child, "Final demo item", otel.LogSeverity.Info,
+                {"item": string(i)});
+            tr.end(child, otel.Status.Ok);
+        } else {
+            otel.write_log_span(child, "Demo item completed", otel.LogSeverity.Debug,
+                {"item": string(i)});
+            tr.end(child, otel.Status.Ok);
+        }
+    }
+
+    failures.add(0);
+    tr.end(root, otel.Status.Ok);
+    otel.write_log_context("OTEL demo run completed", otel.context(root),
+        otel.LogSeverity.Info, {"jobs": string(opt.loops)});
+
+    otel.flush();
+    otel.shutdown();
+}
+
+void main() {
+    DemoOptions opt = options(sys.args());
+    run(opt) catch (e) {
+        print("OTEL demo failed:", e.message);
+    };
+}
+
+test "demo options" {
+    DemoOptions opt = options(["--console", "--loops=5", "--otlp=http://127.0.0.1:4318"]);
+    assert(opt.console);
+    assert(opt.loops == 5);
+    assert(opt.endpoint == "http://127.0.0.1:4318");
+}
