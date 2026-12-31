@@ -15,7 +15,7 @@ Core utility modules written in Loki, in the [`std`](../../../std) folder. Call 
 | [`std:vec2`](#stdvec2) | 2D vectors |
 | [`std:vec3`](#stdvec3) | 3D vectors |
 | [`std:rig`](#stdrig) | bone trees, FK, 2-bone IK, look-at, squash/stretch, recoil, humanoid & animal gaits |
-| [`std:fauna`](#stdfauna) | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (LBS skinning, 5 body plans, 17 presets, LOD 0–2, behaviours) |
+| [`std:fauna`](#stdfauna) | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
 | [`std:genetics`](#stdgenetics) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:fauna` + `std:shiny` |
 | [`std:spline`](#stdspline) | smooth curves through points: tracks, camera moves |
 | [`std:actions`](#stdactions) | "jump", "fire", "move": named actions from keys, mouse and gamepad |
@@ -1029,7 +1029,7 @@ Stiff-part bone trees, analytical 2-bone IK, look-at, secondary motion, and proc
 import "std:fauna";
 ```
 
-Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (with smooth 4-bone LBS skinning and rigid accents) with zero SDL dependency. Generates seamless SDF `MeshData` parts (12 floats/vertex matching `g3d.mesh`), vertex-coloured with counter-shading, baked SDF AO, and procedural coat/scale/plumage patterns (`Solid`, `Dorsal`, `Striped`, `Spotted`, `Banded`, `Calico`).
+Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (with smooth 4-bone LBS skinning and rigid accents) with zero SDL dependency. Generates seamless SDF `MeshData` parts (12 floats/vertex matching `g3d.mesh`), vertex-coloured with counter-shading, baked SDF AO, and procedural coat/scale/plumage patterns (`Solid`, `Dorsal`, `Striped`, `Spotted`, `Banded`, `Calico`, `Patched`, `Points`).
 
 | API | Notes |
 |---|---|
@@ -1037,10 +1037,13 @@ Procedural 3D animal & wildlife generator built on `std:rig` and `loki:sdf` (wit
 | `enum Pattern`, `HornStyle`, `EarStyle`, `Behavior`, `Habitat` | traits, markings, biomes, and AI states |
 | `Spec`, `Animal`, `Part`, `MeshData` | `Animal.sk` (`rig.Rig`), `Animal.parts`, `set_root`, `animate`, `total_triangles()` |
 | `Animal build(Spec spec)` | SDF-sculpted body + smooth LBS skinning + CSG/rigid accents, deterministic `seed` and `lod` (`0`..`2`) |
-| `SurfaceKind` & `surface_recipe(kind, seed)` | `Fur`, `Feathers`, `FishScales`, `ReptileSkin`, `Chitin` → matching `std:shiny` normal-map recipe |
+| `SurfaceKind` & `surface_recipe(kind, seed)` | `Fur`, `Feathers`, `FishScales`, `ReptileSkin`, `Chitin`, `Wool` → matching `std:shiny` normal-map recipe |
 | `Animal.deform_part(i)` & `Animal.free()` | returns deformed 12-float vertices for `g3d.update_mesh` and releases `sdf.Skin` handles |
-| 17 presets | `wolf`, `deer`, `bear`, `fox`, `horse`, `eagle`, `crow`, `robin`, `shark`, `trout`, `koi`, `lizard`, `crocodile`, `snake`, `beetle`, `ant`, `spider` (+ `*_spec`, `preset_names()`, `from_name(name, seed, lod)`) |
+| `texture.Recipe coat(Spec spec)` | the whole skin as one picture: surface, colours and markings. With `spec.coated = true` before `build`, the mesh keeps only belly and shade in its colours and wraps this picture once around (`Part.coated`); paint it with `textures.maps`. Without it the markings are colours of the corners, as coarse as the mesh |
+| `HornStyle`, `float horn_size` | `Curved`, `Antler`, `Tusks`, `RhinoHorn`, `Triple`, `Crown`, `Cattle`, `Hooked` |
+| 25 presets | `wolf`, `deer`, `bear`, `fox`, `horse`, `eagle`, `crow`, `robin`, `shark`, `trout`, `koi`, `lizard`, `crocodile`, `snake`, `beetle`, `ant`, `spider`, `cow`, `sheep`, `goat`, `chamois`, `ibex`, `boar`, `gull`, `duck` (+ `*_spec`, `preset_names()`, `from_name(name, seed, lod)`) |
 | `habitat_species(Habitat, seed, lod)`, `spec_for_taxon(taxon, seed, lod)` | maps biomes and GBIF/iNaturalist family names (`Canidae`, `Cervidae`, `Accipitridae`, `Salmonidae`, etc.) |
+| `string preset_for(string taxon)` | the preset that looks like a latin species, genus or family, `""` if none does. `spec_for_taxon` always gives one |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
 
 ## `std:genetics`

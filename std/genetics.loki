@@ -55,7 +55,7 @@ struct BodyGenes {
     int tail_thick;     // 37..39 (3b) 0.38..2.30x
     int tail_tip;       // 40..42 (3b) 0..2=None 3=Club 4=Spikes 5=Fan 6=Stinger 7=Forked
     int ears;           // 43..45 (3b) 0..7 exact fauna.EarStyle
-    int horns;          // 46..48 (3b) 0..1=None 2=Curved 3=Antler 4=Tusks 5=RhinoHorn 6=Triple 7=Crown
+    int horns;          // 46..48 (3b) 0=None 1=Cattle 2=Curved (also for Hooked) 3=Antler 4=Tusks 5=RhinoHorn 6=Triple 7=Crown
     int horn_size;      // 49..50 (2b) 0.65..2.35x
     int hooves;         // 51     (1b)
     int hooked_beak;    // 52     (1b)
@@ -81,10 +81,10 @@ struct CoatGenes {
     int accent_val;       // 25..27 (3b)
     int belly_tone;       // 28..30 (3b)
     int eye_color;        // 31..33 (3b)
-    int pattern;          // 34..36 (3b) 0..5 exact fauna.Pattern; 6->Dorsal, 7->Spotted
+    int pattern;          // 34..36 (3b) 0..7 exact fauna.Pattern
     int pattern_scale;    // 37..38 (2b) 0.60, 1.00, 1.50, 2.10
     int pattern_contrast; // 39..40 (2b) 0.50, 0.85, 1.00, 1.30
-    int surface;          // 41..44 (4b) 0..4 organic, 5..9 plan default, 10..15 exotic shiny
+    int surface;          // 41..44 (4b) 0..4 organic, 5..8 plan default, 9 wool (quadrupeds), 10..15 exotic shiny
     int tex_scale;        // 45..47 (3b) 0.55..2.20
     int tex_relief;       // 48..50 (3b) 0.35..1.65
     int gloss;            // 51..53 (3b) specular, shininess & dull shift
@@ -266,6 +266,7 @@ fauna.SurfaceKind default_surface_for_plan(int plan_id) {
 }
 
 int resolve_surface_id(int raw_surface, int plan_id) {
+    if (raw_surface == 9 && resolve_plan_id(plan_id) == 0) return 9; // wool
     if (raw_surface >= 5 && raw_surface <= 9) {
         switch (resolve_plan_id(plan_id)) {
             case 0: return 0;
@@ -287,6 +288,7 @@ fauna.SurfaceKind surface_kind_from_id(int id) {
         case 2: return fauna.SurfaceKind.FishScales;
         case 3: return fauna.SurfaceKind.ReptileSkin;
         case 4: return fauna.SurfaceKind.Chitin;
+        case 9: return fauna.SurfaceKind.Wool;
         case 10: return fauna.SurfaceKind.ReptileSkin;
         case 11: return fauna.SurfaceKind.ReptileSkin;
         case 12: return fauna.SurfaceKind.ReptileSkin;
@@ -327,6 +329,7 @@ int ear_to_gene(fauna.EarStyle e) {
 
 fauna.HornStyle horn_from_gene(int raw) {
     switch (raw & 7) {
+        case 1: return fauna.HornStyle.Cattle;
         case 2: return fauna.HornStyle.Curved;
         case 3: return fauna.HornStyle.Antler;
         case 4: return fauna.HornStyle.Tusks;
@@ -340,7 +343,9 @@ fauna.HornStyle horn_from_gene(int raw) {
 int horn_to_gene(fauna.HornStyle h) {
     switch (h) {
         case fauna.HornStyle.None:      return 0;
+        case fauna.HornStyle.Cattle:    return 1;
         case fauna.HornStyle.Curved:    return 2;
+        case fauna.HornStyle.Hooked:    return 2;     // no value is left for it
         case fauna.HornStyle.Antler:    return 3;
         case fauna.HornStyle.Tusks:     return 4;
         case fauna.HornStyle.RhinoHorn: return 5;
@@ -437,8 +442,8 @@ fauna.Pattern pattern_from_gene(int raw) {
         case 3: return fauna.Pattern.Spotted;
         case 4: return fauna.Pattern.Banded;
         case 5: return fauna.Pattern.Calico;
-        case 6: return fauna.Pattern.Dorsal;
-        case 7: return fauna.Pattern.Spotted;
+        case 6: return fauna.Pattern.Patched;
+        case 7: return fauna.Pattern.Points;
     }
     return fauna.Pattern.Dorsal;
 }
@@ -451,6 +456,8 @@ int pattern_to_gene(fauna.Pattern p) {
         case fauna.Pattern.Spotted: return 3;
         case fauna.Pattern.Banded:  return 4;
         case fauna.Pattern.Calico:  return 5;
+        case fauna.Pattern.Patched: return 6;
+        case fauna.Pattern.Points:  return 7;
     }
     return 1;
 }
@@ -1154,6 +1161,7 @@ Genome from_spec(fauna.Spec spec) {
         case fauna.SurfaceKind.FishScales:  surf_id = 2;
         case fauna.SurfaceKind.ReptileSkin: surf_id = 3;
         case fauna.SurfaceKind.Chitin:      surf_id = 4;
+        case fauna.SurfaceKind.Wool:        surf_id = 9;
     }
 
     CoatGenes cg = CoatGenes{
@@ -1209,7 +1217,7 @@ Genome from_spec(fauna.Spec spec) {
 }
 
 // ---------------------------------------------------------------------------
-// 17 Ecological Presets (wrapping all fauna presets + tailored behaviors)
+// 25 Ecological Presets (wrapping all fauna presets + tailored behaviors)
 // ---------------------------------------------------------------------------
 
 string[] preset_names() {
@@ -1261,6 +1269,14 @@ Genome preset(string name) {
         case "beetle":    bh = make_beh(1, 5, 6, 7, 8, 4, 8, 11, 6, 5, 0, 1, 0, 1, 2, 4, 6, 15);
         case "ant":       bh = make_beh(1, 8, 10, 8, 12, 15, 3, 12, 8, 7, 1, 1, 1, 1, 4, 5, 7, 0);
         case "spider":    bh = make_beh(1, 8, 12, 8, 6, 0, 14, 7, 13, 9, 3, 5, 5, 1, 3, 5, 7, 1);
+        case "cow":       bh = make_beh(0, 5, 4, 5, 6, 13, 7, 9, 7, 4, 0, 1, 1, 1, 1, 3, 1, 2);
+        case "sheep":     bh = make_beh(0, 6, 7, 1, 4, 15, 3, 8, 12, 1, 0, 1, 1, 1, 2, 2, 4, 3);
+        case "goat":      bh = make_beh(0, 8, 12, 9, 13, 10, 6, 10, 10, 6, 0, 1, 4, 1, 3, 3, 4, 4);
+        case "chamois":   bh = make_beh(0, 12, 15, 4, 7, 11, 6, 13, 15, 3, 0, 1, 4, 1, 5, 1, 5, 5);
+        case "ibex":      bh = make_beh(0, 9, 14, 8, 6, 10, 7, 13, 12, 7, 0, 1, 4, 1, 3, 1, 3, 6);
+        case "boar":      bh = make_beh(1, 9, 7, 12, 10, 9, 6, 11, 10, 12, 1, 5, 0, 1, 4, 3, 2, 7);
+        case "gull":      bh = make_beh(2, 12, 12, 12, 13, 12, 5, 13, 10, 8, 5, 1, 2, 5, 3, 3, 6, 8);
+        case "duck":      bh = make_beh(2, 9, 8, 5, 7, 12, 4, 10, 11, 2, 1, 1, 3, 3, 1, 3, 4, 9);
     }
     return g with { behavior = bh };
 }
@@ -1344,6 +1360,7 @@ texture.Recipe base_surface_recipe(int surf_id, int seed, fauna.Color primary) {
         case 2:  return shiny.fish_scales(seed);
         case 3:  return shiny.reptile_skin(seed);
         case 4:  return shiny.chitin(seed);
+        case 9:  return shiny.wool(seed);
         case 10: return shiny.scales(seed, color_to_hex_int(primary));
         case 11: return shiny.bark(seed);
         case 12: return shiny.stone(seed);
@@ -1408,6 +1425,7 @@ string surface_name(int surf_id) {
         case 2:  return "fish-scaled";
         case 3:  return "reptile-skinned";
         case 4:  return "chitinous";
+        case 9:  return "woolly";
         case 10: return "armored-scale";
         case 11: return "bark-clad";
         case 12: return "stone-clad";
@@ -1426,6 +1444,8 @@ string pattern_name(fauna.Pattern p) {
         case fauna.Pattern.Spotted: return "spotted";
         case fauna.Pattern.Banded:  return "banded";
         case fauna.Pattern.Calico:  return "calico";
+        case fauna.Pattern.Patched: return "patched";
+        case fauna.Pattern.Points:  return "dark-faced";
     }
     return "dorsal";
 }
@@ -1629,7 +1649,7 @@ Genome random_wild(math.Rng rng, int body_plan = -1, bool exotic_surfaces = true
     cg.secondary_sat = rng.next_int(2, 3);
     cg.accent_sat = rng.next_int(2, 3);
     cg.accent_val = rng.next_int(4, 7);
-    cg.pattern = rng.next_float() < 0.75 ? rng.next_int(2, 5) : rng.next_int(0, 1);
+    cg.pattern = rng.next_float() < 0.75 ? rng.next_int(2, 7) : rng.next_int(0, 1);
     cg.pattern_contrast = rng.next_int(2, 3);
     cg.surface = exotic_surfaces ? rng.next_int(0, 15) : rng.next_int(0, 4);
     if (cg.surface >= 5 && cg.surface <= 9) cg.surface = rng.next_int(0, 4);
@@ -1835,7 +1855,7 @@ Genome mutate(Genome g, math.Rng rng, float rate = 0.08, bool lock_plan = true, 
     c.accent_val = mut_cont(c.accent_val, 7, rng, r);
     c.belly_tone = mut_disc(c.belly_tone, 7, rng, r);
     c.eye_color = mut_disc(c.eye_color, 7, rng, r);
-    c.pattern = mut_disc(c.pattern, 5, rng, r);
+    c.pattern = mut_disc(c.pattern, 7, rng, r);
     c.pattern_scale = mut_cont(c.pattern_scale, 3, rng, r);
     c.pattern_contrast = mut_cont(c.pattern_contrast, 3, rng, r);
     if (rng.next_float() < r) {

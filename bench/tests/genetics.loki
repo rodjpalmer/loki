@@ -173,9 +173,9 @@ bool bad_codons(string s) {
     return g.body == 0 && false;
 }
 
-test "all 17 fauna presets convert to genomes and build valid animals" {
+test "all 25 fauna presets convert to genomes and build valid animals" {
     string[] names = genetics.preset_names();
-    assert(names.len == 17, "expected 17 species presets");
+    assert(names.len == 25, "expected 25 species presets");
 
     for (int i = 0; i < names.len; i += 1) {
         string name = names[i];

@@ -16,10 +16,12 @@ import "std:font";
 import "std:weather";
 import "skies";
 import "std:shiny";
+import "country";
+import "horizon";
 
 const int   MAP_CELLS = 24;
 const int   MAP_PX    = 96;     // 24 * 4 px canvas
-const float MAP_SPAN  = 240.0;  // world units covered by radar
+float map_span(terrain.TerrainConfig cfg) { return cfg.theme == .Real ? 1400.0 : 240.0; }    // world units covered by radar
 
 class TuningState {
     terrain.TerrainConfig cfg;
@@ -34,6 +36,7 @@ class TuningState {
     bool  show_panel;
     bool  regen_requested;
     bool  theme_changed;
+    string where;       // of real land: what is below
     int   want_set;     // the textures to wear, see sets.loki; -1: the world's own
 }
 
@@ -86,10 +89,11 @@ void refresh_minimap(float px, float pz, terrain.TerrainConfig cfg) {
     set_target(map_tex);
     set_color(12, 22, 34, 255);
     clear();
+    if (cfg.theme == .Real) { horizon.draw_map(px, pz, map_span(cfg), MAP_PX); set_target(null); return; }
 
     float cell_px = float(MAP_PX) / float(MAP_CELLS);
-    float step_w  = MAP_SPAN / float(MAP_CELLS);
-    float half_w  = MAP_SPAN * 0.5;
+    float step_w  = map_span(cfg) / float(MAP_CELLS);
+    float half_w  = map_span(cfg) * 0.5;
     float wl      = cfg.water_level;
     float hs      = max(cfg.height_scale, 0.25);
 
@@ -196,8 +200,8 @@ void draw_minimap(float dt, float px, float pz, float yaw, terrain.TerrainConfig
     // Next Sky Ring dot on minimap
     if (glider.rings_enabled && glider.rings.len > 0) {
         glider.SkyRing r0 = glider.rings[0];
-        float rx = clamp((r0.x - px) / MAP_SPAN, -0.46, 0.46);
-        float rz = clamp((r0.z - pz) / MAP_SPAN, -0.46, 0.46);
+        float rx = clamp((r0.x - px) / map_span(cfg), -0.46, 0.46);
+        float rz = clamp((r0.z - pz) / map_span(cfg), -0.46, 0.46);
         float dot_x = mx + (0.5 + rx) * sz;
         float dot_y = my + (0.5 + rz) * sz;
         set_color(255, 215, 72, 255);
@@ -219,7 +223,28 @@ void draw_minimap(float dt, float px, float pz, float yaw, terrain.TerrainConfig
     );
 }
 
-void draw_ring_marker(g3d.Camera cam, gpu.Target target) {
+// The names of peaks, towns and passes in sight
+void draw_names(g3d.Camera cam, gpu.Target target, float scale) {
+    float[] taken = [];
+    for (country.Mark m : horizon.shown) {
+        bool built = m.kind == "city" || m.kind == "town" || m.kind == "village" || m.kind == "hamlet" || m.kind == "airport";
+        float[] at = g3d.project(cam, target, m.x, m.y * scale + (built ? 10.0 : 4.0), m.z);
+        if (at.len < 2 || at[0] < 0.0 || at[1] < 0.0) continue;
+        float x = at[0] * window_width() / target.w; float y = at[1] * window_height() / target.h;
+        if (y < 92 || y > window_height() - 60 || x < 170 || x > window_width() - 150) continue;
+        string says = m.kind == "peak" || m.kind == "pass" ? format("{} {:.0f}", m.name, country.altitude(m.y)) : m.name;
+        float w = wide(says) * 0.5 + 8.0;
+        bool free = true;
+        for (int i = 0; i < taken.len; i += 3) if (abs(taken[i] - x) < taken[i + 2] + w && abs(taken[i + 1] - y) < 20.0) free = false;
+        if (!free) continue;
+        taken.push(x); taken.push(y); taken.push(w);
+        set_color(255, 255, 255, 120);
+        draw_line(x, y, x, y - 14.0);
+        small.center(says, x, y - 36.0, built ? 0xFFF2C8 : 0xFFFFFF, 0.9);
+    }
+}
+
+void draw_ring_marker(g3d.Camera cam, gpu.Target target, float scale) {
     if (!glider.rings_enabled || glider.rings.len == 0) return;
     glider.SkyRing r0 = glider.rings[0];
     float[] pt = g3d.project(cam, target, r0.x, r0.y, r0.z);
@@ -235,7 +260,7 @@ void draw_ring_marker(g3d.Camera cam, gpu.Target target) {
     if (dist > 22.0) {
         set_color(255, 216, 86, 215);
         draw_circle(sx, sy, 10.0, 1.5);
-        hud_text(format("{:.0f}m", dist), sx - 16.0, sy - 22.0, 255, 232, 130);
+        hud_text(format("{:.0f}m", dist * scale), sx - 16.0, sy - 22.0, 255, 232, 130);
     }
 }
 
@@ -284,7 +309,8 @@ void draw_aviator_hud(
     fill_circle(cx, cy, 2.0);
 
     // 2. Ring target screen marker
-    draw_ring_marker(cam, target);
+    if (st.cfg.theme == .Real) draw_names(cam, target, st.cfg.height_scale);
+    draw_ring_marker(cam, target, st.cfg.theme == .Real ? terrain.metres(.Real) : 1.0);
 
     // 3. Top compass + biome + sky + FPS pill
     int hdg = (int(floor(yaw * 180.0 / PI)) % 360 + 360) % 360;
@@ -294,8 +320,8 @@ void draw_aviator_hud(
     else if (hdg >= 225 && hdg < 315) card = "W";
 
     string top_bar = format("HDG {:03d} {}  |  {} ({})  |  {}  |  {:.0f} fps",
-                            hdg, card, (look.chosen >= 0) ? look.worn.main : terrain.theme_name(st.cfg.theme),
-                            (look.chosen >= 0) ? look.worn.name : terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
+                            hdg, card, (look.chosen >= 0) ? look.worn.main : terrain.world_names()[terrain.world_of(st.cfg)],
+                            (look.chosen >= 0) ? look.worn.name : st.where != "" ? st.where : terrain.biome_label(px, pz, ground_y, st.cfg), sky_lbl, fps_val);
     float tw = wide(top_bar) + 28.0;
     set_color(12, 16, 26, 155);
     fill_rounded_rect(cx - tw * 0.5, 10.0, tw, 28.0, 7.0);
@@ -328,11 +354,23 @@ void draw_aviator_hud(
     set_color(12, 16, 26, 145);
     fill_rounded_rect(ww - 126.0, cy - 28.0, 112.0, 62.0, 7.0);
     hud_text("ALT", ww - 116.0, cy - 20.0, 160, 185, 210);
-    hud_text(format("{:.0f} m", py * 10.0), ww - 116.0, cy - 2.0, 245, 250, 255);
-    hud_text(format("AGL {:.0f}m", agl * 10.0), ww - 116.0, cy + 14.0, 175, 210, 235);
+    hud_text(format("{:.0f} m", st.cfg.theme == .Real ? country.altitude(py / st.cfg.height_scale) : py * 10.0), ww - 116.0, cy - 2.0, 245, 250, 255);
+    hud_text(format("AGL {:.0f}m", agl * terrain.metres(st.cfg.theme)), ww - 116.0, cy + 14.0, 175, 210, 235);
 
     // 7. Topographic corner minimap
     draw_minimap(dt, px, pz, yaw, st.cfg, force_map);
+}
+
+// Whose data the land is made of. In lines that fit, up from `bottom`
+void draw_credits(float bottom) {
+    if (country.here.credits.len == 0) return;
+    string[] lines = ["The land:"];
+    for (int i, string c : country.here.credits) {
+        string last = lines[lines.len - 1];
+        string more = last + (i == 0 ? "  " : "   -   ") + c;
+        if (wide(more) < window_width() - 60) lines[lines.len - 1] = more; else lines.push(c);
+    }
+    for (int i, string l : lines) small.center(l, window_width() * 0.5, bottom - (lines.len - i) * 20.0, 0x9FB2C8);
 }
 
 // For the title and the pause: two columns, from `y` down
@@ -369,10 +407,10 @@ void draw_tuning_drawer(float dt, TuningState st) {
     ui_ctx.begin(float(window_width()), float(window_height()), dt);
     if (ui_ctx.begin_window("tuning", "Noise Fly Tuning (O)", ui.rect(14.0, 48.0, 286.0, 560.0))) {
         if (ui_ctx.header("Terrain & World", true)) {
-            string[] worlds = [terrain.theme_name(.Oldschool), terrain.theme_name(.Natural), terrain.theme_name(.Industrial), terrain.theme_name(.Cyberpunk)];
-            terrain.Theme nw_theme = terrain.Theme(ui_ctx.dropdown("world_dd", worlds, int(st.cfg.theme)));
-            if (nw_theme != st.cfg.theme) {
-                st.cfg = st.cfg with { theme = nw_theme };
+            int world = terrain.world_of(st.cfg);
+            int other = ui_ctx.dropdown("world_dd", terrain.world_names(), world);
+            if (other != world) {
+                st.cfg = terrain.to_world(st.cfg, other);
                 st.theme_changed = true;
             }
 
@@ -412,7 +450,7 @@ void draw_tuning_drawer(float dt, TuningState st) {
                 st.regen_requested = true;
             }
 
-            float nw = ui_ctx.slider("Liquid Level", st.cfg.water_level, -4.0, 16.0, "{:.1f}");
+            float nw = st.cfg.theme == .Real ? st.cfg.water_level : ui_ctx.slider("Liquid Level", st.cfg.water_level, -4.0, 16.0, "{:.1f}");
             if (abs(nw - st.cfg.water_level) > 0.05) {
                 st.cfg = st.cfg with { water_level = nw };
                 st.regen_requested = true;
@@ -427,8 +465,9 @@ void draw_tuning_drawer(float dt, TuningState st) {
 
         ui_ctx.separator();
         if (ui_ctx.header("Sky & Flight", true)) {
-            st.fog_far      = ui_ctx.slider("Fog Far", st.fog_far, 130.0, 320.0, "{:.0f}");
-            st.cloud_alt    = ui_ctx.slider("Cloud Alt", st.cloud_alt, 48.0, 110.0, "{:.0f}");
+            bool real = st.cfg.theme == .Real;
+            st.fog_far      = ui_ctx.slider("Fog Far", st.fog_far, real ? 1000.0 : 130.0, real ? 5000.0 : 320.0, "{:.0f}");
+            if (!real) st.cloud_alt = ui_ctx.slider("Cloud Alt", st.cloud_alt, 48.0, 110.0, "{:.0f}");
             st.cruise_speed = ui_ctx.slider("Cruise Spd", st.cruise_speed, 16.0, 72.0, "{:.0f}");
 
             string[] hours = ["Golden Hour", "Midday", "Sunset Dusk", "Night"];

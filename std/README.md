@@ -25,7 +25,7 @@ import t "std:timer";            // reached as t.every(...)
 | `vec2`    | `Vec2` with `add`, `sub`, `scale`, `dot`, `length`, `angle`, `normalized`, `rotated`, `reflect`, `str`; `of`, `zero`, `from_angle`, `distance`, `lerp`, `move_toward` |
 | `vec3`    | `Vec3` with the same and `cross`, `project`, `reject`, `rotated` around an axis; `up`, `right`, `forward`, `from_angles` |
 | `rig`     | bone trees, quaternions, `Mat4`, FK, 2-bone IK, foot planting, look-at, squash/stretch, breathing, recoil, humanoid & animal gaits |
-| `fauna`   | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (LBS skinning, 5 body plans, 17 presets, LOD 0–2, habitats, taxonomy & behaviours) |
+| `fauna`   | procedural 3D animals & wildlife over `std:rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
 | `genetics` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:fauna` & `std:shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
 | `spline`  | smooth `Curve`s through points, and `Path`s with even steps, directions, `nearest`, `turn` and `bank` |
 | `timer`   | `Timer` with `tick`, `reset`, `progress`, `remaining`; `every`, `after` |

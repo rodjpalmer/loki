@@ -5,6 +5,7 @@
 import "sdl:g3d";
 import "loki:math";
 import "terrain";
+import "country";
 
 const int TRAIL_LEN = 26;
 
@@ -149,9 +150,33 @@ float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
             return ring_rng.next_range(12.0, 30.0);
         case .Industrial:
             return max(terrain.terrain_height(rx, rz, cfg), cfg.water_level) + ring_rng.next_range(12.0, 24.0);
-        case .Natural:
+        case .Natural, .Real:
             return max(terrain.terrain_height(rx, rz, cfg), cfg.water_level) + ring_rng.next_range(8.5, 18.0);
     }
+}
+
+// Where real land goes on: along valleys and over the lowest passes, and not across the border
+float valley(float x, float z, float yaw, float dist, terrain.TerrainConfig cfg) {
+    float best = yaw;
+    float least = 1.0e9;
+    for (int i = 0; i < 9; i++) {
+        float off = (i - 4) * 0.17 + ring_rng.next_range(-0.05, 0.05);
+        float way = yaw + off;
+        float top = 0.0;
+        for (int k = 1; k <= 4; k++) {
+            float d = dist * k * 0.75;      // further than the ring itself
+            float h = terrain.terrain_height(x + sin(way) * d, z - cos(way) * d, cfg);
+            top = max(top, h) + h * 0.15;
+        }
+        float cost = top + abs(off) * 14.0;
+        float ex = x + sin(way) * dist * 3.0; float ez = z - cos(way) * dist * 3.0;
+        if (!country.inside(ex, ez, country.EDGE)) {
+            float home = atan2((country.here.west + country.here.east) * 0.5 - x, z - (country.here.north + country.here.south) * 0.5);
+            cost = 1000.0 + abs(wrap(home - way + PI, 0.0, TAU) - PI) * 1000.0;
+        }
+        if (cost < least) { least = cost; best = way; }
+    }
+    return best;
 }
 
 // The next ring, `dist` from x, z and about in the direction of `yaw`. In the city it
@@ -170,6 +195,7 @@ SkyRing ring_after(float x, float z, float yaw, float dist, float bend, terrain.
             if (clear_ones > most) { most = clear_ones; best = way; }
         }
     }
+    if (cfg.theme == .Real) best = valley(x, z, yaw, dist, cfg);
     float nx = x + sin(best) * dist;
     float nz = z - cos(best) * dist;
     if (cfg.theme == .Cyberpunk && terrain.open_lot(terrain.lot_at(nx, nz, cfg))) {
@@ -179,7 +205,12 @@ SkyRing ring_after(float x, float z, float yaw, float dist, float bend, terrain.
     // Through a gate, an arch or a hall, if one is about there
     terrain.Opening o = terrain.opening_near(nx, nz, best, cfg);
     if (o.found) return SkyRing{.x = o.x, .y = o.y, .z = o.z, .yaw = o.yaw, .radius = min(o.room, 6.2), .passed = false};
-    return SkyRing{.x = nx, .y = pick_ring_altitude(nx, nz, cfg), .z = nz, .yaw = best, .radius = 6.2, .passed = false};
+    float y = pick_ring_altitude(nx, nz, cfg);
+    if (cfg.theme == .Real) for (int k = 1; k < 6; k++) {       // in sight of the one before
+        float d = dist * k / 6.0;
+        y = max(y, terrain.terrain_height(x + sin(best) * d, z - cos(best) * d, cfg) + 5.0);
+    }
+    return SkyRing{.x = nx, .y = y, .z = nz, .yaw = best, .radius = 6.2, .passed = false};
 }
 
 void reset_rings(float sx, float sz, float syaw, terrain.TerrainConfig cfg) {
@@ -549,4 +580,19 @@ void shutdown() {
     if (ring_mesh != null)     g3d.free_mesh(ring_mesh);
     if (boom_sphere != null)   g3d.free_mesh(boom_sphere);
     if (shard_mesh != null)    g3d.free_mesh(shard_mesh);
+}
+
+test "rings over real land stay on it and above it" {
+    ring_rng = math.rng(9001);
+    string place = "assets/places/zugspitze";
+    assert(country.enter(place), country.here.problem);
+    terrain.TerrainConfig cfg = terrain.default_config(.Real) with { place = place };
+    for (int start = 0; start < 6; start++) {
+        SkyRing r = SkyRing{ .yaw = start * 1.0 };
+        for (int i = 0; i < 80; i++) {
+            r = ring_after(r.x, r.z, r.yaw, 78.0, 0.34, cfg);
+            assert(country.inside(r.x, r.z), format("{:.0f} {:.0f}", r.x, r.z));
+            assert(r.y > terrain.terrain_height(r.x, r.z, cfg) + 2.0);
+        }
+    }
 }

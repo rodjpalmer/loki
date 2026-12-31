@@ -4,7 +4,7 @@
 // + std:rig + std:shiny normal maps (fur, feathers, fish scales, reptile skin, chitin).
 //
 // Controls:
-//   [ / ] or Left / Right   cycle all 17 species presets (Studio mode)
+//   [ / ] or Left / Right   cycle all species presets (Studio mode)
 //   R                       new random seed
 //   L                       cycle LOD (0 High / 1 Medium / 2 Low)
 //   T                       toggle procedural normal maps on/off
@@ -46,6 +46,7 @@ int surface_index(fauna.SurfaceKind k) {
         case fauna.SurfaceKind.FishScales:  return 2;
         case fauna.SurfaceKind.ReptileSkin: return 3;
         case fauna.SurfaceKind.Chitin:      return 4;
+        case fauna.SurfaceKind.Wool:        return 5;
     }
     return 0;
 }
@@ -57,6 +58,7 @@ float surface_bump(fauna.SurfaceKind k) {
         case fauna.SurfaceKind.FishScales:  return 0.75;
         case fauna.SurfaceKind.ReptileSkin: return 0.85;
         case fauna.SurfaceKind.Chitin:      return 0.55;
+        case fauna.SurfaceKind.Wool:        return 0.9;
     }
     return 0.65;
 }
@@ -66,6 +68,7 @@ class RenderPart {
     bool skinned;
     bool use_surface;
     fauna.SurfaceKind surface;
+    Texture normal;       // its own, or that of its kind of surface
     g3d.Mesh mesh;
     g3d.Material mat;
 }
@@ -73,31 +76,40 @@ class RenderPart {
 class RenderCreature {
     fauna.Animal animal;
     RenderPart[] parts;
+    textures.Maps coat;   // the picture around its body, with the markings
 }
+
+bool soft_surface(fauna.SurfaceKind k) { return k == fauna.SurfaceKind.Fur || k == fauna.SurfaceKind.Wool || k == fauna.SurfaceKind.Feathers; }
 
 RenderCreature upload_animal(fauna.Animal a) {
     RenderPart[] rp = [];
+    textures.Maps coat = a.spec.coated ? textures.maps(fauna.coat(a.spec), 512) catch null : null;
     for (int i = 0; i < a.parts.len; i += 1) {
         fauna.Part p = a.parts[i];
         g3d.Mesh m = g3d.mesh(p.mesh.vertices, p.mesh.indices);
         g3d.Material mat = g3d.material(255, 255, 255);
         mat.specular = p.specular;
         mat.shininess = p.shininess;
-        if (p.use_surface && surf_normals.len == 5) {
-            int idx = surface_index(a.spec.surface);
-            mat.normal_map = surf_normals[idx];
+        if (p.coated && coat != null) {
+            mat = g3d.mapped(coat.color, coat.normal) with { smooth = true, specular = p.specular, shininess = p.shininess };
+            mat.bump = surface_bump(a.spec.surface);
+        } else if (p.use_surface) {
+            mat.normal_map = surf_normals[surface_index(a.spec.surface)];
             mat.bump = surface_bump(a.spec.surface);
         }
+        // light in its hairs, but not on scales
+        if (p.use_surface && soft_surface(a.spec.surface)) mat.rim = 0.7;
         rp.push(RenderPart{
             .bone = p.bone,
             .skinned = p.skinned,
             .use_surface = p.use_surface,
             .surface = a.spec.surface,
+            .normal = mat.normal_map,
             .mesh = m,
             .mat = mat
         });
     }
-    return RenderCreature{.animal = a, .parts = rp};
+    return RenderCreature{.animal = a, .parts = rp, .coat = coat};
 }
 
 void free_creature(RenderCreature rc) {
@@ -105,6 +117,7 @@ void free_creature(RenderCreature rc) {
     for (int i = 0; i < rc.parts.len; i += 1) {
         g3d.free_mesh(rc.parts[i].mesh);
     }
+    if (rc.coat != null) textures.free_maps(rc.coat);
     rc.animal.free();
 }
 
@@ -112,9 +125,7 @@ void sync_and_draw(RenderCreature rc, bool update_verts) {
     if (rc == null) return;
     for (int i = 0; i < rc.parts.len; i += 1) {
         RenderPart rp = rc.parts[i];
-        if (rp.use_surface && surf_normals.len == 5) {
-            rp.mat.normal_map = use_normal_maps ? surf_normals[surface_index(rp.surface)] : null;
-        }
+        rp.mat.normal_map = use_normal_maps ? rp.normal : null;
         if (rp.skinned) {
             if (update_verts) g3d.update_mesh(rp.mesh, rc.animal.deform_part(i));
             g3d.draw(rp.mesh, g3d.Transform{}, rp.mat);
@@ -155,7 +166,9 @@ float orbit_height = 1.45;
 
 void rebuild_studio() {
     free_creature(studio_rc);
-    fauna.Animal a = fauna.from_name(species_list[spec_idx], cur_seed, cur_lod);
+    fauna.Spec s = fauna.spec_by_name(species_list[spec_idx], cur_seed, cur_lod);
+    s.coated = true;
+    fauna.Animal a = fauna.build(s);
     if (a.spec.plan == fauna.BodyPlan.Avian || a.spec.plan == fauna.BodyPlan.Aquatic) {
         a.set_root(vec3.of(0, 0.95, 0));
     } else {
@@ -169,12 +182,12 @@ void build_meadow() {
     meadow_rcs = [];
     meadow_agents = [];
 
-    fauna.Animal[] animals = [
-        fauna.deer(11, 1), fauna.fox(22, 1), fauna.wolf(33, 1), fauna.horse(44, 1),
-        fauna.eagle(55, 1), fauna.crow(66, 1), fauna.robin(77, 1),
-        fauna.trout(88, 1), fauna.koi(99, 1),
-        fauna.lizard(111, 1), fauna.beetle(122, 1)
-    ];
+    fauna.Animal[] animals = [];
+    for (int i, string name : ["cow", "cow", "sheep", "horse", "eagle", "gull", "robin", "trout", "koi", "lizard", "goat"]) {
+        fauna.Spec s = fauna.spec_by_name(name, 11 * (i + 1), 1);
+        s.coated = true;
+        animals.push(fauna.build(s));
+    }
     vec3.Vec3[] homes = [
         vec3.of(-2.5, 0, -1.0), vec3.of(1.5, 0, 2.5), vec3.of(-3.0, 0, 2.2), vec3.of(-1.2, 0, -3.2),
         vec3.of(0.0, 3.6, 0.0), vec3.of(1.8, 3.9, -1.5), vec3.of(-1.5, 3.4, 1.2),
@@ -182,7 +195,7 @@ void build_meadow() {
         vec3.of(0.2, 0, 3.2), vec3.of(-0.8, 0, 1.4)
     ];
     fauna.Behavior[] behs = [
-        fauna.Behavior.Graze, fauna.Behavior.Wander, fauna.Behavior.Wander, fauna.Behavior.Graze,
+        fauna.Behavior.Graze, fauna.Behavior.Graze, fauna.Behavior.Wander, fauna.Behavior.Graze,
         fauna.Behavior.Flock, fauna.Behavior.Flock, fauna.Behavior.Flock,
         fauna.Behavior.Swim, fauna.Behavior.Swim,
         fauna.Behavior.Wander, fauna.Behavior.Wander
@@ -224,7 +237,8 @@ bool! init() {
         fauna.SurfaceKind.Feathers,
         fauna.SurfaceKind.FishScales,
         fauna.SurfaceKind.ReptileSkin,
-        fauna.SurfaceKind.Chitin
+        fauna.SurfaceKind.Chitin,
+        fauna.SurfaceKind.Wool
     ];
     for (int i = 0; i < kinds.len; i += 1) {
         textures.Maps m = try textures.maps(fauna.surface_recipe(kinds[i], 7 + i), 192);
