@@ -1,50 +1,13 @@
 // OTEL Watcher - a local OTLP/HTTP receiver and UI viewer.
-//
-// Run:
-//   loki apps/otel_watcher
-//
-// It listens on 127.0.0.1:4318 and accepts:
-//   POST /v1/traces
-//   POST /v1/metrics
-//   POST /v1/logs
+// Run from the repository root: loki apps/otel_watcher
+// Listen: 127.0.0.1:4318/v1/{traces,metrics,logs}
 
-import "loki:json";
 import "loki:net";
-import "loki:time";
 import "loki:ui";
 import "loki:ui_sdl";
 import "loki:ui_themes";
 import "std:art/font";
-import "std:strings";
-
-alias Object = map[string]Any;
-alias Array = Any[];
-
-class TraceRow {
-    string trace_id;
-    string span_id;
-    string parent_span_id;
-    string name;
-    string status;
-    int start_ns;
-    int end_ns;
-    int duration_ns;
-    int depth;
-}
-
-struct MetricRow {
-    string name;
-    string value;
-    string instrument;
-}
-
-struct LogRow {
-    string severity;
-    string body;
-    string trace_id;
-    string span_id;
-    string time_text;
-}
+import "core.loki";
 
 class Client {
     net.Connection connection;
@@ -52,550 +15,493 @@ class Client {
 }
 
 const int PORT = 4318;
-
 net.Listener listener = null;
 Client[] clients;
-TraceRow[] trace_rows;
-MetricRow[] metric_rows;
-LogRow[] log_rows;
-string[] events;
-map[string]float[] metric_history;
+core.CaptureSession session = core.CaptureSession{};
 
 ui.Context ctx;
 ui_sdl.HostSync host = ui_sdl.HostSync{};
 Event ev = {};
 int active_tab = 0;
+int metric_view = 0;
+int selected_metric = 0;
+bool paused = false;
 string listener_status = "Starting...";
 
 string[] TAB_NAMES = ["Traces", "Metrics", "Logs", "Events"];
+string[] VIEW_NAMES = ["Sparkline", "Line", "Bars", "Gauge", "Histogram", "Heatmap"];
 
-string short_id(string id) {
-    return id.len > 12 ? id[:12] : id;
-}
-
-int header_end(binary data) {
-    for (int i : 0..data.len - 3) {
-        if (data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10) return i;
-    }
-    return -1;
-}
-
-int content_length(binary data, int end) {
-    if (end < 0) return 0;
-    string headers = decode_utf8(data[:end]);
-    for (string line : strings.split(headers, "\r\n")) {
-        if (strings.starts_with(lower(line), "content-length:")) {
-            return parse_int(strings.trim(strings.after(line, ":"))) catch 0;
-        }
-    }
-    return 0;
-}
-
-void clear_rows() {
-    trace_rows.clear();
-    metric_rows.clear();
-    log_rows.clear();
-    events.clear();
-    metric_history.clear();
-}
-
-void add_event(string text) {
-    events.push(text);
-    if (events.len > 500) events.remove(0);
-}
-
-string text_of(Any value) {
-    if (value == null) return "";
-    return string(value);
-}
-
-string normalise_json_keys(string text) {
-    string out = "";
-    int i = 0;
-    while (i < text.len) {
-        string c = text[i:i + 1];
-        if (c == "{" || c == ",") {
-            out += c;
-            i++;
-            while (i < text.len) {
-                string ws = text[i:i + 1];
-                if (ws != " " && ws != "\t" && ws != "\r" && ws != "\n") break;
-                out += ws;
-                i++;
-            }
-            if (i < text.len && text[i:i + 1] != "\"") {
-                string rest = text[i:text.len];
-                int colon = str_find(rest, ":");
-                int comma = str_find(rest, ",");
-                int close = str_find(rest, "}");
-                int bracket = str_find(rest, "]");
-                if (colon >= 0
-                    && (comma < 0 || colon < comma)
-                    && (close < 0 || colon < close)
-                    && (bracket < 0 || colon < bracket)) {
-                    string key = strings.trim(text[i:i + colon]);
-                    if (key != "" && str_find(key, "{") < 0 && str_find(key, "[") < 0) {
-                        out += "\"" + key + "\"";
-                        i += colon;
-                        continue;
-                    }
-                }
-            }
-            continue;
-        }
-        out += c;
-        i++;
-    }
-    return out;
-}
-
-void read_span(Any span_value) {
-    Object span = Object(span_value);
-    int start_ns = parse_int(text_of(span["startTimeUnixNano"])) catch 0;
-    int end_ns = parse_int(text_of(span["endTimeUnixNano"])) catch 0;
-    TraceRow row = TraceRow{
-        .trace_id = text_of(span["traceId"]),
-        .span_id = text_of(span["spanId"]),
-        .parent_span_id = text_of(span["parentSpanId"]),
-        .name = text_of(span["name"]),
-        .status = text_of(span["status"]),
-        .start_ns = start_ns,
-        .end_ns = end_ns,
-        .duration_ns = end_ns > start_ns ? end_ns - start_ns : 0,
-        .depth = 0,
-    };
-    if (span.has("status")) {
-        Object status = Object(span["status"]);
-        row.status = text_of(status["code"]);
-    }
-    trace_rows.push(row);
-    calculate_span_depths();
-    add_event(format("trace {} {}", row.name, row.trace_id));
-}
-
-void calculate_span_depths() {
-    for (TraceRow row : trace_rows) {
-        row.depth = 0;
-        string parent = row.parent_span_id;
-        int guard = 0;
-        while (parent != "" && guard < 16) {
-            bool found = false;
-            for (TraceRow possible : trace_rows) {
-                if (possible.span_id == parent) {
-                    row.depth++;
-                    parent = possible.parent_span_id;
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) break;
-            guard++;
-        }
-    }
-}
-
-void read_metric(Any metric_value) {
-    Object metric = Object(metric_value);
-    string name = text_of(metric["name"]);
-    string instrument = metric.has("sum") ? "sum" : metric.has("gauge") ? "gauge" : "other";
-
-    string value = "";
-    if (metric.has("sum")) {
-        Object sum = Object(metric["sum"]);
-        if (sum.has("dataPoints")) {
-            Array points = Array(sum["dataPoints"]);
-            if (points.len > 0) {
-                Object point = Object(points[0]);
-                if (point.has("asInt")) value = text_of(point["asInt"]);
-                else if (point.has("asDouble")) value = text_of(point["asDouble"]);
-            }
-        }
-    }
-    metric_rows.push(MetricRow{.name = name, .value = value, .instrument = instrument});
-    float number = parse_float(value) catch 0.0;
-    if (!metric_history.has(name)) metric_history[name] = [];
-    metric_history[name].push(number);
-    if (metric_history[name].len > 20) metric_history[name].remove(0);
-    add_event(format("metric {} {}", name, value));
-}
-
-void read_log(Any log_value) {
-    Object log = Object(log_value);
-    string body = "";
-    if (log.has("body")) {
-        Object body_value = Object(log["body"]);
-        body = text_of(body_value["stringValue"]);
-    }
-    LogRow row = LogRow{
-        .severity = text_of(log["severityText"]),
-        .body = body,
-        .trace_id = text_of(log["traceId"]),
-        .span_id = text_of(log["spanId"]),
-        .time_text = text_of(log["timeUnixNano"]),
-    };
-    log_rows.push(row);
-    add_event(format("log {} {}", row.severity, row.body));
-}
-
-string tolerant_field(string text, string key, int start) {
-    string quoted = "\"" + key + "\"";
-    int at = str_find(text[start:], quoted);
-    if (at < 0) at = str_find(text[start:], key);
-    if (at < 0) return "";
-    at += start;
-    int colon = str_find(text[at:], ":");
-    if (colon < 0) return "";
-    int value = at + colon + 1;
-    while (value < text.len) {
-        string c = text[value:value + 1];
-        if (c != " " && c != "\t" && c != "\r" && c != "\n") break;
-        value++;
-    }
-    if (value >= text.len) return "";
-    if (text[value:value + 1] == "\"") {
-        value++;
-        int end = str_find(text[value:], "\"");
-        if (end < 0) return "";
-        return text[value:value + end];
-    }
-    int comma = str_find(text[value:], ",");
-    int close = str_find(text[value:], "}");
-    int bracket = str_find(text[value:], "]");
-    int end = text.len - value;
-    if (comma >= 0 && comma < end) end = comma;
-    if (close >= 0 && close < end) end = close;
-    if (bracket >= 0 && bracket < end) end = bracket;
-    return strings.trim(text[value:value + end]);
-}
-
-void tolerant_payload(string text) {
-    int pos = 0;
-    while (pos < text.len) {
-        int at = str_find(text[pos:], "\"traceId\"");
-        if (at < 0) at = str_find(text[pos:], "traceId");
-        if (at < 0) break;
-        pos += at;
-        string trace_id = tolerant_field(text, "traceId", pos);
-        string span_id = tolerant_field(text, "spanId", pos);
-        string name = tolerant_field(text, "name", pos);
-        if (name != "" || trace_id != "") {
-            trace_rows.push(TraceRow{
-                .trace_id = short_id(trace_id),
-                .span_id = short_id(span_id),
-                .name = name,
-                .status = "unknown",
-            });
-            add_event(format("trace {} {}", name, short_id(trace_id)));
-        }
-        pos += 1;
-    }
-
-    pos = 0;
-    while (pos < text.len) {
-        int at = str_find(text[pos:], "\"asInt\"");
-        if (at < 0) at = str_find(text[pos:], "asInt");
-        if (at < 0) break;
-        pos += at;
-        string value = tolerant_field(text, "asInt", pos);
-        if (value != "") {
-            metric_rows.push(MetricRow{.name = "counter", .value = value, .instrument = "sum"});
-            add_event(format("metric counter {}", value));
-        }
-        pos += 1;
-    }
-
-    pos = 0;
-    while (pos < text.len) {
-        int at = str_find(text[pos:], "\"severityText\"");
-        if (at < 0) at = str_find(text[pos:], "severityText");
-        if (at < 0) break;
-        pos += at;
-        string severity = tolerant_field(text, "severityText", pos);
-        string body = tolerant_field(text, "stringValue", pos);
-        string trace_id = tolerant_field(text, "traceId", pos);
-        log_rows.push(LogRow{
-            .severity = severity,
-            .body = body,
-            .trace_id = short_id(trace_id),
-            .span_id = short_id(tolerant_field(text, "spanId", pos)),
-        });
-        add_event(format("log {} {}", severity, body));
-        pos += 1;
-    }
-}
-
-void record_payload(string text) {
-    string json_text = normalise_json_keys(text);
-    Any root_value = json.decode(json_text, null) catch (e) {
-        tolerant_payload(json_text);
+void start_listener() {
+    if (listener != null) return;
+    net.Listener next = net.listen("127.0.0.1", PORT) catch (e) {
+        listener_status = "Cannot listen: " + e.message;
+        session.add_event(listener_status);
         return;
     };
-    Object root = Object(root_value);
+    listener = next;
+    listener_status = format("Listening on 127.0.0.1:{}", PORT);
+    session.add_event(listener_status);
+}
 
-    if (root.has("resourceSpans")) {
-        Array resources = Array(root["resourceSpans"]);
-        for (Any resource : resources) {
-            Object resource_map = Object(resource);
-            if (!resource_map.has("scopeSpans")) continue;
-            for (Any scope : Array(resource_map["scopeSpans"])) {
-                Object scope_map = Object(scope);
-                if (!scope_map.has("spans")) continue;
-                for (Any span : Array(scope_map["spans"])) read_span(span);
-            }
-        }
-    }
+void respond(Client client, int status, string reason, string body) {
+    string response = format(
+        "HTTP/1.1 {} {}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",
+        status, reason, body.len, body);
+    client.connection.write(binary(response)) catch (e) {};
+    client.connection.close();
+}
 
-    if (root.has("resourceMetrics")) {
-        Array resources = Array(root["resourceMetrics"]);
-        for (Any resource : resources) {
-            Object resource_map = Object(resource);
-            if (!resource_map.has("scopeMetrics")) continue;
-            for (Any scope : Array(resource_map["scopeMetrics"])) {
-                Object scope_map = Object(scope);
-                if (!scope_map.has("metrics")) continue;
-                for (Any metric : Array(scope_map["metrics"])) read_metric(metric);
-            }
-        }
-    }
-
-    if (root.has("resourceLogs")) {
-        Array resources = Array(root["resourceLogs"]);
-        for (Any resource : resources) {
-            Object resource_map = Object(resource);
-            if (!resource_map.has("scopeLogs")) continue;
-            for (Any scope : Array(resource_map["scopeLogs"])) {
-                Object scope_map = Object(scope);
-                if (!scope_map.has("logRecords")) continue;
-                for (Any log : Array(scope_map["logRecords"])) read_log(log);
-            }
-        }
-    }
+bool known_target(string target) {
+    int query = str_find(target, "?");
+    if (query >= 0) target = target[:query];
+    return target == "/v1/traces" || target == "/v1/metrics" || target == "/v1/logs";
 }
 
 bool serve_client(Client client) {
+    bool eof = false;
     while (client.connection.ready(0)) {
         binary chunk = client.connection.read(65536) catch (e) {
             client.connection.close();
             return false;
         };
-        if (chunk.len == 0) break;
+        if (chunk.len == 0) {
+            eof = true;
+            break;
+        }
         client.data = client.data + chunk;
+        if (client.data.len > core.MAX_BODY_BYTES + 65536) {
+            respond(client, 413, "Payload Too Large", "{\"error\":\"body too large\"}");
+            return false;
+        }
     }
 
-    int end = header_end(client.data);
-    if (end < 0) return true;
-    int length = content_length(client.data, end);
-    int body_start = end + 4;
-    if (length > 0 && client.data.len < body_start + length) return true;
+    int end = core.header_end(client.data);
+    if (end < 0) {
+        if (eof) {
+            respond(client, 400, "Bad Request", "{\"error\":\"incomplete HTTP headers\"}");
+            return false;
+        }
+        return true;
+    }
 
-    if (length == 0) {
-        client.connection.write(binary("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}")) catch (e) {};
-        client.connection.close();
+    string method = core.request_method(client.data, end);
+    string target = core.request_target(client.data, end);
+    if (method != "POST") {
+        respond(client, 405, "Method Not Allowed", "{\"error\":\"POST required\"}");
+        return false;
+    }
+    if (!known_target(target)) {
+        respond(client, 404, "Not Found", "{\"error\":\"unknown OTLP endpoint\"}");
+        return false;
+    }
+    if (core.header_value(client.data, end, "content-length") == "") {
+        respond(client, 411, "Length Required", "{\"error\":\"Content-Length required\"}");
+        return false;
+    }
+    int length = core.content_length(client.data, end);
+    if (length < 0) {
+        respond(client, 400, "Bad Request", "{\"error\":\"invalid Content-Length\"}");
+        return false;
+    }
+    if (length > core.MAX_BODY_BYTES) {
+        respond(client, 413, "Payload Too Large", "{\"error\":\"body too large\"}");
         return false;
     }
 
-    binary body = client.data[body_start:body_start + length];
-    record_payload(decode_utf8(body));
-    client.connection.write(binary("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}")) catch (e) {};
-    client.connection.close();
+    int body_start = end + 4;
+    if (client.data.len < body_start + length) {
+        if (eof) {
+            respond(client, 400, "Bad Request", "{\"error\":\"incomplete HTTP body\"}");
+            return false;
+        }
+        return true;
+    }
+    if (length == 0) {
+        respond(client, 400, "Bad Request", "{\"error\":\"empty OTLP payload\"}");
+        return false;
+    }
+
+    string body = decode_utf8(client.data[body_start:body_start + length]);
+    if (core.record_payload(session, body)) respond(client, 200, "OK", "{}");
+    else respond(client, 400, "Bad Request", "{\"error\":\"invalid OTLP JSON\"}");
     return false;
 }
 
 void accept_clients() {
     if (listener == null) return;
-    if (listener.ready(0)) {
+    while (listener.ready(0)) {
         net.Connection connection = listener.accept() catch null;
-        if (connection != null) {
-            connection.timeout = 5000;
-            add_event("HTTP connection accepted");
-            binary data = binary("");
-            while (true) {
-                binary chunk = connection.read(65536) catch (e) { break; };
-                if (chunk.len == 0) break;
-                data = data + chunk;
-                int end = header_end(data);
-                if (end >= 0) {
-                    int body_start = end + 4;
-                    if (data.len > body_start) break;
-                }
-            }
-            int end = header_end(data);
-            if (end >= 0) {
-                int body_start = end + 4;
-                if (data.len > body_start) {
-                    add_event(format("HTTP body {} bytes", data.len - body_start));
-                    record_payload(decode_utf8(data[body_start:data.len]));
-                } else {
-                    add_event("HTTP request with no body");
-                }
-            }
-            connection.write(binary("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}")) catch (e) {};
-            connection.close();
-        }
+        if (connection == null) break;
+        connection.timeout = 1000;
+        clients.push(Client{.connection = connection, .data = binary("")});
+        session.add_event("HTTP connection accepted");
+    }
+    for (int i = clients.len - 1; i >= 0; i--) {
+        if (!serve_client(clients[i])) clients.remove(i);
     }
 }
 
 void turn_server() {
-    accept_clients();
+    if (!paused) accept_clients();
 }
 
 bool! init() {
     try window_open("OTEL Watcher", 1200, 760);
     ctx = ui.create(ui_sdl.renderer_2d(font.face(15)), ui_themes.modern_painter(), ui_themes.adwaita_dark());
-
-    listener = net.listen("127.0.0.1", PORT) catch (e) {
-        listener_status = "Cannot listen: " + e.message;
-        return false;
-    };
-    if (listener != null) listener_status = format("Listening on 127.0.0.1:{}", PORT);
-    add_event(listener_status);
+    start_listener();
     return true;
 }
 
-void draw_table_traces() {
-    int earliest = 9223372036854775807;
+string trace_indent(core.TraceRow row) {
+    string out = "";
+    for (int d = 0; d < row.depth && d < 8; d++) out += "  ";
+    return out;
+}
+
+ui.Color trace_color(core.TraceRow row) {
+    string status = lower(row.status);
+    if (row.status == "2" || status == "error") return ctx.theme.danger;
+    if (row.status == "1" || status == "ok") return ctx.theme.success;
+    return ctx.theme.accent;
+}
+
+void draw_trace_gantt(int first) {
+    int count = session.traces.len - first;
+    int earliest = 0;
     int latest = 0;
-    for (TraceRow row : trace_rows) {
-        if (row.start_ns > 0) earliest = imin(earliest, row.start_ns);
-        if (row.end_ns > 0) latest = imax(latest, row.end_ns);
+    bool have_time = false;
+    for (int i = first; i < session.traces.len; i++) {
+        core.TraceRow row = session.traces[i];
+        if (row.start_ns > 0 && (!have_time || row.start_ns < earliest)) {
+            earliest = row.start_ns;
+            have_time = true;
+        }
+        if (row.end_ns > latest) latest = row.end_ns;
     }
-    int total = latest > earliest ? latest - earliest : 1;
-    ctx.begin_panel("trace_scroll", "Nested spans", 520, true);
-    for (int i, TraceRow row : trace_rows) {
-        float indent = float(row.depth) * 14.0;
-        int start_offset = row.start_ns > earliest ? row.start_ns - earliest : 0;
-        float offset_ratio = float(start_offset) / float(total);
-        float duration_ratio = row.duration_ns > 0 ? max(float(row.duration_ns) / float(total), 0.002) : 0.002;
-        ctx.row([260.0, 0.0, 110.0]);
-        ctx.muted_label(format("{}{}", indent > 0.0 ? "  " : "", row.name));
-        ctx.progress(duration_ratio, format("{:.3f} ms", float(row.duration_ns) / 1000000.0));
-        ctx.label(format("{:.0f}%", offset_ratio * 100.0));
-        ctx.reset_row();
-    }
-    ctx.end_panel();
-}
+    int total = have_time && latest > earliest ? latest - earliest : 1;
+    float row_h = 32.0;
+    float canvas_h = max(150.0, 42.0 + float(count) * row_h);
+    ui.Rect g = ctx.canvas(canvas_h, true);
+    ctx.active_buf.push_clip(g.inset(2.0));
 
-string sparkline(float[] values) {
-    if (values.len == 0) return "";
-    int first = values.len > 24 ? values.len - 24 : 0;
-    float low = values[first];
-    float high = low;
-    for (int i = first; i < values.len; i++) {
-        low = min(low, values[i]);
-        high = max(high, values[i]);
+    float label_w = min(300.0, max(g.w * 0.38, 120.0));
+    float timeline_x = g.x + label_w + 12.0;
+    float timeline_w = max(g.x + g.w - 12.0 - timeline_x, 1.0);
+    ctx.active_buf.draw_text("Span", g.x + 8.0, g.y + 8.0, ctx.theme.text_muted);
+    ctx.active_buf.draw_text("Timing (start and duration)", timeline_x, g.y + 8.0, ctx.theme.text_muted);
+    for (int grid = 0; grid <= 4; grid++) {
+        float x = timeline_x + timeline_w * float(grid) / 4.0;
+        ctx.active_buf.draw_line(x, g.y + 28.0, x, g.y + canvas_h - 8.0,
+            ui.with_alpha(ctx.theme.border, 100));
     }
-    string[] parts = [];
-    string[] blocks = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-    for (int i = first; i < values.len; i++) {
-        int level = high == low ? 0 : int(clamp((values[i] - low) / (high - low) * 7.0, 0.0, 7.0));
-        parts.push(blocks[level]);
-    }
-    return strings.join(parts, "");
-}
 
-void draw_table_metrics() {
-    string[] names = [];
-    for (MetricRow row : metric_rows) {
-        bool found = false;
-        for (string name : names) if (name == row.name) found = true;
-        if (!found) names.push(row.name);
-    }
-    float x = 36.0;
-    float y = 170.0;
-    float w = max(float(window_width()) - 72.0, 300.0);
-    float h = min(520.0, float(window_height()) - 190.0);
-    ctx.active_buf.fill_rect(ui.Rect{.x = x, .y = y, .w = w, .h = h}, ctx.theme.panel);
-    ctx.active_buf.draw_text("Metric history", x + 10.0, y - 24.0, ctx.theme.text);
-    ctx.active_buf.push_clip(ui.Rect{.x = x, .y = y, .w = w, .h = h});
-
-    for (int group, string name : names) {
-        if (group >= 6) break;
-        float[] values = metric_history.get(name, []);
-        if (values.len == 0) continue;
-        float gy = y + 24.0 + float(group) * 96.0;
-        float gh = 48.0;
-        float gw = w - 20.0;
-        float low = values[0];
-        float high = low;
-        for (float value : values) { low = min(low, value); high = max(high, value); }
-        if (high == low) high = low + 1.0;
-
-        float latest = values[values.len - 1];
-        ctx.active_buf.draw_text(format("{}  latest {:.1f}", name, latest),
-            x + 10.0, gy - 18.0, ctx.theme.text);
-        ctx.active_buf.push_clip(ui.Rect{.x = x + w - 310.0, .y = gy - 22.0, .w = 300.0, .h = 22.0});
-        ctx.active_buf.draw_text(format("count {}  min {:.1f}  max {:.1f}", values.len, low, high),
-            x + w - 300.0, gy - 18.0, ctx.theme.text_muted);
+    for (int i = first; i < session.traces.len; i++) {
+        core.TraceRow row = session.traces[i];
+        int visible_index = i - first;
+        float y = g.y + 34.0 + float(visible_index) * row_h;
+        if (visible_index % 2 == 1) {
+            ctx.active_buf.fill_rect(ui.rect(g.x + 2.0, y - 2.0, g.w - 4.0, row_h),
+                ui.with_alpha(ctx.theme.surface, 70));
+        }
+        ctx.active_buf.push_clip(ui.rect(g.x + 4.0, y - 2.0, label_w - 8.0, row_h));
+        ctx.active_buf.draw_text(trace_indent(row) + row.name, g.x + 8.0, y + 2.0, ctx.theme.text);
+        string detail = format("{:.3f} ms  status {}", float(row.duration_ns) / 1000000.0, row.status);
+        ctx.active_buf.draw_text(detail, g.x + 8.0, y + 17.0, ctx.theme.text_muted);
         ctx.active_buf.pop_clip();
-        ctx.active_buf.draw_line(x + 10.0, gy + gh, x + 10.0 + gw, gy + gh, ctx.theme.border);
-        ctx.active_buf.draw_line(x + 10.0, gy, x + 10.0 + gw, gy, ctx.theme.border);
 
-        int first = values.len > 40 ? values.len - 40 : 0;
-        int count = values.len - first;
-        if (count > 1) {
-            for (int i = 1; i < count; i++) {
-                float px0 = x + 10.0 + float(i - 1) / float(count - 1) * gw;
-                float px1 = x + 10.0 + float(i) / float(count - 1) * gw;
-                float py0 = gy + gh - (values[first + i - 1] - low) / (high - low) * gh;
-                float py1 = gy + gh - (values[first + i] - low) / (high - low) * gh;
-                ctx.active_buf.draw_line(px0, py0, px1, py1, ctx.theme.accent);
+        if (have_time && row.start_ns > 0 && row.end_ns > row.start_ns) {
+            float start_ratio = clamp(float(row.start_ns - earliest) / float(total), 0.0, 1.0);
+            float end_ratio = clamp(float(row.end_ns - earliest) / float(total), 0.0, 1.0);
+            float bar_x = timeline_x + start_ratio * timeline_w;
+            float bar_w = max((end_ratio - start_ratio) * timeline_w, 2.0);
+            bar_w = min(bar_w, timeline_x + timeline_w - bar_x);
+            ui.Rect bar = ui.rect(bar_x, y + 7.0, max(bar_w, 1.0), 14.0);
+            ctx.active_buf.fill_rounded_rect(bar, 4.0, trace_color(row));
+            if (bar.w > 70.0) {
+                ctx.active_buf.push_clip(bar);
+                ctx.active_buf.draw_text(format("{:.3f} ms", float(row.duration_ns) / 1000000.0),
+                    bar.x + 4.0, bar.y + 1.0, ctx.theme.text_on_accent);
+                ctx.active_buf.pop_clip();
             }
+        } else {
+            string missing = row.start_ns > 0 ? "active / no end" : "no timing";
+            ctx.active_buf.draw_text(missing, timeline_x, y + 8.0, ctx.theme.text_muted);
         }
     }
     ctx.active_buf.pop_clip();
 }
 
-void draw_table_logs() {
-    ctx.begin_table("logs", ["Time", "Severity", "Body"], [110.0, 90.0, 0.0], 520);
-    for (int i, LogRow row : log_rows) {
-        string time_text = row.time_text;
-        int unix_ms = 0;
-        if (time_text.len > 6) unix_ms = parse_int(time_text[:time_text.len - 6]) catch 0;
-        time.DateTime dt = time.from_unix_ms(unix_ms, "local") catch time.now_utc();
-        time_text = dt.format("HH:mm:ss.SSS");
-        ctx.table_row(format("log{}", i), [time_text, row.severity, row.body]);
+void draw_traces() {
+    if (session.traces.len == 0) {
+        ctx.muted_label("No spans received yet. POST OTLP JSON to /v1/traces.");
+        return;
+    }
+    int first = session.traces.len > 100 ? session.traces.len - 100 : 0;
+    if (first > 0) {
+        ctx.muted_label(format("Showing latest {} of {} spans", session.traces.len - first, session.traces.len));
+    }
+    draw_trace_gantt(first);
+}
+
+void draw_logs() {
+    if (session.logs.len == 0) {
+        ctx.muted_label("No logs received yet. POST OTLP JSON to /v1/logs.");
+        return;
+    }
+    ctx.begin_table("logs", ["Time", "Severity", "Body", "Trace"], [110.0, 80.0, 0.0, 100.0], 500);
+    for (int i, core.LogRow row : session.logs) {
+        ctx.table_row(format("log-{}", i), [
+            core.format_time_ns(row.time_text), row.severity, row.body, core.short_id(row.trace_id),
+        ]);
     }
     ctx.end_table();
 }
 
 void draw_events() {
-    ctx.begin_panel("events", "Received events", 520, true);
-    for (int i, string text : events) ctx.muted_label(format("{} {}", i + 1, text));
+    if (session.events.len == 0) {
+        ctx.muted_label("No receiver events yet.");
+        return;
+    }
+    ctx.begin_panel("events", "Received events (newest first)", 500, true);
+    for (int i = session.events.len - 1; i >= 0; i--) {
+        ctx.muted_label(format("{} {}", i + 1, session.events[i]));
+    }
     ctx.end_panel();
+}
+
+struct ValueRange {
+    float low;
+    float high;
+}
+
+ValueRange range_of(float[] values, int first) {
+    ValueRange out = ValueRange{.low = values[first], .high = values[first]};
+    for (int i = first; i < values.len; i++) {
+        out.low = min(out.low, values[i]);
+        out.high = max(out.high, values[i]);
+    }
+    return out;
+}
+
+void draw_line_chart(ui.Rect r, float[] values, bool sparkline) {
+    int first = values.len > 60 ? values.len - 60 : 0;
+    int count = values.len - first;
+    ValueRange range = range_of(values, first);
+    float low = range.low;
+    float high = range.high;
+    if (high == low) high = low + 1.0;
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 48.0, 1.0));
+    ctx.active_buf.draw_text(format("{} points  min {:.3f}  max {:.3f}", count, low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+    if (!sparkline) {
+        for (int i = 0; i <= 4; i++) {
+            float y = chart.y + chart.h * float(i) / 4.0;
+            ctx.active_buf.draw_line(chart.x, y, chart.x + chart.w, y, ui.with_alpha(ctx.theme.border, 100));
+        }
+    }
+    if (count == 1) {
+        float y = chart.y + chart.h * 0.5;
+        ctx.active_buf.fill_circle(chart.x + chart.w * 0.5, y, 4.0, ctx.theme.accent);
+        return;
+    }
+    for (int i = 1; i < count; i++) {
+        float x0 = chart.x + float(i - 1) / float(count - 1) * chart.w;
+        float x1 = chart.x + float(i) / float(count - 1) * chart.w;
+        float y0 = chart.y + chart.h - (values[first + i - 1] - low) / (high - low) * chart.h;
+        float y1 = chart.y + chart.h - (values[first + i] - low) / (high - low) * chart.h;
+        ctx.active_buf.draw_line(x0, y0, x1, y1, ctx.theme.accent);
+        if (!sparkline) ctx.active_buf.fill_circle(x1, y1, 2.0, ctx.theme.accent);
+    }
+}
+
+void draw_bars(ui.Rect r, float[] values) {
+    int first = values.len > 24 ? values.len - 24 : 0;
+    int count = values.len - first;
+    ValueRange range = range_of(values, first);
+    float low = min(range.low, 0.0);
+    float high = max(range.high, 0.0);
+    if (high == low) high = low + 1.0;
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 48.0, 1.0));
+    float zero_y = chart.y + chart.h - (0.0 - low) / (high - low) * chart.h;
+    ctx.active_buf.draw_line(chart.x, zero_y, chart.x + chart.w, zero_y, ctx.theme.border);
+    float slot = chart.w / float(count);
+    for (int i = 0; i < count; i++) {
+        float value = values[first + i];
+        float y = chart.y + chart.h - (value - low) / (high - low) * chart.h;
+        float top = min(y, zero_y);
+        float height = max(abs(y - zero_y), 1.0);
+        ctx.active_buf.fill_rect(ui.rect(chart.x + float(i) * slot + 1.0, top,
+            max(slot - 2.0, 1.0), height), ctx.theme.accent);
+    }
+    ctx.active_buf.draw_text(format("latest {:.3f}  range {:.3f}..{:.3f}", values[values.len - 1], low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+}
+
+void draw_gauge(ui.Rect r, float[] values) {
+    ValueRange range = range_of(values, 0);
+    float current = values[values.len - 1];
+    float low = range.low;
+    float high = range.high;
+    if (high == low) high = low + 1.0;
+    float ratio = clamp((current - low) / (high - low), 0.0, 1.0);
+    ui.Rect track = ui.rect(r.x + 24.0, r.y + r.h * 0.5, max(r.w - 48.0, 1.0), 24.0);
+    ctx.active_buf.draw_text(format("current {:.3f}", current), r.x + 24.0, r.y + 20.0, ctx.theme.text);
+    ctx.active_buf.fill_rounded_rect(track, 8.0, ctx.theme.surface);
+    ctx.active_buf.fill_rounded_rect(ui.rect(track.x, track.y, track.w * ratio, track.h), 8.0, ctx.theme.accent);
+    ctx.active_buf.stroke_rounded_rect(track, 8.0, ctx.theme.border, 1.0);
+    ctx.active_buf.draw_text(format("min {:.3f}", low), track.x, track.y + 34.0, ctx.theme.text_muted);
+    ctx.active_buf.draw_text(format("max {:.3f}", high), track.x + track.w - 100.0, track.y + 34.0, ctx.theme.text_muted);
+}
+
+void draw_histogram(ui.Rect r, float[] values) {
+    const int BIN_COUNT = 12;
+    int[] counts = make(int[], BIN_COUNT);
+    ValueRange range = range_of(values, 0);
+    float low = range.low;
+    float high = range.high;
+    float width = high - low;
+    if (width == 0.0) {
+        counts[0] = values.len;
+        width = 1.0;
+    } else {
+        for (float value : values) {
+            int bin = int((value - low) / width * float(BIN_COUNT));
+            bin = imin(imax(bin, 0), BIN_COUNT - 1);
+            counts[bin]++;
+        }
+    }
+    int max_count = 1;
+    for (int count : counts) max_count = imax(max_count, count);
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 58.0, 1.0));
+    float slot = chart.w / float(BIN_COUNT);
+    for (int i = 0; i < BIN_COUNT; i++) {
+        float height = float(counts[i]) / float(max_count) * chart.h;
+        ctx.active_buf.fill_rect(ui.rect(chart.x + float(i) * slot + 1.0,
+            chart.y + chart.h - height, max(slot - 2.0, 1.0), height), ctx.theme.accent);
+    }
+    ctx.active_buf.draw_text(format("{} samples  {:.3f} .. {:.3f}", values.len, low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+}
+
+void draw_heatmap(ui.Rect r, float[] values) {
+    const int COLS = 12;
+    int rows = (values.len + COLS - 1) / COLS;
+    ValueRange range = range_of(values, 0);
+    float low = range.low;
+    float high = range.high;
+    if (high == low) high = low + 1.0;
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 48.0, 1.0));
+    float cell_w = chart.w / float(COLS);
+    float cell_h = min(28.0, chart.h / float(rows));
+    for (int i = 0; i < values.len; i++) {
+        int col = i % COLS;
+        int row = i / COLS;
+        float ratio = clamp((values[i] - low) / (high - low), 0.0, 1.0);
+        ui.Color color = ui.lerp_color(ctx.theme.surface, ctx.theme.accent, ratio);
+        ui.Rect cell = ui.rect(chart.x + float(col) * cell_w + 1.0,
+            chart.y + float(row) * cell_h + 1.0, max(cell_w - 2.0, 1.0), max(cell_h - 2.0, 1.0));
+        ctx.active_buf.fill_rect(cell, color);
+        if (cell_w > 42.0 && cell_h > 18.0) {
+            ctx.active_buf.draw_text(format("{:.1f}", values[i]), cell.x + 3.0, cell.y + 3.0, ctx.theme.text);
+        }
+    }
+    ctx.active_buf.draw_text(format("{} samples  low {:.3f}  high {:.3f}", values.len, low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+}
+
+void draw_metric_chart(ui.Rect r, float[] values, int mode) {
+    if (values.len == 0) {
+        ctx.active_buf.draw_text("No samples for this metric", r.x + 12.0, r.y + 12.0, ctx.theme.text_muted);
+        return;
+    }
+    ctx.active_buf.push_clip(r.inset(2.0));
+    switch (mode) {
+        case 0: draw_line_chart(r, values, true);
+        case 1: draw_line_chart(r, values, false);
+        case 2: draw_bars(r, values);
+        case 3: draw_gauge(r, values);
+        case 4: draw_histogram(r, values);
+        case 5: draw_heatmap(r, values);
+        default: draw_line_chart(r, values, false);
+    }
+    ctx.active_buf.pop_clip();
+}
+
+void draw_metrics() {
+    string[] names = session.metric_names();
+    if (names.len == 0) {
+        ctx.muted_label("No metrics received yet. POST OTLP JSON to /v1/metrics.");
+        return;
+    }
+    selected_metric = imin(imax(selected_metric, 0), names.len - 1);
+    ctx.row([0.0, 180.0]);
+    ctx.label("Metric");
+    selected_metric = ctx.dropdown("metric_select", names, selected_metric);
+    ctx.reset_row();
+    ctx.row([0.0, 180.0]);
+    ctx.label("Visualization");
+    metric_view = ctx.dropdown("metric_view", VIEW_NAMES, metric_view);
+    ctx.reset_row();
+
+    string name = names[selected_metric];
+    float[] values = session.metric_history.get(name, []);
+    if (session.metric_info.has(name)) {
+        core.MetricInfo info = session.metric_info[name];
+        ctx.muted_label(format("{}  {}/s  mean {:.3f}  stddev {:.3f}  unit {}",
+            info.data_points_count, info.rate_per_second, info.mean, info.stddev, info.unit));
+    }
+    ui.Rect chart = ctx.canvas(340.0, true);
+    draw_metric_chart(chart, values, metric_view);
+    ctx.spacer(6);
+
+    ctx.begin_table("metric_rows", ["Value", "Kind", "Unit", "Time"], [0.0, 110.0, 80.0, 110.0], 160);
+    int first = session.metrics.len > 100 ? session.metrics.len - 100 : 0;
+    for (int i = first; i < session.metrics.len; i++) {
+        core.MetricRow row = session.metrics[i];
+        if (row.name != name) continue;
+        string sample_time = row.timestamp_ns > 0 ? core.format_time_ns(string(row.timestamp_ns)) : "-";
+        ctx.table_row(format("metric-{}", i), [row.value, row.instrument, row.unit, sample_time]);
+    }
+    ctx.end_table();
 }
 
 bool frame(float dt) {
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
         if (ev.type == .KeyDown && ev.key == .Escape && !ctx.wants_text_input) return false;
+        if (ev.type == .KeyDown && ev.key == .R && listener == null) start_listener();
         ui_sdl.feed_event(ctx, ev);
     }
-
     turn_server();
 
     ui.Color bg = ctx.theme.bg;
     set_color(int(bg.r), int(bg.g), int(bg.b), 255);
     clear();
-
     ctx.begin(float(window_width()), float(window_height()), dt);
-    if (ctx.begin_window("watcher", "OTEL Watcher", ui.rect(18, 18, float(window_width()) - 36, float(window_height()) - 36))) {
-        ctx.row([0.0, 140.0, 140.0, 140.0]);
-        ctx.label(listener_status);
-        ctx.badge(format("{} traces", trace_rows.len), trace_rows.len > 0 ? .Success : .Secondary);
-        ctx.badge(format("{} metrics", metric_rows.len), metric_rows.len > 0 ? .Success : .Secondary);
-        ctx.badge(format("{} logs", log_rows.len), log_rows.len > 0 ? .Success : .Secondary);
+    float window_w = max(float(window_width()) - 36.0, 320.0);
+    float window_h = max(float(window_height()) - 36.0, 240.0);
+    if (ctx.begin_window("watcher", "OTEL Watcher", ui.rect(18, 18, window_w, window_h))) {
+        ctx.row([0.0, 110.0, 110.0, 100.0]);
+        ctx.label(paused ? "Paused - receiver suspended" : listener_status);
+        ctx.badge(format("{} traces", session.traces.len), session.traces.len > 0 ? .Success : .Secondary);
+        ctx.badge(format("{} metrics", session.metrics.len), session.metrics.len > 0 ? .Success : .Secondary);
+        ctx.badge(format("{} logs", session.logs.len), session.logs.len > 0 ? .Success : .Secondary);
         ctx.reset_row();
 
         active_tab = ctx.tabs("signal_tabs", TAB_NAMES, active_tab);
         ctx.spacer(6);
         switch (active_tab) {
-            case 0: draw_table_traces();
-            case 1: draw_table_metrics();
-            case 2: draw_table_logs();
+            case 0: draw_traces();
+            case 1: draw_metrics();
+            case 2: draw_logs();
             case 3: draw_events();
         }
         ctx.spacer(6);
-        if (ctx.button("Clear", .Ghost)) clear_rows();
+        ctx.row([110.0, 90.0, 0.0]);
+        paused = ctx.toggle("Pause capture", paused);
+        if (ctx.button("Clear", .Ghost)) session.clear();
+        if (listener == null && ctx.button("Listen", .Primary)) start_listener();
+        ctx.reset_row();
         ctx.end_window();
     }
     ctx.end();
@@ -607,58 +513,4 @@ bool frame(float dt) {
 void shutdown() {
     for (Client client : clients) client.connection.close();
     if (listener != null) listener.close();
-}
-
-test "OTLP HTTP helpers" {
-    binary request = binary("POST /v1/traces HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}");
-    int end = header_end(request);
-    assert(end > 0);
-    assert(content_length(request, end) == 2);
-}
-
-test "OTLP trace payload parsing" {
-    clear_rows();
-    record_payload("{\"resourceSpans\":[{\"resource\":{\"attributes\":[]},\"scopeSpans\":[{\"scope\":{\"name\":\"test\"},\"spans\":[{\"traceId\":\"1234567890abcdef1234567890abcdef\",\"spanId\":\"1234567890abcdef\",\"name\":\"smoke.test\",\"status\":{\"code\":1}}]}]}]}");
-    assert(trace_rows.len == 1);
-    assert(trace_rows[0].name == "smoke.test");
-    assert(trace_rows[0].status == "1");
-    clear_rows();
-}
-
-test "OTLP metrics and logs payload parsing" {
-    clear_rows();
-    record_payload("{\"resourceMetrics\":[{\"resource\":{\"attributes\":[]},\"scopeMetrics\":[{\"scope\":{\"name\":\"loki\"},\"metrics\":[{\"name\":\"demo.jobs\",\"sum\":{\"dataPoints\":[{\"timeUnixNano\":\"123\",\"asInt\":\"5\",\"attributes\":[]}],\"aggregationTemporality\":2,\"isMonotonic\":true}}]}]}]}");
-    assert(metric_rows.len == 1);
-    assert(metric_rows[0].name == "demo.jobs");
-    assert(metric_rows[0].value == "5");
-
-    record_payload("{\"resourceLogs\":[{\"resource\":{\"attributes\":[]},\"scopeLogs\":[{\"scope\":{\"name\":\"loki\"},\"logRecords\":[{\"severityText\":\"INFO\",\"body\":{\"stringValue\":\"hello\"},\"traceId\":\"1234567890abcdef1234567890abcdef\",\"spanId\":\"1234567890abcdef\"}]}]}]}");
-    assert(log_rows.len == 1);
-    assert(log_rows[0].body == "hello");
-    assert(log_rows[0].trace_id == "1234567890abcdef1234567890abcdef");
-    assert(log_rows[0].span_id == "1234567890abcdef");
-    clear_rows();
-}
-
-test "empty OTLP resource payload" {
-    assert(normalise_json_keys("{resourceSpans:[]}") == "{\"resourceSpans\":[]}");
-    clear_rows();
-    record_payload("{\"resourceSpans\":[]}");
-    assert(trace_rows.len == 0);
-    assert(metric_rows.len == 0);
-    assert(log_rows.len == 0);
-    record_payload("{resourceSpans:[]}");
-    assert(trace_rows.len == 0);
-    assert(metric_rows.len == 0);
-    assert(log_rows.len == 0);
-    clear_rows();
-}
-
-test "tolerant bare-key payload" {
-    clear_rows();
-    tolerant_payload("{traceId:\"1234567890abcdef1234567890abcdef\",spanId:\"1234567890abcdef\",name:\"demo.run\",asInt:\"5\",severityText:\"INFO\",stringValue:\"hello\"}");
-    assert(trace_rows.len == 1);
-    assert(metric_rows.len == 1);
-    assert(log_rows.len == 1);
-    clear_rows();
 }

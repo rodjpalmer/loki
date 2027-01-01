@@ -1,0 +1,534 @@
+// Window-free capture and OTLP/HTTP JSON helpers for otel_watcher.
+import "loki:json";
+import "loki:time";
+import "std:strings";
+
+alias Object = map[string]Any;
+alias Array = Any[];
+
+const int MAX_ROWS = 2000;
+const int MAX_HISTORY = 120;
+const int MAX_EVENTS = 500;
+const int MAX_BODY_BYTES = 16 * 1024 * 1024;
+
+class TraceRow {
+    string trace_id;
+    string span_id;
+    string parent_span_id;
+    string name;
+    string status;
+    string status_message;
+    string attributes;
+    int start_ns;
+    int end_ns;
+    int duration_ns;
+    int depth;
+}
+
+struct MetricRow {
+    string name;
+    string value;
+    string instrument;
+    string unit;
+    string attributes;
+    float number_value;
+    int timestamp_ns;
+}
+
+struct LogRow {
+    string severity;
+    string body;
+    string trace_id;
+    string span_id;
+    string time_text;
+    int time_ns;
+}
+
+class MetricInfo {
+    string name;
+    string unit;
+    float min_value;
+    float max_value;
+    float last_value;
+    int data_points_count;
+    float mean;
+    float stddev;
+    float rate_per_second;
+    int timestamp;
+}
+
+class CaptureSession {
+    TraceRow[] traces;
+    MetricRow[] metrics;
+    LogRow[] logs;
+    string[] events;
+    map[string]float[] metric_history;
+    map[string]MetricInfo metric_info;
+    map[string]int first_timestamps;
+    map[string]int last_timestamps;
+
+    void clear() {
+        traces.clear();
+        metrics.clear();
+        logs.clear();
+        events.clear();
+        metric_history.clear();
+        metric_info.clear();
+        first_timestamps.clear();
+        last_timestamps.clear();
+    }
+
+    void add_event(string text) {
+        events.push(text);
+        if (events.len > MAX_EVENTS) events.remove(0);
+    }
+
+    void add_trace(TraceRow row) {
+        traces.push(row);
+        if (traces.len > MAX_ROWS) traces.remove(0);
+    }
+
+    void add_log(LogRow row) {
+        logs.push(row);
+        if (logs.len > MAX_ROWS) logs.remove(0);
+    }
+
+    void add_metric(MetricRow row) {
+        metrics.push(row);
+        if (metrics.len > MAX_ROWS) metrics.remove(0);
+
+        string name = row.name;
+        if (!metric_history.has(name)) metric_history[name] = [];
+        float[] history = metric_history[name];
+        history.push(row.number_value);
+        while (history.len > MAX_HISTORY) history.remove(0);
+        metric_history[name] = history;
+
+        if (!metric_info.has(name)) {
+            metric_info[name] = MetricInfo{.name = name, .min_value = row.number_value};
+        }
+        if (!first_timestamps.has(name)) first_timestamps[name] = row.timestamp_ns;
+        if (row.timestamp_ns > 0) {
+            int first = first_timestamps[name];
+            if (first == 0 || row.timestamp_ns < first) first_timestamps[name] = row.timestamp_ns;
+            int last = last_timestamps.get(name, 0);
+            if (last == 0 || row.timestamp_ns > last) last_timestamps[name] = row.timestamp_ns;
+        }
+
+        MetricInfo info = metric_info[name];
+        info.unit = row.unit;
+        info.last_value = row.number_value;
+        info.timestamp = row.timestamp_ns;
+        info.data_points_count = history.len;
+        info.min_value = history[0];
+        info.max_value = history[0];
+        float sum = 0.0;
+        for (float value : history) {
+            info.min_value = min(info.min_value, value);
+            info.max_value = max(info.max_value, value);
+            sum += value;
+        }
+        info.mean = sum / float(history.len);
+        float variance = 0.0;
+        for (float value : history) {
+            float delta = value - info.mean;
+            variance += delta * delta;
+        }
+        info.stddev = sqrt(variance / float(history.len));
+        int first = first_timestamps.get(name, 0);
+        int last = last_timestamps.get(name, 0);
+        if (first > 0 && last > first) {
+            info.rate_per_second = float(history.len - 1) / (float(last - first) / 1000000000.0);
+        }
+        metric_info[name] = info;
+    }
+
+    string[] metric_names() {
+        string[] names = [];
+        for (MetricRow row : metrics) {
+            bool found = false;
+            for (string name : names) if (name == row.name) found = true;
+            if (!found) names.push(row.name);
+        }
+        return names;
+    }
+}
+
+string text_of(Any value) {
+    if (value == null) return "";
+    return string(value);
+}
+
+string field_text(Object object, string key) {
+    return object.has(key) ? text_of(object[key]) : "";
+}
+
+int int_field(Object object, string key) {
+    return parse_int(field_text(object, key)) catch 0;
+}
+
+Array array_field(Object object, string key) {
+    if (!object.has(key) || object[key] == null || !(object[key] is Array)) return [];
+    return Array(object[key]);
+}
+
+Object object_of(Any value) {
+    if (value is Object) return Object(value);
+    return {};
+}
+
+// OTLP/HTTP JSON is standard JSON. This fallback is only used for old,
+// bare-key payloads produced by early versions of the demo.
+string normalise_json_keys(string text) {
+    string out = "";
+    int i = 0;
+    while (i < text.len) {
+        string c = text[i:i + 1];
+        if (c == "{" || c == ",") {
+            out += c;
+            i++;
+            while (i < text.len) {
+                string ws = text[i:i + 1];
+                if (ws != " " && ws != "\t" && ws != "\r" && ws != "\n") break;
+                out += ws;
+                i++;
+            }
+            if (i < text.len && text[i:i + 1] != "\"") {
+                string rest = text[i:text.len];
+                int colon = str_find(rest, ":");
+                int comma = str_find(rest, ",");
+                int close = str_find(rest, "}");
+                int bracket = str_find(rest, "]");
+                if (colon >= 0
+                    && (comma < 0 || colon < comma)
+                    && (close < 0 || colon < close)
+                    && (bracket < 0 || colon < bracket)) {
+                    string key = strings.trim(text[i:i + colon]);
+                    if (key != "" && str_find(key, "{") < 0 && str_find(key, "[") < 0) {
+                        out += "\"" + key + "\"";
+                        i += colon;
+                        continue;
+                    }
+                }
+            }
+            continue;
+        }
+        out += c;
+        i++;
+    }
+    return out;
+}
+
+void read_span(CaptureSession session, Any span_value) {
+    if (!(span_value is Object)) return;
+    Object span = Object(span_value);
+    int start_ns = int_field(span, "startTimeUnixNano");
+    int end_ns = int_field(span, "endTimeUnixNano");
+    TraceRow row = TraceRow{
+        .trace_id = field_text(span, "traceId"),
+        .span_id = field_text(span, "spanId"),
+        .parent_span_id = field_text(span, "parentSpanId"),
+        .name = field_text(span, "name"),
+        .status = "Unset",
+        .start_ns = start_ns,
+        .end_ns = end_ns,
+        .duration_ns = end_ns > start_ns ? end_ns - start_ns : 0,
+    };
+    if (span.has("status") && span["status"] is Object) {
+        Object status = Object(span["status"]);
+        row.status = field_text(status, "code");
+        row.status_message = field_text(status, "message");
+        if (row.status == "") row.status = "Unset";
+    } else if (span.has("status")) {
+        row.status = text_of(span["status"]);
+    }
+    if (span.has("attributes")) row.attributes = json.encode(span["attributes"]);
+    session.add_trace(row);
+    session.add_event(format("trace {} {}", row.name, short_id(row.trace_id)));
+}
+
+string short_id(string id) {
+    return id.len > 12 ? id[:12] : id;
+}
+
+void calculate_span_depths(TraceRow[] traces) {
+    for (int i = 0; i < traces.len; i++) {
+        TraceRow row = traces[i];
+        row.depth = 0;
+        string parent = row.parent_span_id;
+        int guard = 0;
+        while (parent != "" && guard < 64) {
+            bool found = false;
+            for (int j = 0; j < traces.len; j++) {
+                TraceRow possible = traces[j];
+                if (possible.trace_id == row.trace_id
+                    && possible.span_id == parent
+                    && possible.span_id != row.span_id) {
+                    row.depth++;
+                    parent = possible.parent_span_id;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) break;
+            guard++;
+        }
+    }
+}
+
+void read_metric(CaptureSession session, Any metric_value) {
+    if (!(metric_value is Object)) return;
+    Object metric = Object(metric_value);
+    string name = field_text(metric, "name");
+    string instrument = "other";
+    Array points = [];
+    if (metric.has("sum")) {
+        instrument = "sum";
+        points = array_field(object_of(metric["sum"]), "dataPoints");
+    } else if (metric.has("gauge")) {
+        instrument = "gauge";
+        points = array_field(object_of(metric["gauge"]), "dataPoints");
+    } else if (metric.has("histogram")) {
+        instrument = "histogram";
+        points = array_field(object_of(metric["histogram"]), "dataPoints");
+    } else if (metric.has("exponentialHistogram")) {
+        instrument = "exponentialHistogram";
+        points = array_field(object_of(metric["exponentialHistogram"]), "dataPoints");
+    } else if (metric.has("summary")) {
+        instrument = "summary";
+        points = array_field(object_of(metric["summary"]), "dataPoints");
+    }
+
+    string unit = field_text(metric, "unit");
+    for (Any point_value : points) {
+        if (!(point_value is Object)) continue;
+        Object point = Object(point_value);
+        string value = "";
+        if (point.has("asInt")) value = field_text(point, "asInt");
+        else if (point.has("asDouble")) value = field_text(point, "asDouble");
+        else if (point.has("count")) value = field_text(point, "count");
+        else if (point.has("sum")) value = field_text(point, "sum");
+        if (value == "") continue;
+        if (unit == "") unit = field_text(point, "unit");
+        float number = parse_float(value) catch 0.0;
+        if (is_nan(number) || is_inf(number)) continue;
+        int timestamp = int_field(point, "timeUnixNano");
+        if (timestamp == 0) timestamp = int_field(point, "startTimeUnixNano");
+        string attributes = point.has("attributes") ? json.encode(point["attributes"]) : "";
+        session.add_metric(MetricRow{
+            .name = name,
+            .value = value,
+            .instrument = instrument,
+            .unit = unit,
+            .attributes = attributes,
+            .number_value = number,
+            .timestamp_ns = timestamp,
+        });
+        session.add_event(format("metric {} {}", name, value));
+    }
+}
+
+string body_text(Any body_value) {
+    if (body_value is Object body) {
+        for (string key : ["stringValue", "intValue", "doubleValue", "boolValue", "bytesValue"]) {
+            if (body.has(key)) return field_text(body, key);
+        }
+        return json.encode(body_value);
+    }
+    return text_of(body_value);
+}
+
+void read_log(CaptureSession session, Any log_value) {
+    if (!(log_value is Object)) return;
+    Object log = Object(log_value);
+    string severity = field_text(log, "severityText");
+    if (severity == "") severity = field_text(log, "severityNumber");
+    string time_text = field_text(log, "timeUnixNano");
+    LogRow row = LogRow{
+        .severity = severity,
+        .body = log.has("body") ? body_text(log["body"]) : "",
+        .trace_id = field_text(log, "traceId"),
+        .span_id = field_text(log, "spanId"),
+        .time_text = time_text,
+        .time_ns = parse_int(time_text) catch 0,
+    };
+    session.add_log(row);
+    session.add_event(format("log {} {}", row.severity, row.body));
+}
+
+bool record_payload(CaptureSession session, string text) {
+    Any root_value = json.decode(text, null) catch null;
+    if (root_value == null) {
+        root_value = json.decode(normalise_json_keys(text), null) catch null;
+    }
+    if (root_value == null || !(root_value is Object)) {
+        session.add_event("invalid OTLP JSON payload");
+        return false;
+    }
+    Object root = Object(root_value);
+
+    if (root.has("resourceSpans")) {
+        for (Any resource : array_field(root, "resourceSpans")) {
+            Object resource_map = object_of(resource);
+            for (Any scope : array_field(resource_map, "scopeSpans")) {
+                Object scope_map = object_of(scope);
+                for (Any span : array_field(scope_map, "spans")) read_span(session, span);
+            }
+        }
+    }
+    if (root.has("resourceMetrics")) {
+        for (Any resource : array_field(root, "resourceMetrics")) {
+            Object resource_map = object_of(resource);
+            for (Any scope : array_field(resource_map, "scopeMetrics")) {
+                Object scope_map = object_of(scope);
+                for (Any metric : array_field(scope_map, "metrics")) read_metric(session, metric);
+            }
+        }
+    }
+    if (root.has("resourceLogs")) {
+        for (Any resource : array_field(root, "resourceLogs")) {
+            Object resource_map = object_of(resource);
+            for (Any scope : array_field(resource_map, "scopeLogs")) {
+                Object scope_map = object_of(scope);
+                for (Any log : array_field(scope_map, "logRecords")) read_log(session, log);
+            }
+        }
+    }
+    calculate_span_depths(session.traces);
+    return true;
+}
+
+string format_time_ns(string text) {
+    int nanos = parse_int(text) catch 0;
+    if (nanos <= 0) return text == "" ? "-" : text;
+    int millis = int(nanos / 1000000);
+    time.DateTime dt = time.from_unix_ms(millis, "local") catch time.now_utc();
+    return dt.format("HH:mm:ss.SSS");
+}
+
+int header_end(binary data) {
+    if (data.len < 4) return -1;
+    for (int i = 0; i <= data.len - 4; i++) {
+        if (data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10) return i;
+    }
+    return -1;
+}
+
+string header_value(binary data, int end, string wanted) {
+    if (end < 0) return "";
+    string headers = decode_utf8(data[:end]);
+    for (string line : strings.split(headers, "\r\n")) {
+        int colon = str_find(line, ":");
+        if (colon < 0) continue;
+        if (lower(strings.trim(line[:colon])) == lower(wanted)) {
+            return strings.trim(line[colon + 1:]);
+        }
+    }
+    return "";
+}
+
+int content_length(binary data, int end) {
+    string value = header_value(data, end, "content-length");
+    if (value == "") return 0;
+    return parse_int(value) catch -1;
+}
+
+string request_method(binary data, int end) {
+    if (end < 0) return "";
+    string headers = decode_utf8(data[:end]);
+    string[] parts = strings.split(strings.split(headers, "\r\n")[0], " ");
+    return parts.len > 0 ? parts[0] : "";
+}
+
+string request_target(binary data, int end) {
+    if (end < 0) return "";
+    string headers = decode_utf8(data[:end]);
+    string[] parts = strings.split(strings.split(headers, "\r\n")[0], " ");
+    return parts.len > 1 ? parts[1] : "";
+}
+
+test "HTTP helpers handle short and malformed requests" {
+    assert(header_end(binary("POST")) == -1);
+    binary request = binary("POST /v1/metrics HTTP/1.1\r\nContent-Length: 2\r\nX-Test: yes\r\n\r\n{}");
+    int end = header_end(request);
+    assert(end > 0);
+    assert(content_length(request, end) == 2);
+    assert(request_method(request, end) == "POST");
+    assert(request_target(request, end) == "/v1/metrics");
+    assert(header_value(request, end, "x-test") == "yes");
+    binary invalid = binary("POST /v1/logs HTTP/1.1\r\nContent-Length: nope\r\n\r\n{}");
+    assert(content_length(invalid, header_end(invalid)) == -1);
+}
+
+test "nested spans and metric points are captured" {
+    CaptureSession s = CaptureSession{};
+    string spans = "{\"resourceSpans\":[{\"scopeSpans\":[{\"spans\":[" +
+        "{\"traceId\":\"trace-a\",\"spanId\":\"root\",\"name\":\"root\",\"startTimeUnixNano\":\"100\",\"endTimeUnixNano\":\"200\",\"status\":{\"code\":1}}," +
+        "{\"traceId\":\"trace-a\",\"spanId\":\"child\",\"parentSpanId\":\"root\",\"name\":\"child\",\"startTimeUnixNano\":\"120\",\"endTimeUnixNano\":\"180\"}" +
+        "]}]}]}";
+    assert(record_payload(s, spans));
+    assert(s.traces.len == 2);
+    assert(s.traces[0].depth == 0);
+    assert(s.traces[1].depth == 1);
+    assert(s.traces[1].duration_ns == 60);
+
+    string metrics = "{\"resourceMetrics\":[{\"scopeMetrics\":[{\"metrics\":[{" +
+        "\"name\":\"latency\",\"unit\":\"ms\",\"gauge\":{\"dataPoints\":[" +
+        "{\"timeUnixNano\":\"1000000000\",\"asInt\":\"5\"}," +
+        "{\"timeUnixNano\":\"2000000000\",\"asDouble\":\"2.5\"}" +
+        "]}}]}]}]}";
+    assert(record_payload(s, metrics));
+    assert(s.metrics.len == 2);
+    assert(s.metric_history["latency"].len == 2);
+    assert(s.metric_info["latency"].unit == "ms");
+    assert(abs(s.metric_info["latency"].mean - 3.75) < 0.001);
+    assert(s.metric_info["latency"].rate_per_second > 0.0);
+    s.clear();
+    assert(s.traces.len == 0 && s.metrics.len == 0 && s.metric_history.len == 0);
+}
+
+test "log values and nanosecond timestamps" {
+    CaptureSession s = CaptureSession{};
+    string logs = "{\"resourceLogs\":[{\"scopeLogs\":[{\"logRecords\":[" +
+        "{\"severityText\":\"INFO\",\"body\":{\"stringValue\":\"hello\"}," +
+        "\"timeUnixNano\":\"1700000000123456789\",\"traceId\":\"trace-a\",\"spanId\":\"span-a\"}," +
+        "{\"severityNumber\":17,\"body\":{\"boolValue\":true},\"timeUnixNano\":\"1700000000123456789\"}" +
+        "]}]}]}";
+    assert(record_payload(s, logs));
+    assert(s.logs.len == 2);
+    assert(s.logs[0].body == "hello");
+    assert(s.logs[0].time_ns == 1700000000123456789);
+    assert(s.logs[1].severity == "17");
+    assert(s.logs[1].body == "true");
+    assert(format_time_ns(s.logs[0].time_text).len == 12);
+    s.clear();
+}
+
+test "invalid payloads and history bounds" {
+    CaptureSession s = CaptureSession{};
+    assert(!record_payload(s, "not json"));
+    assert(!record_payload(s, "null"));
+    assert(record_payload(s, "{resourceSpans:[]}"));
+    assert(record_payload(s, "{\"resourceSpans\":[42,null]}"));
+    assert(record_payload(s, "{\"resourceMetrics\":[{\"scopeMetrics\":[{\"metrics\":[{\"name\":\"bad\",\"gauge\":42}]}]}]}"));
+    assert(s.traces.len == 0);
+    assert(s.metrics.len == 0);
+    for (int i : 0..MAX_HISTORY + 10) {
+        s.add_metric(MetricRow{.name = "bounded", .number_value = float(i), .timestamp_ns = i * 1000000});
+    }
+    assert(s.metrics.len == MAX_HISTORY + 10);
+    assert(s.metric_history["bounded"].len == MAX_HISTORY);
+    assert(s.metric_info["bounded"].data_points_count == MAX_HISTORY);
+    s.clear();
+}
+
+test "metric timestamps tolerate zero and out-of-order samples" {
+    CaptureSession s = CaptureSession{};
+    s.add_metric(MetricRow{.name = "ordered", .number_value = 1.0, .timestamp_ns = 0});
+    s.add_metric(MetricRow{.name = "ordered", .number_value = 2.0, .timestamp_ns = 2000000000});
+    s.add_metric(MetricRow{.name = "ordered", .number_value = 3.0, .timestamp_ns = 1000000000});
+    assert(s.first_timestamps["ordered"] == 1000000000);
+    assert(s.last_timestamps["ordered"] == 2000000000);
+    assert(s.metric_info["ordered"].rate_per_second > 0.0);
+    s.clear();
+}
