@@ -1,0 +1,516 @@
+// OTEL Watcher - a local OTLP/HTTP receiver and UI viewer.
+// Run from the repository root: loki apps/otel_watcher
+// Listen: 127.0.0.1:4318/v1/{traces,metrics,logs}
+
+import "loki:net";
+import "loki:ui";
+import "loki:ui_sdl";
+import "loki:ui_themes";
+import "std:art/font";
+import "core.loki";
+
+class Client {
+    net.Connection connection;
+    binary data;
+}
+
+const int PORT = 4318;
+net.Listener listener = null;
+Client[] clients;
+core.CaptureSession session = core.CaptureSession{};
+
+ui.Context ctx;
+ui_sdl.HostSync host = ui_sdl.HostSync{};
+Event ev = {};
+int active_tab = 0;
+int metric_view = 0;
+int selected_metric = 0;
+bool paused = false;
+string listener_status = "Starting...";
+
+string[] TAB_NAMES = ["Traces", "Metrics", "Logs", "Events"];
+string[] VIEW_NAMES = ["Sparkline", "Line", "Bars", "Gauge", "Histogram", "Heatmap"];
+
+void start_listener() {
+    if (listener != null) return;
+    net.Listener next = net.listen("127.0.0.1", PORT) catch (e) {
+        listener_status = "Cannot listen: " + e.message;
+        session.add_event(listener_status);
+        return;
+    };
+    listener = next;
+    listener_status = format("Listening on 127.0.0.1:{}", PORT);
+    session.add_event(listener_status);
+}
+
+void respond(Client client, int status, string reason, string body) {
+    string response = format(
+        "HTTP/1.1 {} {}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",
+        status, reason, body.len, body);
+    client.connection.write(binary(response)) catch (e) {};
+    client.connection.close();
+}
+
+bool known_target(string target) {
+    int query = str_find(target, "?");
+    if (query >= 0) target = target[:query];
+    return target == "/v1/traces" || target == "/v1/metrics" || target == "/v1/logs";
+}
+
+bool serve_client(Client client) {
+    bool eof = false;
+    while (client.connection.ready(0)) {
+        binary chunk = client.connection.read(65536) catch (e) {
+            client.connection.close();
+            return false;
+        };
+        if (chunk.len == 0) {
+            eof = true;
+            break;
+        }
+        client.data = client.data + chunk;
+        if (client.data.len > core.MAX_BODY_BYTES + 65536) {
+            respond(client, 413, "Payload Too Large", "{\"error\":\"body too large\"}");
+            return false;
+        }
+    }
+
+    int end = core.header_end(client.data);
+    if (end < 0) {
+        if (eof) {
+            respond(client, 400, "Bad Request", "{\"error\":\"incomplete HTTP headers\"}");
+            return false;
+        }
+        return true;
+    }
+
+    string method = core.request_method(client.data, end);
+    string target = core.request_target(client.data, end);
+    if (method != "POST") {
+        respond(client, 405, "Method Not Allowed", "{\"error\":\"POST required\"}");
+        return false;
+    }
+    if (!known_target(target)) {
+        respond(client, 404, "Not Found", "{\"error\":\"unknown OTLP endpoint\"}");
+        return false;
+    }
+    if (core.header_value(client.data, end, "content-length") == "") {
+        respond(client, 411, "Length Required", "{\"error\":\"Content-Length required\"}");
+        return false;
+    }
+    int length = core.content_length(client.data, end);
+    if (length < 0) {
+        respond(client, 400, "Bad Request", "{\"error\":\"invalid Content-Length\"}");
+        return false;
+    }
+    if (length > core.MAX_BODY_BYTES) {
+        respond(client, 413, "Payload Too Large", "{\"error\":\"body too large\"}");
+        return false;
+    }
+
+    int body_start = end + 4;
+    if (client.data.len < body_start + length) {
+        if (eof) {
+            respond(client, 400, "Bad Request", "{\"error\":\"incomplete HTTP body\"}");
+            return false;
+        }
+        return true;
+    }
+    if (length == 0) {
+        respond(client, 400, "Bad Request", "{\"error\":\"empty OTLP payload\"}");
+        return false;
+    }
+
+    string body = decode_utf8(client.data[body_start:body_start + length]);
+    if (core.record_payload(session, body)) respond(client, 200, "OK", "{}");
+    else respond(client, 400, "Bad Request", "{\"error\":\"invalid OTLP JSON\"}");
+    return false;
+}
+
+void accept_clients() {
+    if (listener == null) return;
+    while (listener.ready(0)) {
+        net.Connection connection = listener.accept() catch null;
+        if (connection == null) break;
+        connection.timeout = 1000;
+        clients.push(Client{.connection = connection, .data = binary("")});
+        session.add_event("HTTP connection accepted");
+    }
+    for (int i = clients.len - 1; i >= 0; i--) {
+        if (!serve_client(clients[i])) clients.remove(i);
+    }
+}
+
+void turn_server() {
+    if (!paused) accept_clients();
+}
+
+bool! init() {
+    try window_open("OTEL Watcher", 1200, 760);
+    ctx = ui.create(ui_sdl.renderer_2d(font.face(15)), ui_themes.modern_painter(), ui_themes.adwaita_dark());
+    start_listener();
+    return true;
+}
+
+string trace_indent(core.TraceRow row) {
+    string out = "";
+    for (int d = 0; d < row.depth && d < 8; d++) out += "  ";
+    return out;
+}
+
+ui.Color trace_color(core.TraceRow row) {
+    string status = lower(row.status);
+    if (row.status == "2" || status == "error") return ctx.theme.danger;
+    if (row.status == "1" || status == "ok") return ctx.theme.success;
+    return ctx.theme.accent;
+}
+
+void draw_trace_gantt(int first) {
+    int count = session.traces.len - first;
+    int earliest = 0;
+    int latest = 0;
+    bool have_time = false;
+    for (int i = first; i < session.traces.len; i++) {
+        core.TraceRow row = session.traces[i];
+        if (row.start_ns > 0 && (!have_time || row.start_ns < earliest)) {
+            earliest = row.start_ns;
+            have_time = true;
+        }
+        if (row.end_ns > latest) latest = row.end_ns;
+    }
+    int total = have_time && latest > earliest ? latest - earliest : 1;
+    float row_h = 32.0;
+    float canvas_h = max(150.0, 42.0 + float(count) * row_h);
+    ui.Rect g = ctx.canvas(canvas_h, true);
+    ctx.active_buf.push_clip(g.inset(2.0));
+
+    float label_w = min(300.0, max(g.w * 0.38, 120.0));
+    float timeline_x = g.x + label_w + 12.0;
+    float timeline_w = max(g.x + g.w - 12.0 - timeline_x, 1.0);
+    ctx.active_buf.draw_text("Span", g.x + 8.0, g.y + 8.0, ctx.theme.text_muted);
+    ctx.active_buf.draw_text("Timing (start and duration)", timeline_x, g.y + 8.0, ctx.theme.text_muted);
+    for (int grid = 0; grid <= 4; grid++) {
+        float x = timeline_x + timeline_w * float(grid) / 4.0;
+        ctx.active_buf.draw_line(x, g.y + 28.0, x, g.y + canvas_h - 8.0,
+            ui.with_alpha(ctx.theme.border, 100));
+    }
+
+    for (int i = first; i < session.traces.len; i++) {
+        core.TraceRow row = session.traces[i];
+        int visible_index = i - first;
+        float y = g.y + 34.0 + float(visible_index) * row_h;
+        if (visible_index % 2 == 1) {
+            ctx.active_buf.fill_rect(ui.rect(g.x + 2.0, y - 2.0, g.w - 4.0, row_h),
+                ui.with_alpha(ctx.theme.surface, 70));
+        }
+        ctx.active_buf.push_clip(ui.rect(g.x + 4.0, y - 2.0, label_w - 8.0, row_h));
+        ctx.active_buf.draw_text(trace_indent(row) + row.name, g.x + 8.0, y + 2.0, ctx.theme.text);
+        string detail = format("{:.3f} ms  status {}", float(row.duration_ns) / 1000000.0, row.status);
+        ctx.active_buf.draw_text(detail, g.x + 8.0, y + 17.0, ctx.theme.text_muted);
+        ctx.active_buf.pop_clip();
+
+        if (have_time && row.start_ns > 0 && row.end_ns > row.start_ns) {
+            float start_ratio = clamp(float(row.start_ns - earliest) / float(total), 0.0, 1.0);
+            float end_ratio = clamp(float(row.end_ns - earliest) / float(total), 0.0, 1.0);
+            float bar_x = timeline_x + start_ratio * timeline_w;
+            float bar_w = max((end_ratio - start_ratio) * timeline_w, 2.0);
+            bar_w = min(bar_w, timeline_x + timeline_w - bar_x);
+            ui.Rect bar = ui.rect(bar_x, y + 7.0, max(bar_w, 1.0), 14.0);
+            ctx.active_buf.fill_rounded_rect(bar, 4.0, trace_color(row));
+            if (bar.w > 70.0) {
+                ctx.active_buf.push_clip(bar);
+                ctx.active_buf.draw_text(format("{:.3f} ms", float(row.duration_ns) / 1000000.0),
+                    bar.x + 4.0, bar.y + 1.0, ctx.theme.text_on_accent);
+                ctx.active_buf.pop_clip();
+            }
+        } else {
+            string missing = row.start_ns > 0 ? "active / no end" : "no timing";
+            ctx.active_buf.draw_text(missing, timeline_x, y + 8.0, ctx.theme.text_muted);
+        }
+    }
+    ctx.active_buf.pop_clip();
+}
+
+void draw_traces() {
+    if (session.traces.len == 0) {
+        ctx.muted_label("No spans received yet. POST OTLP JSON to /v1/traces.");
+        return;
+    }
+    int first = session.traces.len > 100 ? session.traces.len - 100 : 0;
+    if (first > 0) {
+        ctx.muted_label(format("Showing latest {} of {} spans", session.traces.len - first, session.traces.len));
+    }
+    draw_trace_gantt(first);
+}
+
+void draw_logs() {
+    if (session.logs.len == 0) {
+        ctx.muted_label("No logs received yet. POST OTLP JSON to /v1/logs.");
+        return;
+    }
+    ctx.begin_table("logs", ["Time", "Severity", "Body", "Trace"], [110.0, 80.0, 0.0, 100.0], 500);
+    for (int i, core.LogRow row : session.logs) {
+        ctx.table_row(format("log-{}", i), [
+            core.format_time_ns(row.time_text), row.severity, row.body, core.short_id(row.trace_id),
+        ]);
+    }
+    ctx.end_table();
+}
+
+void draw_events() {
+    if (session.events.len == 0) {
+        ctx.muted_label("No receiver events yet.");
+        return;
+    }
+    ctx.begin_panel("events", "Received events (newest first)", 500, true);
+    for (int i = session.events.len - 1; i >= 0; i--) {
+        ctx.muted_label(format("{} {}", i + 1, session.events[i]));
+    }
+    ctx.end_panel();
+}
+
+struct ValueRange {
+    float low;
+    float high;
+}
+
+ValueRange range_of(float[] values, int first) {
+    ValueRange out = ValueRange{.low = values[first], .high = values[first]};
+    for (int i = first; i < values.len; i++) {
+        out.low = min(out.low, values[i]);
+        out.high = max(out.high, values[i]);
+    }
+    return out;
+}
+
+void draw_line_chart(ui.Rect r, float[] values, bool sparkline) {
+    int first = values.len > 60 ? values.len - 60 : 0;
+    int count = values.len - first;
+    ValueRange range = range_of(values, first);
+    float low = range.low;
+    float high = range.high;
+    if (high == low) high = low + 1.0;
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 48.0, 1.0));
+    ctx.active_buf.draw_text(format("{} points  min {:.3f}  max {:.3f}", count, low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+    if (!sparkline) {
+        for (int i = 0; i <= 4; i++) {
+            float y = chart.y + chart.h * float(i) / 4.0;
+            ctx.active_buf.draw_line(chart.x, y, chart.x + chart.w, y, ui.with_alpha(ctx.theme.border, 100));
+        }
+    }
+    if (count == 1) {
+        float y = chart.y + chart.h * 0.5;
+        ctx.active_buf.fill_circle(chart.x + chart.w * 0.5, y, 4.0, ctx.theme.accent);
+        return;
+    }
+    for (int i = 1; i < count; i++) {
+        float x0 = chart.x + float(i - 1) / float(count - 1) * chart.w;
+        float x1 = chart.x + float(i) / float(count - 1) * chart.w;
+        float y0 = chart.y + chart.h - (values[first + i - 1] - low) / (high - low) * chart.h;
+        float y1 = chart.y + chart.h - (values[first + i] - low) / (high - low) * chart.h;
+        ctx.active_buf.draw_line(x0, y0, x1, y1, ctx.theme.accent);
+        if (!sparkline) ctx.active_buf.fill_circle(x1, y1, 2.0, ctx.theme.accent);
+    }
+}
+
+void draw_bars(ui.Rect r, float[] values) {
+    int first = values.len > 24 ? values.len - 24 : 0;
+    int count = values.len - first;
+    ValueRange range = range_of(values, first);
+    float low = min(range.low, 0.0);
+    float high = max(range.high, 0.0);
+    if (high == low) high = low + 1.0;
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 48.0, 1.0));
+    float zero_y = chart.y + chart.h - (0.0 - low) / (high - low) * chart.h;
+    ctx.active_buf.draw_line(chart.x, zero_y, chart.x + chart.w, zero_y, ctx.theme.border);
+    float slot = chart.w / float(count);
+    for (int i = 0; i < count; i++) {
+        float value = values[first + i];
+        float y = chart.y + chart.h - (value - low) / (high - low) * chart.h;
+        float top = min(y, zero_y);
+        float height = max(abs(y - zero_y), 1.0);
+        ctx.active_buf.fill_rect(ui.rect(chart.x + float(i) * slot + 1.0, top,
+            max(slot - 2.0, 1.0), height), ctx.theme.accent);
+    }
+    ctx.active_buf.draw_text(format("latest {:.3f}  range {:.3f}..{:.3f}", values[values.len - 1], low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+}
+
+void draw_gauge(ui.Rect r, float[] values) {
+    ValueRange range = range_of(values, 0);
+    float current = values[values.len - 1];
+    float low = range.low;
+    float high = range.high;
+    if (high == low) high = low + 1.0;
+    float ratio = clamp((current - low) / (high - low), 0.0, 1.0);
+    ui.Rect track = ui.rect(r.x + 24.0, r.y + r.h * 0.5, max(r.w - 48.0, 1.0), 24.0);
+    ctx.active_buf.draw_text(format("current {:.3f}", current), r.x + 24.0, r.y + 20.0, ctx.theme.text);
+    ctx.active_buf.fill_rounded_rect(track, 8.0, ctx.theme.surface);
+    ctx.active_buf.fill_rounded_rect(ui.rect(track.x, track.y, track.w * ratio, track.h), 8.0, ctx.theme.accent);
+    ctx.active_buf.stroke_rounded_rect(track, 8.0, ctx.theme.border, 1.0);
+    ctx.active_buf.draw_text(format("min {:.3f}", low), track.x, track.y + 34.0, ctx.theme.text_muted);
+    ctx.active_buf.draw_text(format("max {:.3f}", high), track.x + track.w - 100.0, track.y + 34.0, ctx.theme.text_muted);
+}
+
+void draw_histogram(ui.Rect r, float[] values) {
+    const int BIN_COUNT = 12;
+    int[] counts = make(int[], BIN_COUNT);
+    ValueRange range = range_of(values, 0);
+    float low = range.low;
+    float high = range.high;
+    float width = high - low;
+    if (width == 0.0) {
+        counts[0] = values.len;
+        width = 1.0;
+    } else {
+        for (float value : values) {
+            int bin = int((value - low) / width * float(BIN_COUNT));
+            bin = imin(imax(bin, 0), BIN_COUNT - 1);
+            counts[bin]++;
+        }
+    }
+    int max_count = 1;
+    for (int count : counts) max_count = imax(max_count, count);
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 58.0, 1.0));
+    float slot = chart.w / float(BIN_COUNT);
+    for (int i = 0; i < BIN_COUNT; i++) {
+        float height = float(counts[i]) / float(max_count) * chart.h;
+        ctx.active_buf.fill_rect(ui.rect(chart.x + float(i) * slot + 1.0,
+            chart.y + chart.h - height, max(slot - 2.0, 1.0), height), ctx.theme.accent);
+    }
+    ctx.active_buf.draw_text(format("{} samples  {:.3f} .. {:.3f}", values.len, low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+}
+
+void draw_heatmap(ui.Rect r, float[] values) {
+    const int COLS = 12;
+    int rows = (values.len + COLS - 1) / COLS;
+    ValueRange range = range_of(values, 0);
+    float low = range.low;
+    float high = range.high;
+    if (high == low) high = low + 1.0;
+    ui.Rect chart = ui.rect(r.x + 12.0, r.y + 34.0, max(r.w - 24.0, 1.0), max(r.h - 48.0, 1.0));
+    float cell_w = chart.w / float(COLS);
+    float cell_h = min(28.0, chart.h / float(rows));
+    for (int i = 0; i < values.len; i++) {
+        int col = i % COLS;
+        int row = i / COLS;
+        float ratio = clamp((values[i] - low) / (high - low), 0.0, 1.0);
+        ui.Color color = ui.lerp_color(ctx.theme.surface, ctx.theme.accent, ratio);
+        ui.Rect cell = ui.rect(chart.x + float(col) * cell_w + 1.0,
+            chart.y + float(row) * cell_h + 1.0, max(cell_w - 2.0, 1.0), max(cell_h - 2.0, 1.0));
+        ctx.active_buf.fill_rect(cell, color);
+        if (cell_w > 42.0 && cell_h > 18.0) {
+            ctx.active_buf.draw_text(format("{:.1f}", values[i]), cell.x + 3.0, cell.y + 3.0, ctx.theme.text);
+        }
+    }
+    ctx.active_buf.draw_text(format("{} samples  low {:.3f}  high {:.3f}", values.len, low, high),
+        r.x + 12.0, r.y + 8.0, ctx.theme.text_muted);
+}
+
+void draw_metric_chart(ui.Rect r, float[] values, int mode) {
+    if (values.len == 0) {
+        ctx.active_buf.draw_text("No samples for this metric", r.x + 12.0, r.y + 12.0, ctx.theme.text_muted);
+        return;
+    }
+    ctx.active_buf.push_clip(r.inset(2.0));
+    switch (mode) {
+        case 0: draw_line_chart(r, values, true);
+        case 1: draw_line_chart(r, values, false);
+        case 2: draw_bars(r, values);
+        case 3: draw_gauge(r, values);
+        case 4: draw_histogram(r, values);
+        case 5: draw_heatmap(r, values);
+        default: draw_line_chart(r, values, false);
+    }
+    ctx.active_buf.pop_clip();
+}
+
+void draw_metrics() {
+    string[] names = session.metric_names();
+    if (names.len == 0) {
+        ctx.muted_label("No metrics received yet. POST OTLP JSON to /v1/metrics.");
+        return;
+    }
+    selected_metric = imin(imax(selected_metric, 0), names.len - 1);
+    ctx.row([0.0, 180.0]);
+    ctx.label("Metric");
+    selected_metric = ctx.dropdown("metric_select", names, selected_metric);
+    ctx.reset_row();
+    ctx.row([0.0, 180.0]);
+    ctx.label("Visualization");
+    metric_view = ctx.dropdown("metric_view", VIEW_NAMES, metric_view);
+    ctx.reset_row();
+
+    string name = names[selected_metric];
+    float[] values = session.metric_history.get(name, []);
+    if (session.metric_info.has(name)) {
+        core.MetricInfo info = session.metric_info[name];
+        ctx.muted_label(format("{}  {}/s  mean {:.3f}  stddev {:.3f}  unit {}",
+            info.data_points_count, info.rate_per_second, info.mean, info.stddev, info.unit));
+    }
+    ui.Rect chart = ctx.canvas(340.0, true);
+    draw_metric_chart(chart, values, metric_view);
+    ctx.spacer(6);
+
+    ctx.begin_table("metric_rows", ["Value", "Kind", "Unit", "Time"], [0.0, 110.0, 80.0, 110.0], 160);
+    int first = session.metrics.len > 100 ? session.metrics.len - 100 : 0;
+    for (int i = first; i < session.metrics.len; i++) {
+        core.MetricRow row = session.metrics[i];
+        if (row.name != name) continue;
+        string sample_time = row.timestamp_ns > 0 ? core.format_time_ns(string(row.timestamp_ns)) : "-";
+        ctx.table_row(format("metric-{}", i), [row.value, row.instrument, row.unit, sample_time]);
+    }
+    ctx.end_table();
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown && ev.key == .Escape && !ctx.wants_text_input) return false;
+        if (ev.type == .KeyDown && ev.key == .R && listener == null) start_listener();
+        ui_sdl.feed_event(ctx, ev);
+    }
+    turn_server();
+
+    ui.Color bg = ctx.theme.bg;
+    set_color(int(bg.r), int(bg.g), int(bg.b), 255);
+    clear();
+    ctx.begin(float(window_width()), float(window_height()), dt);
+    float window_w = max(float(window_width()) - 36.0, 320.0);
+    float window_h = max(float(window_height()) - 36.0, 240.0);
+    if (ctx.begin_window("watcher", "OTEL Watcher", ui.rect(18, 18, window_w, window_h))) {
+        ctx.row([0.0, 110.0, 110.0, 100.0]);
+        ctx.label(paused ? "Paused - receiver suspended" : listener_status);
+        ctx.badge(format("{} traces", session.traces.len), session.traces.len > 0 ? .Success : .Secondary);
+        ctx.badge(format("{} metrics", session.metrics.len), session.metrics.len > 0 ? .Success : .Secondary);
+        ctx.badge(format("{} logs", session.logs.len), session.logs.len > 0 ? .Success : .Secondary);
+        ctx.reset_row();
+
+        active_tab = ctx.tabs("signal_tabs", TAB_NAMES, active_tab);
+        ctx.spacer(6);
+        switch (active_tab) {
+            case 0: draw_traces();
+            case 1: draw_metrics();
+            case 2: draw_logs();
+            case 3: draw_events();
+        }
+        ctx.spacer(6);
+        ctx.row([110.0, 90.0, 0.0]);
+        paused = ctx.toggle("Pause capture", paused);
+        if (ctx.button("Clear", .Ghost)) session.clear();
+        if (listener == null && ctx.button("Listen", .Primary)) start_listener();
+        ctx.reset_row();
+        ctx.end_window();
+    }
+    ctx.end();
+    host.sync(ctx);
+    present();
+    return true;
+}
+
+void shutdown() {
+    for (Client client : clients) client.connection.close();
+    if (listener != null) listener.close();
+}

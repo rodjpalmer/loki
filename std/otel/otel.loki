@@ -1,0 +1,708 @@
+// std:otel - opt-in OpenTelemetry tracing with OTLP/HTTP JSON export.
+//
+//     import "std:otel/otel";
+//     otel.configure(otel.from_env("My App"));
+//     otel.Tracer tr = otel.tracer("My App");
+//     otel.Span work = tr.start("region.build");
+//     // pass work.context() to another function or MessageQueue worker
+//     tr.end(work, otel.Status.Ok);
+//     otel.flush();
+
+import "loki:http";
+import "loki:json";
+import "loki:sys";
+import "loki:time";
+import "loki:uuid";
+import "std:strings";
+
+enum Status { Unset, Ok, Error }
+enum LogSeverity { Unset, Trace, Debug, Info, Warn, Error, Fatal }
+enum ExportKind { Traces, Metrics, Logs }
+
+class CounterPoint {
+    string name;
+    map[string]string attributes;
+    int value;
+
+    void add(int amount) {
+        value += amount;
+    }
+}
+
+class Counter {
+    string name;
+    map[string]string attributes;
+    int value;
+
+    void add(int amount = 1) {
+        if (amount <= 0) return;
+        value += amount;
+        _counter_add(name, attributes, amount);
+    }
+}
+
+struct TraceContext {
+    string trace_id;
+    string span_id;
+}
+
+struct Config {
+    bool enabled;
+    bool console_export;
+    string endpoint;
+    string service_name;
+    map[string]string headers;
+    map[string]string resource;
+    int timeout_ms;
+    int batch_size;
+    int queue_size;
+}
+
+class Span {
+    string trace_id;
+    string span_id;
+    string parent_span_id;
+    string name;
+    int start_ns;
+    int end_ns;
+    Status status;
+    string status_message;
+    Any[] attributes;
+    bool ended;
+
+    TraceContext context() {
+        return TraceContext{.trace_id = trace_id, .span_id = span_id};
+    }
+    void set_string(string key, string value) {
+        attributes.push(_attribute_string(key, value));
+    }
+    void set_int(string key, int value) {
+        attributes.push(_attribute_int(key, value));
+    }
+    void set_float(string key, float value) {
+        attributes.push(_attribute_float(key, value));
+    }
+    void set_bool(string key, bool value) {
+        attributes.push(_attribute_bool(key, value));
+    }
+}
+
+class Tracer {
+    string name;
+
+    Span start(string span_name) {
+        TraceContext parent = TraceContext{.trace_id = "", .span_id = ""};
+        return _start_span(name + ":" + span_name, parent);
+    }
+    Span start_child(string span_name, TraceContext parent) {
+        return _start_span(name + ":" + span_name, parent);
+    }
+    void end(Span span, Status status = Status.Unset, string message = "") {
+        end_span(span, status, message);
+    }
+}
+
+Config _config;
+MessageQueue _export_queue = null;
+Any[] _pending;
+int _dropped;
+CounterPoint[] _counter_points;
+Any[] _pending_logs;
+int _counter_version;
+int _last_counter_export;
+
+struct ExportMessage {
+    string payload;
+    ExportKind kind;
+}
+
+string _trace_id() {
+    string text = strings.replace(uuid.v7().to_string(), "-", "");
+    return text.len >= 32 ? text[:32] : text;
+}
+
+string _span_id() {
+    string text = strings.replace(uuid.v7().to_string(), "-", "");
+    return text.len >= 16 ? text[:16] : text;
+}
+
+int _now_ns() {
+    time.DateTime now = time.now_utc();
+    return now.unix() * 1000000000 + now.nano;
+}
+
+string _trim(string s) {
+    return strings.trim(s);
+}
+
+map[string]string _pairs(string text) {
+    map[string]string out = {};
+    if (_trim(text) == "") return out;
+    for (string part : strings.split(text, ",")) {
+        int eq = str_find(part, "=");
+        if (eq > 0) {
+            string key = _trim(part[:eq]);
+            string value = _trim(part[eq + 1:]);
+            if (key != "") out[key] = value;
+        }
+    }
+    return out;
+}
+
+string _traces_url(string endpoint) {
+    endpoint = _trim(endpoint);
+    if (endpoint == "") return "";
+    if (strings.ends_with(endpoint, "/v1/traces")) return endpoint;
+    if (strings.ends_with(endpoint, "/")) return endpoint + "v1/traces";
+    return endpoint + "/v1/traces";
+}
+
+string _metrics_url(string endpoint) {
+    endpoint = _trim(endpoint);
+    if (endpoint == "") return "";
+    if (strings.ends_with(endpoint, "/v1/metrics")) return endpoint;
+    if (strings.ends_with(endpoint, "/v1/traces")) endpoint = endpoint[:endpoint.len - 10];
+    if (strings.ends_with(endpoint, "/")) return endpoint + "v1/metrics";
+    return endpoint + "/v1/metrics";
+}
+
+string _logs_url(string endpoint) {
+    endpoint = _trim(endpoint);
+    if (endpoint == "") return "";
+    if (strings.ends_with(endpoint, "/v1/logs")) return endpoint;
+    if (strings.ends_with(endpoint, "/v1/traces")) endpoint = endpoint[:endpoint.len - 10];
+    if (strings.ends_with(endpoint, "/v1/metrics")) endpoint = endpoint[:endpoint.len - 11];
+    if (strings.ends_with(endpoint, "/")) return endpoint + "v1/logs";
+    return endpoint + "/v1/logs";
+}
+
+Config from_env(string service_name = "") {
+    Config cfg = Config{
+        .enabled = true,
+        .console_export = false,
+        .endpoint = "http://localhost:4318",
+        .service_name = service_name,
+        .headers = {},
+        .resource = {},
+        .timeout_ms = 5000,
+        .batch_size = 64,
+        .queue_size = 256,
+    };
+    if (sys.has_env("OTEL_EXPORTER_OTLP_ENDPOINT")) {
+        string endpoint = sys.env("OTEL_EXPORTER_OTLP_ENDPOINT");
+        if (_trim(endpoint) != "") cfg.endpoint = endpoint;
+    }
+    if (sys.has_env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")) {
+        string endpoint = sys.env("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT");
+        if (_trim(endpoint) != "") cfg.endpoint = endpoint;
+    }
+    if (sys.has_env("OTEL_EXPORTER_OTLP_HEADERS")) {
+        cfg.headers = _pairs(sys.env("OTEL_EXPORTER_OTLP_HEADERS"));
+    }
+    if (sys.has_env("OTEL_RESOURCE_ATTRIBUTES")) {
+        cfg.resource = _pairs(sys.env("OTEL_RESOURCE_ATTRIBUTES"));
+    }
+    if (sys.has_env("OTEL_SERVICE_NAME")) {
+        string name = sys.env("OTEL_SERVICE_NAME");
+        if (_trim(name) != "") cfg.service_name = name;
+    }
+    if (_trim(cfg.service_name) == "") cfg.service_name = "loki";
+    if (sys.has_env("OTEL_SDK_DISABLED")) {
+        string disabled = lower(sys.env("OTEL_SDK_DISABLED"));
+        if (disabled == "true" || disabled == "1") cfg.enabled = false;
+    }
+    if (sys.has_env("OTEL_CONSOLE_EXPORTER")) {
+        string console = lower(sys.env("OTEL_CONSOLE_EXPORTER"));
+        if (console == "true" || console == "1" || console == "console") cfg.console_export = true;
+    }
+    for (string name : ["OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_LOGS_EXPORTER"]) {
+        if (sys.has_env(name) && strings.contains(lower(sys.env(name)), "console")) cfg.console_export = true;
+    }
+    return cfg;
+}
+
+map[string]Any _attribute_string(string key, string value) {
+    map[string]Any nested = {};
+    nested["stringValue"] = value;
+    map[string]Any out = {};
+    out["key"] = key;
+    out["value"] = nested;
+    return out;
+}
+
+map[string]Any _attribute_int(string key, int value) {
+    map[string]Any nested = {};
+    nested["intValue"] = string(value);
+    map[string]Any out = {};
+    out["key"] = key;
+    out["value"] = nested;
+    return out;
+}
+
+map[string]Any _attribute_float(string key, float value) {
+    map[string]Any nested = {};
+    nested["doubleValue"] = value;
+    map[string]Any out = {};
+    out["key"] = key;
+    out["value"] = nested;
+    return out;
+}
+
+map[string]Any _attribute_bool(string key, bool value) {
+    map[string]Any nested = {};
+    nested["boolValue"] = value;
+    map[string]Any out = {};
+    out["key"] = key;
+    out["value"] = nested;
+    return out;
+}
+
+string _console_label(ExportKind kind) {
+    switch (kind) {
+        case ExportKind.Metrics: return "[otel:metrics]";
+        case ExportKind.Logs: return "[otel:logs]";
+        default: return "[otel:traces]";
+    }
+}
+
+void exporter_worker(MessageQueue q, Any state) {
+    Config cfg = Config(state);
+    while (true) {
+        Any item = q.recv();
+        if (item == null) return;
+        ExportMessage message = ExportMessage(item);
+        string url = "";
+        switch (message.kind) {
+            case ExportKind.Metrics: url = _metrics_url(cfg.endpoint);
+            case ExportKind.Logs: url = _logs_url(cfg.endpoint);
+            default: url = _traces_url(cfg.endpoint);
+        }
+        if (cfg.console_export) print(_console_label(message.kind), message.payload);
+        if (url != "") {
+            http.Response response = http.post(url, binary(message.payload), "application/json", cfg.headers, cfg.timeout_ms) catch (e) {
+                continue;
+            };
+        }
+    }
+}
+
+void configure(Config cfg) {
+    if (_export_queue != null) _export_queue.close();
+    _export_queue = null;
+    _pending = [];
+    _counter_points = [];
+    _pending_logs = [];
+    _dropped = 0;
+    _counter_version = 0;
+    _last_counter_export = 0;
+    _config = cfg;
+    if (!cfg.enabled) return;
+    if (!cfg.console_export && _traces_url(cfg.endpoint) == "") return;
+    _export_queue = spawn(exporter_worker, cfg);
+}
+
+Tracer tracer(string name) {
+    return Tracer{.name = name};
+}
+
+bool _same_attributes(map[string]string a, map[string]string b) {
+    if (a.keys().len != b.keys().len) return false;
+    for (string key, string value : a) {
+        if (!b.has(key) || b[key] != value) return false;
+    }
+    return true;
+}
+
+void _counter_add(string name, map[string]string attributes, int amount) {
+    if (amount <= 0) return;
+    _counter_version++;
+    for (CounterPoint point : _counter_points) {
+        if (point.name == name && _same_attributes(point.attributes, attributes)) {
+            point.add(amount);
+            return;
+        }
+    }
+    _counter_points.push(CounterPoint{.name = name, .attributes = attributes, .value = amount});
+}
+
+Counter counter(string name, map[string]string attributes = {}) {
+    return Counter{.name = name, .attributes = attributes, .value = 0};
+}
+
+void counter_add(string name, int amount = 1, map[string]string attributes = {}) {
+    _counter_add(name, attributes, amount);
+}
+
+Span _start_span(string name, TraceContext parent) {
+    string trace_id = parent.trace_id;
+    if (trace_id == "") trace_id = _trace_id();
+    Span span = Span{
+        .trace_id = trace_id,
+        .span_id = _span_id(),
+        .parent_span_id = parent.span_id,
+        .name = name,
+        .start_ns = _now_ns(),
+        .end_ns = 0,
+        .status = Status.Unset,
+        .status_message = "",
+        .attributes = [],
+        .ended = false,
+    };
+    return span;
+}
+
+Span start_span(string name) {
+    return _start_span(name, TraceContext{.trace_id = "", .span_id = ""});
+}
+
+Span start_child_span(string name, TraceContext parent) {
+    return _start_span(name, parent);
+}
+
+TraceContext context(Span span) {
+    return span.context();
+}
+
+map[string]Any _status(Status status, string message) {
+    map[string]Any out = {};
+    switch (status) {
+        case Status.Ok: out["code"] = 1;
+        case Status.Error: out["code"] = 2;
+        default: out["code"] = 0;
+    }
+    if (message != "") out["message"] = message;
+    return out;
+}
+
+int _severity_number(LogSeverity severity) {
+    switch (severity) {
+        case LogSeverity.Trace: return 1;
+        case LogSeverity.Debug: return 5;
+        case LogSeverity.Info: return 9;
+        case LogSeverity.Warn: return 13;
+        case LogSeverity.Error: return 17;
+        case LogSeverity.Fatal: return 21;
+        default: return 0;
+    }
+}
+
+string _severity_text(LogSeverity severity) {
+    switch (severity) {
+        case LogSeverity.Trace: return "TRACE";
+        case LogSeverity.Debug: return "DEBUG";
+        case LogSeverity.Info: return "INFO";
+        case LogSeverity.Warn: return "WARN";
+        case LogSeverity.Error: return "ERROR";
+        case LogSeverity.Fatal: return "FATAL";
+        default: return "UNSPECIFIED";
+    }
+}
+
+map[string]Any _log_payload(string body, LogSeverity severity, TraceContext trace, map[string]string attributes) {
+    map[string]Any out = {};
+    int now = _now_ns();
+    out["timeUnixNano"] = string(now);
+    out["observedTimeUnixNano"] = string(now);
+    out["severityNumber"] = _severity_number(severity);
+    out["severityText"] = _severity_text(severity);
+    map[string]Any body_value = {};
+    body_value["stringValue"] = body;
+    out["body"] = body_value;
+    if (trace.trace_id != "") out["traceId"] = trace.trace_id;
+    if (trace.span_id != "") out["spanId"] = trace.span_id;
+    if (attributes.keys().len > 0) {
+        Any[] log_attributes = [];
+        for (string key, string value : attributes) {
+            log_attributes.push(_attribute_string(key, value));
+        }
+        out["attributes"] = log_attributes;
+    }
+    return out;
+}
+
+void _record_log(string body, LogSeverity severity, TraceContext trace, map[string]string attributes) {
+    _pending_logs.push(_log_payload(body, severity, trace, attributes));
+    if (_pending_logs.len >= _config.batch_size) logs_flush();
+}
+
+void write_log(string body, LogSeverity severity = LogSeverity.Info, map[string]string attributes = {}) {
+    if (!_config.enabled || _export_queue == null) return;
+    _record_log(body, severity, TraceContext{.trace_id = "", .span_id = ""}, attributes);
+}
+
+void write_log_context(string body, TraceContext trace, LogSeverity severity = LogSeverity.Info, map[string]string attributes = {}) {
+    if (!_config.enabled || _export_queue == null) return;
+    _record_log(body, severity, trace, attributes);
+}
+
+void write_log_span(Span span, string body, LogSeverity severity = LogSeverity.Info, map[string]string attributes = {}) {
+    if (!_config.enabled || _export_queue == null) return;
+    _record_log(body, severity, span.context(), attributes);
+}
+
+map[string]Any _span_payload(Span span) {
+    map[string]Any out = {};
+    out["traceId"] = span.trace_id;
+    out["spanId"] = span.span_id;
+    if (span.parent_span_id != "") out["parentSpanId"] = span.parent_span_id;
+    out["name"] = span.name;
+    out["kind"] = 1;
+    out["startTimeUnixNano"] = string(span.start_ns);
+    out["endTimeUnixNano"] = string(span.end_ns);
+    if (span.attributes.len > 0) out["attributes"] = span.attributes;
+    out["status"] = _status(span.status, span.status_message);
+    return out;
+}
+
+map[string]Any _metrics_payload() {
+    Any[] otlp_metrics = [];
+    for (CounterPoint point : _counter_points) {
+        Any[] data_points = [];
+        map[string]Any data_point = {};
+        data_point["timeUnixNano"] = string(_now_ns());
+        data_point["asInt"] = string(point.value);
+        Any[] point_attributes = [];
+        for (string key, string value : point.attributes) {
+            point_attributes.push(_attribute_string(key, value));
+        }
+        if (point_attributes.len > 0) data_point["attributes"] = point_attributes;
+        data_points.push(data_point);
+
+        map[string]Any sum = {};
+        sum["dataPoints"] = data_points;
+        sum["aggregationTemporality"] = 2;
+        sum["isMonotonic"] = true;
+
+        map[string]Any metric = {};
+        metric["name"] = point.name;
+        metric["sum"] = sum;
+        otlp_metrics.push(metric);
+    }
+
+    Any[] resource_attributes = [];
+    resource_attributes.push(_attribute_string("service.name", _config.service_name));
+    for (string key, string value : _config.resource) {
+        resource_attributes.push(_attribute_string(key, value));
+    }
+    map[string]Any resource = {};
+    resource["attributes"] = resource_attributes;
+
+    map[string]Any scope = {};
+    scope["name"] = "loki";
+
+    map[string]Any scope_metrics = {};
+    scope_metrics["scope"] = scope;
+    scope_metrics["metrics"] = otlp_metrics;
+
+    map[string]Any resource_metrics = {};
+    resource_metrics["resource"] = resource;
+    resource_metrics["scopeMetrics"] = [scope_metrics];
+
+    map[string]Any payload = {};
+    payload["resourceMetrics"] = [resource_metrics];
+    return payload;
+}
+
+map[string]Any _logs_payload() {
+    Any[] resource_attributes = [];
+    resource_attributes.push(_attribute_string("service.name", _config.service_name));
+    for (string key, string value : _config.resource) {
+        resource_attributes.push(_attribute_string(key, value));
+    }
+    map[string]Any resource = {};
+    resource["attributes"] = resource_attributes;
+
+    map[string]Any scope = {};
+    scope["name"] = "loki";
+
+    map[string]Any scope_logs = {};
+    scope_logs["scope"] = scope;
+    scope_logs["logRecords"] = _pending_logs;
+
+    map[string]Any resource_logs = {};
+    resource_logs["resource"] = resource;
+    resource_logs["scopeLogs"] = [scope_logs];
+
+    map[string]Any payload = {};
+    payload["resourceLogs"] = [resource_logs];
+    return payload;
+}
+
+void logs_flush() {
+    if (_pending_logs.len == 0 || !_config.enabled || _export_queue == null) return;
+    map[string]Any payload = _logs_payload();
+    _pending_logs = [];
+    _export_queue.send(ExportMessage{.payload = json.encode(payload), .kind = ExportKind.Logs});
+}
+
+void metrics_flush() {
+    if (_counter_points.len == 0 || !_config.enabled || _export_queue == null) return;
+    if (_counter_version == _last_counter_export) return;
+    map[string]Any payload = _metrics_payload();
+    _last_counter_export = _counter_version;
+    _export_queue.send(ExportMessage{.payload = json.encode(payload), .kind = ExportKind.Metrics});
+}
+
+void flush() {
+    if (_config.enabled && _export_queue != null) {
+        if (_pending.len > 0) {
+            _flush_traces();
+        }
+        if (_counter_points.len > 0) {
+            metrics_flush();
+        }
+        if (_pending_logs.len > 0) {
+            logs_flush();
+        }
+    }
+}
+
+void _flush_traces() {
+    Any[] spans = _pending;
+    _pending = [];
+
+    Any[] resource_attributes = [];
+    resource_attributes.push(_attribute_string("service.name", _config.service_name));
+    for (string key, string value : _config.resource) {
+        resource_attributes.push(_attribute_string(key, value));
+    }
+
+    map[string]Any resource = {};
+    resource["attributes"] = resource_attributes;
+
+    map[string]Any scope = {};
+    scope["name"] = "loki";
+
+    map[string]Any scope_span = {};
+    scope_span["scope"] = scope;
+    scope_span["spans"] = spans;
+
+    map[string]Any resource_span = {};
+    resource_span["resource"] = resource;
+    resource_span["scopeSpans"] = [scope_span];
+
+    map[string]Any payload = {};
+    payload["resourceSpans"] = [resource_span];
+    _export_queue.send(ExportMessage{.payload = json.encode(payload), .kind = ExportKind.Traces});
+}
+
+void end_span(Span span, Status status = Status.Unset, string message = "") {
+    if (span == null || span.ended) return;
+    span.end_ns = _now_ns();
+    span.status = status;
+    span.status_message = message;
+    span.ended = true;
+    _pending.push(_span_payload(span));
+    if (_pending.len >= _config.batch_size) flush();
+    else if (_pending.len > _config.queue_size) {
+        _pending.remove(0);
+        _dropped++;
+    }
+}
+
+void record_error(Span span, string message) {
+    end_span(span, Status.Error, message);
+}
+
+int dropped() { return _dropped; }
+
+void shutdown() {
+    flush();
+    _counter_points = [];
+    _pending = [];
+    _pending_logs = [];
+    sleep(500);
+    if (_export_queue != null) _export_queue.close();
+    _export_queue = null;
+}
+
+test "trace and span IDs" {
+    string trace = _trace_id();
+    string span = _span_id();
+    assert(trace.len == 32);
+    assert(span.len == 16);
+    assert(trace != _trace_id());
+}
+
+test "trace context and payload" {
+    configure(from_env("otel-test"));
+    Span root = start_span("test.root");
+    root.set_string("answer", "42");
+    root.set_int("count", 3);
+    root.set_bool("ok", true);
+    TraceContext parent = context(root);
+    Span child = start_child_span("test.child", parent);
+    assert(child.trace_id == parent.trace_id);
+    assert(child.parent_span_id == parent.span_id);
+    record_error(child, "expected test");
+    map[string]Any payload = _span_payload(child);
+    assert(string(payload["traceId"]) == child.trace_id);
+    shutdown();
+}
+
+test "environment and endpoint helpers" {
+    Config cfg = Config{
+        .enabled = true,
+        .console_export = true,
+        .endpoint = "http://127.0.0.1:4318",
+        .service_name = "test",
+        .headers = {"x-test": "yes"},
+        .resource = {},
+        .timeout_ms = 100,
+        .batch_size = 64,
+        .queue_size = 256,
+    };
+    assert(_traces_url(cfg.endpoint) == "http://127.0.0.1:4318/v1/traces");
+    assert(_metrics_url(cfg.endpoint) == "http://127.0.0.1:4318/v1/metrics");
+    assert(_metrics_url("http://127.0.0.1:4318/v1/traces") == "http://127.0.0.1:4318/v1/metrics");
+    assert(_logs_url(cfg.endpoint) == "http://127.0.0.1:4318/v1/logs");
+    assert(_console_label(ExportKind.Traces) == "[otel:traces]");
+    assert(_console_label(ExportKind.Metrics) == "[otel:metrics]");
+    assert(_console_label(ExportKind.Logs) == "[otel:logs]");
+    map[string]string pairs = _pairs("key=value,other=two");
+    assert(pairs["key"] == "value");
+    assert(pairs["other"] == "two");
+}
+
+test "OTLP payload shape" {
+    Span span = start_span("payload.test");
+    span.set_string("kind", "test");
+    end_span(span, Status.Ok);
+    map[string]Any payload_span = _span_payload(span);
+    assert(payload_span["traceId"] != null);
+    assert(payload_span["spanId"] != null);
+    assert(string(payload_span["name"]) == "payload.test");
+    string json_text = json.encode(payload_span);
+    assert(json_text like "*traceId*" && json_text like "*spanId*");
+}
+
+test "counter aggregation and OTLP metrics payload" {
+    configure(from_env("otel-metrics-test"));
+    Counter requests = counter("http.requests", {"method": "GET"});
+    requests.add();
+    requests.add(3);
+    counter_add("http.requests", 2, {"method": "POST"});
+
+    map[string]Any payload = _metrics_payload();
+    string json_text = json.encode(payload);
+    assert(json_text like "*resourceMetrics*");
+    assert(json_text like "*http.requests*");
+    assert(json_text like "*asInt*");
+    assert(requests.value == 4);
+    shutdown();
+}
+
+test "OTLP log payload" {
+    configure(from_env("otel-log-test"));
+    Span span = start_span("payload.log");
+    write_log_span(span, "height source finished", LogSeverity.Info, {"builder": "heights"});
+    map[string]Any payload = _log_payload("height source finished", LogSeverity.Error,
+        span.context(), {"builder": "heights"});
+    assert(string(payload["severityText"]) == "ERROR");
+    assert(int(payload["severityNumber"]) == 17);
+    assert(string(payload["traceId"]) == span.trace_id);
+    string json_text = json.encode(payload);
+    assert(json_text like "*traceId*" && json_text like "*stringValue*");
+    record_error(span, "test complete");
+    shutdown();
+}
