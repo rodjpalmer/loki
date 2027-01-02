@@ -740,7 +740,33 @@ Every member has a name, a value and a description. The description is the text 
 
 Enums are their own type. You can't mix them with ints or other enums without a conversion, and they support comparisons but not arithmetic. At runtime they're plain ints, so they cost nothing. `print` and `string()` show the member's name, which comes from a preallocated string, so no allocation.
 
-### Switch and string matching
+### Tagged unions
+
+Enums keep their numeric values and human descriptions. Use a union when a value must be one of several alternatives, some carrying typed data:
+
+```c
+union Action {
+    Idle,
+    Move(float x, float y),
+    Say(string text)
+}
+
+Action action = Action.Move{.x = 3, .y = -1};
+match! (action) {
+    case .Idle:
+        print("idle");
+    case .Move p:
+        print("moved to", p.x, p.y);       // p has generated payload type Action.Move
+    case .Say p:
+        print(p.text);
+}
+```
+
+Construct a case as `UnionName.Variant{.field = value}`; an empty case uses `{}`. Each payload is a generated value struct with the declared fields. A payload binding (`case .Move p:`) is valid for one variant in that case; it is optional in an ordinary `match`. In `match!`, every variant must be covered, and every payload-bearing case must bind its payload. Guarded cases don't count toward exhaustive coverage; a `default:` skips the exhaustiveness check.
+
+Unions are not enums: they have no numeric case values, descriptions, or built-in display-metadata convention. Consumers can define interfaces for the metadata they need; payload structs satisfy them structurally through matching fields and methods. Reflection exposes `Type.variants` as `TypeVariant[]` (`name` and payload `Type`); the union's internal tag/payload storage is not listed as ordinary fields. `loki:json` and `loki:pack` encode a union with `$variant` and `$payload` entries.
+
+### Match and string matching
 
 ```c
 match (line) {
@@ -765,8 +791,8 @@ match (score) {
 }
 ```
 
-- Switch works on `int`, `enum`, `string`, `float` and `bool`, and on the type of an interface or `Any`, as below.
-- `match! (mode) { ... }` on an enum is a compile error if a member has no case and there is no `default`.
+- Match works on `int`, `enum`, `string`, `float` and `bool`, and on the type of an interface or `Any`, as below. For unions, use `.Variant` cases.
+- `match! (value) { ... }` on an enum or union is a compile error if a member/variant has no unguarded case and there is no `default`; union payload cases must bind their payload.
 - Cases are tested top to bottom, and only the first match runs. There's no fallthrough, so you never need `break` at the end of a case.
 - `break` leaves the match early. `continue` passes through it to the enclosing loop.
 - Pattern syntax:
