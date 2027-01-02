@@ -16,6 +16,19 @@ provide explicit specs or their own named policy. Named trees, plants and grasse
 belong under flora, parallel to fauna, covering both foliage and tuft-based
 groundcover while retaining their separate low-level generators.
 
+The building CSG constructor now lives in `std:3d/building` and accepts
+explicit settings without genetics or prefab data. `building_genes.to_spec`
+resolves a genome into those settings; its existing `build` delegates to the
+same constructor. Named cultural ways and habitat policy remain in
+`building_genes` and still need separation; this extraction does not migrate
+them to optional data.
+
+Selectable, stylised regional housing starting points are supplied separately
+in `std/prefab/building/houses.toml`, decoded by `std:prefab/houses` into
+builder specs. A consumer chooses the name; there is no geographical
+classification. The buildings example bundles its own copy and shows it with
+a code-built house on `H`, alongside its existing genetics views.
+
 The fauna and fauna-genetics examples now load their own packaged copies of
 the 25 TOML animal, bird, fish and insect descriptions, rather than calling
 the core named catalogs. Explorer's birds also load app-owned bird specs.

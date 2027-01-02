@@ -1,0 +1,27 @@
+import "loki:csg";
+import "std:3d/building";
+
+test "a custom house needs no genomes or prefab catalog" {
+    building.Spec spec = building.house_spec();
+    building.Building original = building.build(spec, 1);
+    assert(original.parts.len > 0 && original.triangles > 0 && original.high > 1.0);
+
+    spec.plan = spec.plan with { width = 15, seed = 12 };
+    spec.ways = spec.ways with { wall = "custom_stone", upper = "custom_stone" };
+    building.Building custom = building.build(spec, 1);
+    assert(custom.wide > original.wide);
+    bool found = false;
+    for (csg.MeshData part : custom.parts) if (part.material == "custom_stone") found = true;
+    assert(found);
+}
+
+test "custom building collision solids are owned by the caller" {
+    building.Building house = building.build(building.house_spec(), 0, true, true);
+    assert(house.solids.len > 0);
+    bool hit = false;
+    for (csg.Solid solid : house.solids)
+        if (csg.raycast_solid(solid, 0, 10, 0, 0, -1, 0, 30).hit) hit = true;
+    assert(hit);
+    house.free();
+    assert(house.solids.len == 0);
+}

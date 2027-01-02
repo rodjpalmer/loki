@@ -70,7 +70,9 @@ as each part is actually completed.
   optional domain genetics, with named instances in TOML. Building and texture
   named genomes have moved to TOML. Flora named genomes and the flora example
   use `prefab/flora`; core flora genetics no longer has named presets, and
-  foliage named lookup has moved out of the low-level module.
+  foliage named lookup has moved out of the low-level module. The building
+  constructor is now independent in `std:3d/building`; cultural ways and
+  habitat policy still need to leave `building_genes`.
 - [ ] Define asset replacement contracts and explicit optional-data packaging
   for app assets, bundles, workers and native executables. The app-owned asset
   contract is documented in `refactor.md`; worker/VM provisioning remains open.
@@ -164,7 +166,8 @@ For everything in the kit:
 - [ ] `std:art/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:game/procgen`, second part: Wave Function Collapse.
 - [ ] People of `std:life/humanoid_genes` in the villages of `std:demo/biome` and `apps/explorer`, dressed after the culture of the houses.
-- [ ] Procedural buildings into `g3d.Builder` or `csg.Solid`.
+- [x] Procedural building construction into `csg.Solid` via
+  `std:3d/building`, without requiring genetic or prefab inputs.
 - [x] Procedural rocks into reusable `std:3d/rocks` CSG builders, with optional
   named starting points in `std/prefab/rocks`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
@@ -337,7 +340,7 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **On the ground**: `X` in `apps/explorer` goes from flying to walking (first and third person), a car and a boat.
 - [ ] **More on the ground**: doors and rooms in the houses, somebody to meet, a figure of one's own (three numbers), a crouch and a jump of the figure, a car and a boat to choose, other traffic, waves on the lakes of real land, bridges, a finer texture for roads, and a figure that is made in another thread (it takes 0.4 s the first time).
 - [x] **Real places**: `std:earth/nature` reads observations from a region of `apps/geofetch`; Explorer's `nature_biome` adapter makes its kit. `apps/explorer` shows it over real land, and `K` copies the code of a random biome *like* the Zugspitze.
-- [ ] **Houses of the place** (S to M): walls and roofs of real houses in the style of their country. A region doesn't say which of the 32 cultures of `std:life/building_genes` built there; latitude and longitude could.
+- [ ] **Houses of the place** (S to M): walls and roofs of real houses in the style of their country. Selectable regional house starting points are now in `std/prefab/building/houses.toml`; consumers choose an appropriate one. Applying them to real mapped buildings remains to be done.
 
 Meshes and textures cost, not genes: make them when they are needed, in spawned functions, with a coarse stand-in first, shared by key, and with poses made ahead (moving the bones of every bird took 15 ms a frame).
 

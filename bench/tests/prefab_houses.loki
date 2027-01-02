@@ -1,0 +1,46 @@
+import "loki:fs";
+import "loki:io";
+import "std:strings";
+import building "std:3d/building";
+import houses "std:prefab/houses";
+
+string! contents(string path) {
+    fs.File file = try (try fs.local(path)).open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+test "regional houses are selectable standalone building specs" {
+    string source = "std/prefab/building/houses.toml";
+    string text = try contents(source);
+    houses.Collection stock = try houses.read(text, source);
+    assert(text == (try contents("examples/3d/buildings/assets/buildings/houses.toml")));
+    assert(stock.houses.len >= 16);
+    for (houses.House house : stock.houses) {
+        building.Spec spec = try houses.find(stock, house.name);
+        building.Building built = building.build(spec, 2);
+        assert(built.parts.len > 0 && built.triangles > 0, house.name);
+    }
+    assert((try houses.find(stock, "persian_courtyard_house")).plan.shape == 6);
+    assert((try houses.find(stock, "african_round_house")).plan.shape == 7);
+    assert((try houses.find(stock, "southeast_asian_stilt_house")).ways.stilts > 0.0);
+    bool missing = false;
+    houses.find(stock, "not_a_house") catch (e) { missing = true; };
+    assert(missing);
+}
+
+test "invalid regional house data is rejected" {
+    bool rejected = false;
+    houses.read("version = 1\nhouses = [{ name = \"incomplete\" }]\n", "bad.toml") catch (e) { rejected = true; };
+    assert(rejected);
+    string good = try contents("std/prefab/building/houses.toml");
+    rejected = false;
+    houses.read(strings.replace(good, "top = \"Gable\"", "top = \"NoSuchRoof\""), "bad.toml") catch (e) { rejected = true; };
+    assert(rejected);
+    rejected = false;
+    houses.read(strings.replace(good, "width = 6", "width = 99"), "bad.toml") catch (e) { rejected = true; };
+    assert(rejected);
+    rejected = false;
+    houses.read(strings.replace(good, "name = \"alpine_chalet\"", "name = \"english_cottage\""), "bad.toml") catch (e) { rejected = true; };
+    assert(rejected);
+}

@@ -8,6 +8,7 @@
 //   Enter      the children of the parents, or variations of one
 //   Space      new random ones            0 .. 9  how strange new ones are: 0 is Earth
 //   K / A      one use only / any         P       the presets, page by page
+//   H          regional house prefabs and a house made in code, page by page
 //   W          the one under the mouse, as 24 cultures would build it
 //   T          a town in the style of the one under the mouse
 //   N          day and night              C       copy the genome under the mouse       Esc  leave
@@ -20,9 +21,11 @@ import "sdl:g3d";
 import "sdl:gpu";
 import "sdl:textures";
 import "std:3d/camera3d";
+import builder "std:3d/building";
 import "std:art/shiny";
 import "std:life/building_genes";
 import building_prefab "std:prefab/genetics";
+import house_prefab "std:prefab/houses";
 import "std:vec3";
 
 const int COLS = 6;
@@ -31,6 +34,8 @@ const float GAP = 5.0;
 
 class Site {
     building_genes.Genome genome;
+    builder.Spec spec;
+    string label;
     g3d.Mesh[] meshes;
     string[] materials;             // of each mesh
     float x, z, yaw;
@@ -50,9 +55,12 @@ g3d.Material street;
 map[string]g3d.Material skins = {};         // for all buildings together
 Site[] sites = [];
 building_genes.Genome[] presets = [];
+house_prefab.Collection houses;
 bool town;
+bool regional;
 int use = -1;
 int page = 0;
+int house_page = 0;
 float strange = 0.2;
 bool night;
 float yaw = 0.6;
@@ -81,8 +89,29 @@ test "building example loads its own prefab genomes" {
     assert(building_genes.use(presets[0]) == .House);
 }
 
+void! load_houses() {
+    string source = "buildings/houses.toml";
+    houses = try house_prefab.read(try app.assets.read_text(source), source);
+}
+
+test "building example loads its own regional houses" {
+    try load_houses();
+    assert(houses.houses.len >= 16);
+    builder.Spec cottage = try house_prefab.find(houses, "english_cottage");
+    assert(cottage.ways.wall == "brick");
+    show_houses();
+    assert(regional && sites.len == imin(houses.houses.len, COLS * ROWS - 1) + 1);
+    assert(sites[0].label == "Custom house, built in code");
+    assert(sites[1].label == houses.houses[0].name + " (" + houses.houses[0].region + ")");
+    while (houses.houses.len < COLS * ROWS + 2) houses.houses.push(houses.houses[0]);
+    show_houses();
+    assert(sites.len == imin(houses.houses.len - (COLS * ROWS - 1), COLS * ROWS - 1) + 1);
+    clear_sites();
+}
+
 bool! init() {
     try load_presets();
+    try load_houses();
     try window_open_3d("Building genes", 1400, 860);
     view = try gpu.window_target(4);
     shade = try g3d.shadow_target(4096);
@@ -110,7 +139,7 @@ void clear_sites() {
 void work() {
     for (Site s : sites) {
         if (s.scale > 0.0) continue;
-        building_genes.Building b = building_genes.build(s.genome, town ? 1 : 0);
+        building_genes.Building b = regional ? builder.build(s.spec, 0) : building_genes.build(s.genome, town ? 1 : 0);
         for (csg.MeshData m : b.parts) {
             s.meshes.push(g3d.mesh(m.vertices, m.indices));
             s.materials.push(m.material);
@@ -124,10 +153,34 @@ void show(building_genes.Genome[] all) {
     clear_sites();
     if (town) { away = 30.0; height = 15.0; }
     town = false;
+    regional = false;
     for (int i, building_genes.Genome g : all) sites.push(Site{
         .genome = g, .meshes = [], .materials = [],
         .x = (float(i % COLS) - float(COLS - 1) / 2.0) * GAP, .z = (float(ROWS - 1) / 2.0 - float(i / COLS)) * GAP, .yaw = 0.0
     });
+}
+
+void show_houses() {
+    clear_sites();
+    if (town) { away = 30.0; height = 15.0; }
+    town = false;
+    regional = true;
+    builder.Spec custom = builder.house_spec();
+    custom.plan = custom.plan with { width = 11, shape = 1 };
+    custom.ways = custom.ways with { wall = "block", upper = "board" };
+    custom.wall = 0xB6B09D;
+    custom.upper = 0x88664C;
+    sites.push(Site{ .spec = custom, .label = "Custom house, built in code", .meshes = [], .materials = [] });
+    int per_page = COLS * ROWS - 1;
+    if (house_page * per_page >= houses.houses.len) house_page = 0;
+    int start = house_page * per_page;
+    for (house_prefab.House house : houses.houses[start:imin(start + per_page, houses.houses.len)])
+        sites.push(Site{ .spec = house_prefab.spec(house), .label = house.name + " (" + house.region + ")", .meshes = [], .materials = [] });
+    house_page += 1;
+    for (int i, Site site : sites) {
+        site.x = (float(i % COLS) - float(COLS - 1) / 2.0) * GAP;
+        site.z = (float(ROWS - 1) / 2.0 - float(i / COLS)) * GAP;
+    }
 }
 
 void fresh() {
@@ -165,6 +218,7 @@ void place(building_genes.Genome g, float x, float z, float turned) {
 void found(building_genes.Genome g) {
     clear_sites();
     town = true;
+    regional = false;
     away = 110.0;
     height = 60.0;
     place(building_genes.neighbour(g, rng, int(building_genes.Use.Temple)), 0, -24, 0);
@@ -230,7 +284,7 @@ bool! frame(float dt) {
                     height = clamp(height + ev.dy * away * 0.003, 1.0, away * 1.5);
                 }
             case .MouseUp:
-                if (moved < 6.0 && at != null && !town) at.parent = !at.parent;
+                if (moved < 6.0 && at != null && !town && !regional) at.parent = !at.parent;
             case .KeyDown:
                 match (ev.key) {
                     case .Escape: return false;
@@ -239,9 +293,10 @@ bool! frame(float dt) {
                     case .K:      use = (use + 1) % 16; fresh();
                     case .A:      use = -1; fresh();
                     case .N:      night = !night;
-                    case .W:      if (at != null) world(at.genome);
-                    case .T:      found(at != null ? at.genome : building_genes.random(rng, -1, -1, strange));
-                    case .C:      if (at != null) desktop.set_clipboard(building_genes.to_hex(at.genome));
+                    case .W:      if (at != null && !regional) world(at.genome);
+                    case .T:      if (!regional) found(at != null ? at.genome : building_genes.random(rng, -1, -1, strange));
+                    case .C:      if (at != null && !regional) desktop.set_clipboard(building_genes.to_hex(at.genome));
+                    case .H:      show_houses();
                     case .P:
                         if (page * COLS * ROWS >= presets.len) page = 0;
                         show(presets[page * COLS * ROWS:imin((page + 1) * COLS * ROWS, presets.len)]);
@@ -274,8 +329,8 @@ bool! frame(float dt) {
     g3d.end();
     clear();
     draw_texture(view.texture, 0, 0, window_width(), window_height());
-    letters.draw(at == null ? "" : building_genes.describe(at.genome), 12, 12, 0xFFFFFF);
-    letters.draw(format("click: parents   Enter: children   Space: new   0-9: strange {:.0f}%   K/A: use   P: presets   W: world   T: town   N: night   C: copy", strange * 100), 12, window_height() - 24, 0xFFFFFF);
+    letters.draw(at == null ? "" : regional ? at.label : building_genes.describe(at.genome), 12, 12, 0xFFFFFF);
+    letters.draw(format("H: houses   click: parents   Enter: children   Space: new   0-9: strange {:.0f}%   K/A: use   P: presets   W: world   T: town   N: night   C: copy", strange * 100), 12, window_height() - 24, 0xFFFFFF);
     present();
     return true;
 }

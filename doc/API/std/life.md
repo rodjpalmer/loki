@@ -375,7 +375,7 @@ print(building_genes.describe(g), b.high, building_genes.to_hex(g));
 building_genes.Genome there = building_genes.moved(g, .Japanese);         // the same one in another country
 ```
 
-Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Earth and four of fantasy. Every value gives a building, and no window is needed. Walls, windows and doors are cut with [`loki:csg`](../media/csg.md). It stands around 0, 0 on `y = 0` with its door to `+z`, one unit is a metre, and it reaches 1.5 m into the ground, for slopes. How genes work is in [`std:life/genes`](#stdlifegenes). [examples/3d/buildings](../../../examples/3d/buildings/buildings.loki) shows random ones to choose and breed, one building in 24 cultures, and whole towns.
+Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Earth and four of fantasy. Every value gives a building, and no window is needed. Walls, windows and doors are cut with [`loki:csg`](../media/csg.md). It stands around 0, 0 on `y = 0` with its door to `+z`, one unit is a metre, and it reaches 1.5 m into the ground, for slopes. How genes work is in [`std:life/genes`](#stdlifegenes). [examples/3d/buildings](../../../examples/3d/buildings/buildings.loki) shows random ones to choose and breed, one building in 24 cultures, whole towns, and selectable regional house prefabs and a code-built house (`H`).
 
 | API | Notes |
 |---|---|
@@ -383,6 +383,7 @@ Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Eart
 | `enum Culture` | `English`, `Nordic`, `Alpine`, `Hanseatic`, `Mediterranean`, `Greek`, `Roman`, `Gothic`, `French`, `Russian`, `Ottoman`, `Arab`, `Persian`, `Sahel`, `African`, `Egyptian`, `Mughal`, `Dravidian`, `Thai`, `Tibetan`, `Chinese`, `Japanese`, `Oceanic`, `Maya`, `Pueblo`, `Colonial`, `Deco`, `Modern`, and from `EARTH` on `Elven`, `Dwarven`, `Orcish`, `Cyber` |
 | `enum Use` | `Hut`, `House`, `Manor`, `Shop`, `Inn`, `Workshop`, `Barn`, `Tower`, `Castle`, `Hall`, `Palace`, `Temple`, `Shrine`, `Market`, `Gate`, `Monument` |
 | `Building build(g, lod = 0, rooms = false, solids = false)` | `lod` 0: all, 1: without trimmings, 2: only the masses. `rooms`: hollow, with open doors and windows. `solids`: keeps them for collisions |
+| `building.Spec to_spec(g)` | resolve a genome into editable settings for [`std:3d/building`](3d.md#std3dbuilding); the constructor itself does not require genetics |
 | `class Building` | `csg.MeshData[] parts`, one for each material; `Lamp[] lamps` with `x, y, z, colour`; `wide, deep, high`, centred; `triangles`; `solids` for `csg.collide_solid`, until `free()`. They belong to the function that made them |
 | `string[] materials()`, `texture.Recipe skin(material)`, `float tile_size(material)` | the 21 materials that parts can have. Textures are nearly white, as the meshes have the colours: a whole town shares them. `lit` and `glow` are for `g3d.Material.glow` |
 | `Genome random(rng, use = -1, culture = -1, strange = 0.2)`, `natural(g, rng)` | `strange` is how often one is from fantasy, or mixes the ways of several |

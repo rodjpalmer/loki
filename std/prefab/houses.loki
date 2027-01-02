@@ -1,0 +1,80 @@
+// Optional regional house starting points. The caller chooses and supplies the data.
+import "loki:toml";
+import building "std:3d/building";
+
+class House {
+    string name, region;
+    string wall, upper, base, roof;
+    int wall_colour, upper_colour, roof_colour, trim_colour;
+    building.Roof top;
+    building.Opening window, door;
+    float pitch, eaves, stilts;
+    int shape, width, depth, floors;
+    bool frame, chimney, roof_pegs;
+}
+
+class Collection {
+    int version;
+    House[] houses;
+}
+
+Collection! read(string text, string source) {
+    Any parsed = toml.decode(text, null) catch (e) { return error("reading " + source, e); };
+    if (!(parsed is toml.Object)) return error(.Invalid, source + ": expected a table");
+    toml.Object root = toml.Object(parsed);
+    for (string field, Any value : root)
+        if (type_of(Collection).field(field) == null) return error(.Invalid, source + "." + field + ": unknown field");
+    if (!root.has("version") || !root.has("houses") || !(root["houses"] is toml.Array))
+        return error(.Invalid, source + ": version and houses array are required");
+    for (int i, Any item : toml.Array(root["houses"])) {
+        string at = source + ": houses[" + string(i) + "]";
+        if (!(item is toml.Object)) return error(.Invalid, at + " must be a table");
+        toml.Object entry = toml.Object(item);
+        for (string field, Any value : entry)
+            if (type_of(House).field(field) == null) return error(.Invalid, at + "." + field + ": unknown field");
+        for (TypeField field : type_of(House).fields)
+            if (!entry.has(field.name)) return error(.Invalid, at + "." + field.name + ": required");
+        for (string field : ["top", "window", "door"])
+            if (!(entry[field] is string)) return error(.Invalid, at + "." + field + ": expected a name");
+    }
+    Collection result = Collection(toml.decode(text, type_of(Collection)) catch (e) { return error("reading " + source, e); });
+    if (result.version != 1) return error(.Invalid, source + ": unsupported version " + string(result.version));
+    if (result.houses.len == 0) return error(.Invalid, source + ": houses must not be empty");
+    for (int i, House house : result.houses) {
+        string at = source + ": houses[" + string(i) + "]";
+        if (house.name == "" || house.region == "" || house.wall == "" || house.upper == "" || house.base == "" || house.roof == "")
+            return error(.Invalid, at + ": name, region and materials must not be empty");
+        for (int colour : [house.wall_colour, house.upper_colour, house.roof_colour, house.trim_colour])
+            if (colour < 0 || colour > 0xFFFFFF) return error(.Invalid, at + ": colours must be 0x000000 to 0xFFFFFF");
+        if (house.width < 0 || house.width > 15 || house.shape < 0 || house.shape > 7 || house.depth < 0 || house.depth > 7 || house.floors < 0 || house.floors > 7)
+            return error(.Invalid, at + ": width must be 0..15 and shape, depth and floors 0..7");
+        if (!(house.pitch >= 0.0 && house.pitch <= 3.0 && house.eaves >= 0.0 && house.eaves <= 3.0 && house.stilts >= 0.0 && house.stilts <= 5.0))
+            return error(.Invalid, at + ": pitch, eaves or stilts out of range");
+        for (int j = 0; j < i; j++)
+            if (result.houses[j].name == house.name) return error(.Invalid, at + ": duplicate name " + house.name);
+    }
+    return result;
+}
+
+building.Spec spec(House house) {
+    building.Spec s = building.house_spec();
+    s.plan = s.plan with { shape = house.shape, width = house.width, depth = house.depth, floors = house.floors, roof_pegs = house.roof_pegs };
+    s.details = s.details with { chimney = house.chimney ? 3 : 0 };
+    s.ways = s.ways with { wall = house.wall, upper = house.upper, base = house.base, roof = house.roof,
+        window = house.window, door = house.door, frame = house.frame, chimney = house.chimney, stilts = house.stilts };
+    s.wall = house.wall_colour;
+    s.upper = house.upper_colour;
+    s.roof = house.roof_colour;
+    s.trim = house.trim_colour;
+    s.top = house.top;
+    s.window = house.window;
+    s.pitch = house.pitch;
+    s.eaves = house.eaves;
+    if (house.top == .Curled) s.curl = 0.8;
+    return s;
+}
+
+building.Spec! find(Collection collection, string name) {
+    for (House house : collection.houses) if (house.name == name) return spec(house);
+    return error(.NotFound, "no house prefab is called " + name);
+}
