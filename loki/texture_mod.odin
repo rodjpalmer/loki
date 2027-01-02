@@ -26,7 +26,7 @@ TEXTURE_MODULE :: `
 //     import "loki:texture";
 //     texture.Recipe r = texture.Recipe{ .relief = 1, .layers = [
 //         texture.Layer{ .pattern = .Noise, .across = 6, .colors = [0x3A3A40, 0x8A8A90] },
-//         texture.Layer{ .pattern = .Bricks, .across = 4, .down = 8, .invert = true, .colors = [0x202020] },
+//         texture.pattern(.Bricks, texture.Layer{ .across = 4, .down = 8, .invert = true, .colors = [0x202020] }),
 //     ]};
 //     texture.Image a = texture.image(r, 640, 360);     // one picture
 //     texture.Image b = texture.tile(r, 256);           // repeats without a seam
@@ -48,6 +48,14 @@ enum Pattern {
     Noise, Ridged, Billow,      // clouds, mountain ridges, puffs
     Grain,                      // a random value for every cell
     Custom,                     // your own function, in .custom
+    ValueNoise,                 // smoothly interpolated random lattice values
+    VoronoiF1, VoronoiF2, VoronoiGap, VoronoiFacet,
+    TriangleWave,               // repeating triangle waveform
+    UnevenBricks, UnevenBricks2, UnevenBricks3,
+    SkewedBricks, SkewedUnevenBricks,
+    ArcPavement, Cairo, CustomTiles,
+    Weave, RandomWeave, DiagonalWeave, Mesh,
+    Fibers, Runes, IChing, Scratches, Beehive,
 }
 
 enum Blend { Mix, Multiply, Screen, Add, Overlay, Alpha }   // Alpha: the value makes it see-through
@@ -55,12 +63,12 @@ enum Blend { Mix, Multiply, Screen, Add, Overlay, Alpha }   // Alpha: the value 
 struct Layer {
     Pattern pattern;
     int   across;       // cells in one tile (4)
-    int   down;         // (as many as across). Stripes, Waves, Ramp: 0 is 0; both make them lean
+    int   down;         // (as many as across). Stripes, Waves, Ramp and TriangleWave: 0 is 0; both make them lean
     int   octaves;      // Noise, Ridged, Billow: levels of detail (4)
     float gain;         // how strong each level is against the one before (0.5)
     float width;        // of lines, joints, dots or stripes, in cells
     float soft;         // of edges, in cells (0: one pixel)
-    float jitter;       // how irregular Cells, Cracks, Dots and Circuit are, 0..1
+    float jitter;       // how irregular cells, fibers and varied brick rows are, 0..1
     float warp;         // bends it by noise, up to this many cells
     int   warp_across;  // cells of that noise (as many as across)
     int   seed;         // layers with the same pattern, numbers and seed lie on each other
@@ -92,7 +100,13 @@ struct Layer {
                             // go on and off. Rings run outwards, Conic turns, Plasma flows
     float pulse;            // its glow fades by this much and comes back, 0..1. Only in the maps
 
-    float(float, float) custom;   // Pattern.Custom: gets a place, 1 being one tile, and gives 0..1
+    float(float, float) custom;   // Custom: gets a place in the tile; CustomTiles gets a place in each cell
+}
+
+// One pattern node makes one scalar signal; recipes compose its layers.
+Layer pattern(Pattern kind, Layer args) {
+    args.pattern = kind;
+    return args;
 }
 
 struct Recipe {
@@ -205,16 +219,21 @@ binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool 
         int first = colors.len;
         for (int c : l.colors) colors.push(float(c));
         int field = -1;
-        if (l.pattern == Pattern.Custom) {
-            assert(l.custom != null, "texture: a Custom layer needs its .custom function");
+        if (l.pattern == Pattern.Custom || l.pattern == Pattern.CustomTiles) {
+            assert(l.custom != null, "texture: a Custom or CustomTiles layer needs its .custom function");
             field = fields.len;
-            // with a pixel around it, for the relief
             for (int y = -1; y <= h; y++) {
                 for (int x = -1; x <= w; x++) {
                     float u = (float(x) + 0.5) / float(unit);
                     float v = (float(y) + 0.5) / float(unit);
                     if (wraps) { u = wrap(u, 0, 1); v = wrap(v, 0, 1); }
-                    fields.push(l.custom(u + float(cx), v + float(cy)));
+                    if (l.pattern == Pattern.CustomTiles) {
+                        u = wrap((float(cx) + u) * float(max(abs(l.across), 1)), 0, 1);
+                        v = wrap((float(cy) + v) * float(max(abs(l.down), 1)), 0, 1);
+                        fields.push(l.custom(u, v));
+                    } else {
+                        fields.push(l.custom(u + float(cx), v + float(cy)));
+                    }
                 }
             }
         }
@@ -241,6 +260,10 @@ Texture_Pattern :: enum {
 	Solid, Checker, Stripes, Waves, Ramp, Radial, Conic, Xor, Plasma,
 	Bricks, Tiles, Hexagons, Dots, Rings, Cells, Cracks, Truchet, Circuit,
 	Noise, Ridged, Billow, Grain, Custom,
+	ValueNoise, VoronoiF1, VoronoiF2, VoronoiGap, VoronoiFacet,
+	TriangleWave, UnevenBricks, UnevenBricks2, UnevenBricks3,
+	SkewedBricks, SkewedUnevenBricks, ArcPavement, Cairo, CustomTiles,
+	Weave, RandomWeave, DiagonalWeave, Mesh, Fibers, Runes, IChing, Scratches, Beehive,
 }
 
 @(private="file")
@@ -405,6 +428,13 @@ or_default :: #force_inline proc(v, d: $T) -> T { return d if v == 0 else v }
 // The value of a layer, before levels, at a place given in tiles: (cx, cy) whole
 // ones and u, v on top.
 @(private="file")
+texture_segment_distance :: #force_inline proc(x, y, ax, ay, bx, by: f32) -> f32 {
+	dx, dy := bx - ax, by - ay
+	t := clamp(((x - ax) * dx + (y - ay) * dy) / max(dx * dx + dy * dy, 1e-6), 0, 1)
+	return math.hypot(x - (ax + dx * t), y - (ay + dy * t))
+}
+
+@(private="file")
 texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wraps: bool) -> f32 {
 	u, v := u, v
 	if l.angle != 0 {
@@ -439,6 +469,42 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		return 1
 	case .Noise, .Ridged, .Billow:
 		return fractal(&l.dirs, l.pattern, x, y, px, py, l.octaves, l.gain, l.seed)
+	case .ValueNoise:
+		u := x.at * x.at * (3 - 2 * x.at)
+		v := y.at * y.at * (3 - 2 * y.at)
+		a := math.lerp(random_value(l, x.cell, y.cell, px, py), random_value(l, x.cell + 1, y.cell, px, py), u)
+		b := math.lerp(random_value(l, x.cell, y.cell + 1, px, py), random_value(l, x.cell + 1, y.cell + 1, px, py), u)
+		return math.lerp(a, b, v)
+	case .VoronoiF1, .VoronoiF2, .VoronoiGap, .VoronoiFacet:
+		first, second := f32(1e9), f32(1e9)
+		nearest: [2]f32
+		bx, by: i64
+		// Two rings suffice for the two closest points even at maximum jitter.
+		for j in i64(-2) ..= 2 {
+			for i in i64(-2) ..= 2 {
+				h := texture_hash(wrapped(x.cell + i, px), wrapped(y.cell + j, py), l.seed)
+				m := 0.5 + (random_place(l, h) - 0.5) * l.jitter
+				d := [2]f32{f32(i) + m.x - x.at, f32(j) + m.y - y.at}
+				q := d.x * d.x + d.y * d.y
+				if q < first {
+					second = first
+					first = q
+					nearest = d
+					bx, by = i, j
+				} else if q < second {
+					second = q
+				}
+			}
+		}
+		if l.per_cell do return random_value(l, x.cell + bx, y.cell + by, px, py)
+		f1, f2 := math.sqrt(first), math.sqrt(second)
+		#partial switch l.pattern {
+		case .VoronoiF1: return clamp(f1, 0, 1)
+		case .VoronoiF2: return clamp(f2 * 0.5, 0, 1)
+		case .VoronoiGap: return clamp(f2 - f1, 0, 1)
+		case .VoronoiFacet: return clamp(1 - max(abs(nearest.x), abs(nearest.y)), 0, 1)
+		}
+		return 0
 	case .Grain:
 		return random_value(l, x.cell, y.cell, px, py)
 	case .Checker:
@@ -450,7 +516,7 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 			return s if p.cell % 2 == 0 else -s
 		}
 		return 0.5 + 0.5 * wave(x, f32(abs(l.across)) / unit) * wave(y, pixel)
-	case .Stripes, .Waves, .Ramp:
+	case .Stripes, .Waves, .Ramp, .TriangleWave:
 		// how far along the direction the stripes follow each other
 		p := place(cx * l.across + cy * l.down, u * f32(l.across) + v * f32(l.down) + l.shift_x + l.shift_y + bend.x)
 		if l.per_cell {
@@ -460,6 +526,7 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		#partial switch l.pattern {
 		case .Waves: return 0.5 + 0.5 * math.sin(p.at * math.TAU)
 		case .Ramp:  return p.at
+		case .TriangleWave: return 1 - abs(2 * p.at - 1)
 		}
 		wide := or_default(l.width, 0.5)
 		if wide >= 1 do return 1
@@ -479,11 +546,105 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		t := l.turn * math.TAU
 		s := math.sin(a + t) + math.sin(b * 2 + 1 - t) + math.sin(a + b + 2 + t) + math.sin(a * 2 - t + 1.5 * math.sin(b + t))
 		return 0.5 + s / 8
-	case .Tiles, .Bricks:
-		if l.pattern == .Bricks && y.cell %% 2 == 1 do x = place(x.cell, x.at + 0.5)
+	case .Tiles, .Bricks, .UnevenBricks, .UnevenBricks2, .UnevenBricks3, .SkewedBricks, .SkewedUnevenBricks:
+		if l.pattern != .Tiles {
+			offset := f32(0)
+			if l.pattern == .Bricks || l.pattern == .UnevenBricks || l.pattern == .UnevenBricks2 || l.pattern == .UnevenBricks3 {
+				offset = 0.5 if y.cell %% 2 != 0 else 0
+			}
+			if l.pattern == .UnevenBricks || l.pattern == .UnevenBricks2 || l.pattern == .UnevenBricks3 || l.pattern == .SkewedUnevenBricks {
+				h := texture_hash(0, wrapped(y.cell, py), l.seed)
+				variation := unit_of(h) - 0.5
+				scale := f32(1)
+				if l.pattern == .UnevenBricks2 do scale = 2
+				if l.pattern == .UnevenBricks3 do scale = 3
+				offset += variation * 0.25 * scale
+			}
+			if l.pattern == .SkewedBricks || l.pattern == .SkewedUnevenBricks {
+				offset += f32(y.cell %% 4) * 0.25
+			}
+			x = place(x.cell, x.at + offset)
+		}
 		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
 		d := min(min(x.at, 1 - x.at) * aspect, min(y.at, 1 - y.at)) - or_default(l.width, 0.1) / 2
 		return edge(d, l.soft, pixel)
+	case .ArcPavement:
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
+		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
+		ax, ay := x.at, y.at
+		if h & 1 != 0 { ax = 1 - ax }
+		if h & 2 != 0 { ay = 1 - ay }
+		d := abs(math.hypot(ax, ay) - 0.72)
+		return edge(or_default(l.width, 0.12) / 2 - d, l.soft, pixel)
+	case .Cairo:
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
+		d1, d2 := abs(x.at - y.at), abs(x.at + y.at - 1)
+		d := min(d1, d2) * 0.707
+		return edge(or_default(l.width, 0.12) / 2 - d, l.soft, pixel)
+	case .Weave, .RandomWeave, .DiagonalWeave, .Mesh:
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
+		wide := or_default(l.width, 0.14)
+		if l.pattern == .DiagonalWeave {
+			d1 := abs((x.at + y.at) - 1) * 0.707
+			d2 := abs(x.at - y.at) * 0.707
+			return max(edge(wide / 2 - d1, l.soft, pixel), edge(wide / 2 - d2, l.soft, pixel))
+		}
+		horizontal := edge(wide / 2 - abs(y.at - 0.5), l.soft, pixel)
+		vertical := edge(wide / 2 - abs(x.at - 0.5), l.soft, pixel)
+		if l.pattern == .Mesh do return max(horizontal, vertical)
+		over := (x.cell + y.cell) & 1 == 0
+		if l.pattern == .RandomWeave {
+			over = texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed) & 1 == 0
+		}
+		crossing := edge(wide / 2 - min(abs(x.at - 0.5), abs(y.at - 0.5)), l.soft, pixel)
+		if over do return max(horizontal, vertical * (1 - crossing))
+		return max(vertical, horizontal * (1 - crossing))
+	case .Fibers, .Scratches, .Runes, .IChing:
+		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
+		h := texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed)
+		wide := or_default(l.width, 0.08)
+		if l.pattern == .Fibers {
+			m := 0.5 + (unit_of(h) - 0.5) * l.jitter
+			bend := math.sin(y.at * math.TAU + unit_of(h << 24) * math.TAU) * 0.08
+			return edge(wide / 2 - abs(x.at - m - bend), l.soft, pixel)
+		}
+		if l.pattern == .Scratches {
+			ax, ay := unit_of(h) * 0.7 + 0.15, unit_of(h << 24) * 0.7 + 0.15
+			bx, by := unit_of(h >> 11) * 0.7 + 0.15, unit_of(h >> 37) * 0.7 + 0.15
+			return edge(wide / 2 - texture_segment_distance(x.at, y.at, ax, ay, bx, by), l.soft, pixel)
+		}
+		value := f32(0)
+		if l.pattern == .IChing {
+			for row in 0 ..< 3 {
+				yy := 0.2 + f32(row) * 0.3
+				bit := (texture_hash(wrapped(x.cell, px), wrapped(y.cell, py), l.seed ~ u64(row)) >> u64(row)) & 1
+				if bit == 0 {
+					d := texture_segment_distance(x.at, y.at, 0.22, yy, 0.78, yy)
+					value = max(value, edge(wide / 2 - d, l.soft, pixel))
+				} else {
+					for side in 0 ..< 2 {
+						ax := 0.22 + f32(side) * 0.34
+						d := texture_segment_distance(x.at, y.at, ax, yy, ax + 0.22, yy)
+						value = max(value, edge(wide / 2 - d, l.soft, pixel))
+					}
+				}
+			}
+			return value
+		}
+		segments := [7][4]f32{
+			{0.25, 0.2, 0.75, 0.2}, {0.25, 0.5, 0.75, 0.5}, {0.25, 0.8, 0.75, 0.8},
+			{0.25, 0.2, 0.25, 0.8}, {0.75, 0.2, 0.75, 0.8},
+			{0.25, 0.2, 0.75, 0.8}, {0.75, 0.2, 0.25, 0.8},
+		}
+		mask := u32(h)
+		for i in 0 ..< len(segments) {
+			if mask & (1 << u32(i)) != 0 {
+				s := segments[i]
+				d := texture_segment_distance(x.at, y.at, s[0], s[1], s[2], s[3])
+				value = max(value, edge(wide / 2 - d, l.soft, pixel))
+			}
+		}
+		return value
 	case .Dots:
 		if l.per_cell do return random_value(l, x.cell, y.cell, px, py)
 		wide := or_default(l.width, 0.5)
@@ -506,10 +667,10 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 		frac := phase - math.floor(phase)
 		ring_v := edge(wide / 2 - abs(frac - 0.5), l.soft, pixel * rings * 2)
 		return ring_v * edge(bound - d, max(l.soft * 0.25, pixel), pixel)
-	case .Hexagons, .Cells, .Cracks:
+	case .Hexagons, .Cells, .Cracks, .Beehive:
 		// the nearest middle; hexagons are the cells of middles in rows set off by half
 		middle :: #force_inline proc(l: ^Texture_Layer, cx, cy, px, py: i64) -> [2]f32 {
-			if l.pattern == .Hexagons do return {0.5 if cy %% 2 == 0 else 1, 0.5}
+			if l.pattern == .Hexagons || l.pattern == .Beehive do return {0.5 if cy %% 2 == 0 else 1, 0.5}
 			h := texture_hash(wrapped(cx, px), wrapped(cy, py), l.seed)
 			return 0.5 + (random_place(l, h) - 0.5) * l.jitter
 		}
@@ -525,6 +686,11 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 			}
 		}
 		if l.per_cell do return random_value(l, x.cell + bx, y.cell + by, px, py)
+		if l.pattern == .Beehive {
+			hx, hy := abs(to.x), abs(to.y)
+			d := max(hx * 0.8660254 + hy * 0.5, hy)
+			return edge(or_default(l.width, 0.12) / 2 - abs(d - 0.5), l.soft, pixel)
+		}
 		if l.pattern == .Cells do return clamp(1 - math.sqrt(best), 0, 1)
 		// the nearest border: halfway to another middle
 		border := f32(1e9)
@@ -573,7 +739,7 @@ texture_value :: proc(l: ^Texture_Layer, cx, cy: i64, u, v: f32, unit: f32, wrap
 			d = min(d, r - wide)
 		}
 		return edge(wide / 2 - d, l.soft, pixel)
-	case .Custom:
+	case .Custom, .CustomTiles:
 		return 0 // read from the field instead
 	}
 	return 0
@@ -757,16 +923,21 @@ texture_move :: proc(l: ^Texture_Layer, move_x, move_y, churn, pulse, time: f32)
 texture_steps :: proc(l: ^Texture_Layer) -> (x, y: f32) {
 	random := l.per_cell
 	#partial switch l.pattern {
-	case .Noise, .Ridged, .Billow, .Grain, .Cells, .Cracks, .Truchet, .Circuit: random = true
+	case .Noise, .Ridged, .Billow, .Grain, .Cells, .Cracks, .Truchet, .Circuit,
+	     .ValueNoise, .VoronoiF1, .VoronoiF2, .VoronoiGap, .VoronoiFacet: random = true
+	case .UnevenBricks, .UnevenBricks2, .UnevenBricks3, .SkewedUnevenBricks,
+	     .ArcPavement, .RandomWeave, .Fibers, .Scratches, .Runes, .IChing: random = true
 	case .Dots, .Rings: random ||= l.jitter != 0
-	case .Stripes, .Waves, .Ramp:
+	case .Stripes, .Waves, .Ramp, .TriangleWave:
 		n := f32(math.gcd(abs(l.across), abs(l.down))) if random else 1
 		return n, n
 	}
 	if random do return f32(l.across), f32(l.down)
 	#partial switch l.pattern {
-	case .Checker:           return 2, 2
-	case .Bricks, .Hexagons: return 1, 2
+	case .Checker:                                      return 2, 2
+	case .Bricks, .UnevenBricks, .UnevenBricks2, .UnevenBricks3,
+	     .Hexagons, .Beehive:                            return 1, 2
+	case .SkewedBricks, .SkewedUnevenBricks:             return 1, 4
 	}
 	return 1, 1
 }
@@ -863,7 +1034,7 @@ register_texture :: proc(vm: ^VM) {
 			n := numbers[i * TEXTURE_NUMBERS:][:TEXTURE_NUMBERS]
 			l.pattern = Texture_Pattern(clamp(int(n[0]), 0, len(Texture_Pattern) - 1))
 			#partial switch l.pattern {
-			case .Stripes, .Waves, .Ramp:
+			case .Stripes, .Waves, .Ramp, .TriangleWave:
 				l.across = clamp(i64(n[1]), -16384, 16384)
 				l.down   = clamp(i64(n[2]), -16384, 16384)
 				if l.across == 0 && l.down == 0 do l.across = 4 if l.pattern != .Ramp else 1
@@ -874,7 +1045,13 @@ register_texture :: proc(vm: ^VM) {
 				if l.down == 0 do l.down = l.across
 			}
 			// rows that are set off by half only meet after an even number
-			if l.pattern == .Bricks || l.pattern == .Hexagons do l.down += l.down & 1
+			if l.pattern == .Bricks || l.pattern == .UnevenBricks || l.pattern == .UnevenBricks2 ||
+			   l.pattern == .UnevenBricks3 || l.pattern == .Hexagons || l.pattern == .Beehive {
+				l.down += l.down & 1
+			}
+			if l.pattern == .SkewedBricks || l.pattern == .SkewedUnevenBricks {
+				l.down = ((l.down + 3) / 4) * 4
+			}
 			if l.pattern == .Checker && !(n[11] != 0) { l.across += l.across & 1; l.down += l.down & 1 }
 			l.octaves = clamp(int(or_default(n[3], 4)), 1, 12)
 			l.gain = f32(or_default(n[4], 0.5))
@@ -882,8 +1059,10 @@ register_texture :: proc(vm: ^VM) {
 			l.jitter = clamp(f32(n[7]), 0, 1)
 			if l.jitter == 0 {
 				#partial switch l.pattern {
-				case .Cells, .Cracks: l.jitter = 1
-				case .Circuit:        l.jitter = 0.5
+				case .Cells, .Cracks, .VoronoiF1, .VoronoiF2, .VoronoiGap, .VoronoiFacet,
+				     .UnevenBricks, .UnevenBricks2, .UnevenBricks3, .SkewedUnevenBricks,
+				     .ArcPavement, .Fibers: l.jitter = 1
+				case .Circuit:                 l.jitter = 0.5
 				}
 			}
 			l.warp = f32(n[8])
@@ -914,7 +1093,9 @@ register_texture :: proc(vm: ^VM) {
 				l.sin_a = math.sin(rad)
 			}
 			texture_move(&l, f32(n[31]), f32(n[32]), f32(n[33]), f32(n[34]), time)
-			if first := int(n[24]); l.pattern == .Custom && first >= 0 do l.field = fields[first:][:row * (h + 2)]
+			if first := int(n[24]); (l.pattern == .Custom || l.pattern == .CustomTiles) && first >= 0 {
+				l.field = fields[first:][:row * (h + 2)]
+			}
 		}
 
 		heights: []f32 // with a pixel around the picture, so that chunks agree on their edges

@@ -864,6 +864,18 @@ texture.Recipe crystal(int seed = 0, int light = 0xB478FF) {
         texture.Layer{ .pattern = .Cracks, .across = 5, .down = 3, .width = 0.03, .soft = 0.05, .colors = [light], .blend = .Screen, .amount = 0.9, .glow = 0.8, .pulse = 0.4 },
     ] };
 }
+// A separate, angular crystal surface; crystal() remains the original recipe.
+texture.Recipe faceted_crystal(int seed = 0) {
+    texture.Layer facets = texture.Layer{ .pattern = .VoronoiFacet, .across = 6, .down = 6 };
+    return texture.Recipe{ .seed = seed, .relief = 1.2, .layers = [
+        facets with { per_cell = true, colors = [0x261349, 0x684C9C, 0xAC94D4], dull = -0.5 },
+        facets with { colors = [0x44345E, 0xEEE4FF], blend = .Overlay, amount = 0.8, height = 0.5 },
+        texture.Layer{ .pattern = .VoronoiGap, .across = 6, .down = 6, .invert = true, .power = 6,
+                       .colors = [0xBFA6FF], .blend = .Screen, .amount = 0.4, .glow = 0.2 },
+        texture.Layer{ .pattern = .ValueNoise, .across = 14, .colors = [0x8090A0, 0xFFFFFF],
+                       .blend = .Overlay, .amount = 0.2 },
+    ] };
+}
 // Lime that dripped for ages.
 texture.Recipe flowstone(int seed = 0) {
     return texture.Recipe{ .seed = seed, .relief = 1.3, .layers = [
@@ -1655,6 +1667,39 @@ texture.Recipe hazard_badge(int seed = 0) {
 
 class Named { string name; texture.Recipe recipe; }
 
+texture.Recipe pattern_example(texture.Pattern kind, int seed = 0) {
+    texture.Layer args = texture.Layer{
+        .across = 6, .down = 6, .width = 0.13, .soft = 0.05, .jitter = 0.85, .seed = seed,
+    };
+    if (kind == .CustomTiles) {
+        args.custom = (x, y) => (x > 0.2 && x < 0.8 && y > 0.2 && y < 0.8) ? 1 : 0;
+    }
+    texture.Layer node = texture.pattern(kind, args);
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        texture.Layer{ .pattern = .ValueNoise, .across = 4, .colors = [0x18202C, 0x384858], .dull = 0.4 },
+        node with { .colors = [0x98B8A0, 0xE8D0A0], .blend = .Overlay, .amount = 0.9, .height = 0.12 },
+        node with { .invert = true, .colors = [0x202830], .height = -0.04, .amount = 0.55 },
+    ] };
+}
+
+Named[] pattern_node_examples(int seed = 0) {
+    return [
+        Named{"checker", pattern_example(.Checker, seed)}, Named{"stripes", pattern_example(.Stripes, seed)},
+        Named{"sine_wave", pattern_example(.Waves, seed)}, Named{"triangle_wave", pattern_example(.TriangleWave, seed)},
+        Named{"sawtooth_wave", pattern_example(.Ramp, seed)},
+        Named{"bricks", pattern_example(.Bricks, seed)}, Named{"uneven_bricks", pattern_example(.UnevenBricks, seed)},
+        Named{"uneven_bricks_2", pattern_example(.UnevenBricks2, seed)}, Named{"uneven_bricks_3", pattern_example(.UnevenBricks3, seed)},
+        Named{"skewed_bricks", pattern_example(.SkewedBricks, seed)}, Named{"skewed_uneven_bricks", pattern_example(.SkewedUnevenBricks, seed)},
+        Named{"arc_pavement", pattern_example(.ArcPavement, seed)}, Named{"cairo", pattern_example(.Cairo, seed)},
+        Named{"custom_tiles", pattern_example(.CustomTiles, seed)}, Named{"weave", pattern_example(.Weave, seed)},
+        Named{"random_weave", pattern_example(.RandomWeave, seed)}, Named{"truchet", pattern_example(.Truchet, seed)},
+        Named{"fibers", pattern_example(.Fibers, seed)}, Named{"runes", pattern_example(.Runes, seed)},
+        Named{"i_ching", pattern_example(.IChing, seed)}, Named{"scratches", pattern_example(.Scratches, seed)},
+        Named{"beehive", pattern_example(.Beehive, seed)}, Named{"mesh", pattern_example(.Mesh, seed)},
+        Named{"diagonal_weave", pattern_example(.DiagonalWeave, seed)},
+    ];
+}
+
 // Matched 4-texture kit for 3D terrain, voxel worlds, or themed arenas
 struct BiomeSet {
     string         name;
@@ -1664,6 +1709,8 @@ struct BiomeSet {
     texture.Recipe liquid;
 }
 
+// The main categories of materials. "patterns" is left out on purpose: it is a
+// showcase of building blocks, reached by name, not something to build a world from.
 string[] categories() {
     return ["oldschool", "natural", "built", "industrial", "cyberpunk", "decals"];
 }
@@ -1677,6 +1724,7 @@ string[] subcategories(string main_cat) {
         case "industrial", "factory": return ["metals", "heavy", "machinery", "hazards"];
         case "cyberpunk", "scifi", "cyber": return ["neon_city", "tech", "armor", "space"];
         case "decals", "decal": return ["damage", "weather", "signage"];
+        case "patterns", "pattern": return ["pattern_nodes"];
         default: return [];
     }
 }
@@ -1741,6 +1789,7 @@ Named[] append_unique(Named[] dst, Named[] items) {
 Named[] category(string name, int seed = 0) {
     string k = lower(name);
     match (k) {
+        case "pattern_nodes", "pattern_node": return pattern_node_examples(seed);
         // --- Old School sub-categories ---
         case "demoscene": return [
             Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"moire", moire()},
@@ -1799,7 +1848,7 @@ Named[] category(string name, int seed = 0) {
             Named{"kelp", kelp(seed)}, Named{"caustic_water", caustic_water(seed)},
         ];
         case "crystal_cave", "cave": return [
-            Named{"cave_floor", cave_floor(seed)}, Named{"crystal", crystal(seed)},
+            Named{"cave_floor", cave_floor(seed)}, Named{"crystal", crystal(seed)}, Named{"faceted_crystal", faceted_crystal(seed)},
             Named{"flowstone", flowstone(seed)}, Named{"glow_pool", glow_pool(seed)},
         ];
         case "mushroom", "fungus": return [

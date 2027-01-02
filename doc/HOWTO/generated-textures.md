@@ -41,6 +41,24 @@ bool frame(float dt) {
 
 `shiny.bricks(7)` gives other bricks: the number is a seed. The same seed always gives the same picture.
 
+The gallery's `natural` / `crystal_cave` set includes `shiny.faceted_crystal(seed)`, an angular height-map recipe using `VoronoiFacet`, `VoronoiGap` and `ValueNoise`. The original `shiny.crystal(seed)` remains available unchanged. Use `texture.tile_maps` to obtain its color, normal and glow maps for a lit material.
+
+The `patterns` / `pattern_nodes` gallery set demonstrates each scalar pattern-node generator (the `patterns` tab of `examples/2d/shiny/shiny.loki`). It is a showcase, so `shiny.categories()` and `shiny.all()` leave it out; ask for it by name with `shiny.category("patterns")`. Use `texture.pattern(kind, args)` to make a node layer; it returns one scalar signal, and ordinary recipe layers compose the result:
+
+```c
+import "loki:texture";
+
+texture.Layer weave = texture.pattern(.RandomWeave, texture.Layer{
+    .across = 8, .down = 8, .width = 0.12, .seed = 17,
+});
+texture.Recipe fabric = texture.Recipe{ .layers = [
+    texture.Layer{ .colors = [0x18202C, 0x607080] },
+    weave with { .colors = [0xD0B080], .height = 0.08 },
+] };
+```
+
+For custom tile shapes, use `texture.pattern(.CustomTiles, ...)` and provide `.custom`; the callback receives coordinates within each repeated cell. The older `Layer{ .pattern = ..., ... }` form remains supported.
+
 ## Which Kind
 
 | You need | Call | |

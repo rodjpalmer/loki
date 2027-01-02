@@ -4,7 +4,7 @@
 //
 //     loki examples/2d/shiny/shiny.loki          (from the repository root)
 //
-//   Tab        cycle main category (natural, oldschool, built, industrial, cyberpunk, decals, all)
+//   Tab        cycle main category (natural, oldschool, built, industrial, cyberpunk, decals, patterns, all)
 //   [ / ]      cycle sub-category inside the current main category
 //   1 / 2 / 3  gallery / repeating tile / endless plane
 //   What moves (water, lava, neon, screens...) moves in the tile view, and has a > before its name.
@@ -85,7 +85,7 @@ int gallery_cols() {
 
 bool! init() {
     try window_open("Shiny Gallery", 1280, 760);
-    main_cats = ["natural", "oldschool", "built", "industrial", "cyberpunk", "decals", "all"];
+    main_cats = ["natural", "oldschool", "built", "industrial", "cyberpunk", "decals", "patterns", "all"];
     try make_gallery();
     return true;
 }

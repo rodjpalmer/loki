@@ -72,6 +72,97 @@ test "every pattern makes values, and its random cells too" {
         }
     }
 }
+test "new lattice and Voronoi signals repeat and join" {
+    for (texture.Pattern p : [texture.Pattern.ValueNoise, texture.Pattern.VoronoiF1, texture.Pattern.VoronoiF2, texture.Pattern.VoronoiGap, texture.Pattern.VoronoiFacet]) {
+        texture.Layer l = texture.Layer{ .pattern = p, .across = 5, .down = 7, .height = 0.3 };
+        texture.Recipe r = texture.Recipe{ .seed = 19, .relief = 1, .layers = [l] };
+        texture.Image t = texture.tile(r, 48);
+        int least = 255;
+        int most = 0;
+        for (int i = 0; i < t.rgba.len; i += 4) { least = imin(least, int(t.rgba[i])); most = imax(most, int(t.rgba[i])); }
+        assert(most - least > 10, string(p));
+        assert(same(t, texture.tile(r, 48)), string(p));
+        assert(!same(t, texture.tile(r.vary(20), 48)), string(p));
+        assert(same(t, texture.tile(r with { layers = [l with { shift_x = 5, shift_y = 7 }] }, 48)), string(p));
+        texture.Image wide = texture.image(r, 64, 32);
+        texture.Image a = texture.chunk(r, 0, 0, 32);
+        texture.Image b = texture.chunk(r, 1, 0, 32);
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            assert(apart(wide, x, y, a, x, y) <= 3, string(p));
+            assert(apart(wide, x + 32, y, b, x, y) <= 3, string(p));
+        }
+        texture.Maps maps = texture.tile_maps(r, 48);
+        assert(maps.normal.w == 48 && maps.color.w == 48, string(p));
+        texture.Image normals = texture.image_maps(r, 64, 32).normal;
+        texture.Image normal_chunk = texture.chunk_maps(r, 1, 0, 32).normal;
+        for (int y = 0; y < 32; y++) assert(apart(normals, 32, y, normal_chunk, 0, y) <= 3, string(p));
+        texture.Recipe moving = r with { layers = [l with { move_x = 1, churn = 1 }] };
+        assert(same(texture.tile(moving, 32), texture.tile(moving.at(1), 32)), string(p));
+        assert(!same(texture.tile(moving, 32), texture.tile(moving.at(0.37), 32)), string(p));
+    }
+}
+test "Voronoi distances and gap share sites" {
+    texture.Layer l = texture.Layer{ .pattern = .VoronoiF1, .across = 4 };
+    texture.Image f1 = texture.tile(texture.Recipe{ .seed = 3, .layers = [l] }, 32);
+    texture.Image f2 = texture.tile(texture.Recipe{ .seed = 3, .layers = [l with { pattern = .VoronoiF2 }] }, 32);
+    texture.Image gap = texture.tile(texture.Recipe{ .seed = 3, .layers = [l with { pattern = .VoronoiGap }] }, 32);
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        int a = f1.color(x, y) & 255;
+        int b = f2.color(x, y) & 255;
+        int g = gap.color(x, y) & 255;
+        if (a < 254 && b < 254 && g < 254) assert(iabs(g - (2 * b - a)) <= 2);
+    }
+}
+test "faceted crystal is a separate seeded gallery recipe" {
+    texture.Image a = texture.tile(shiny.faceted_crystal(5), 48);
+    assert(same(a, texture.tile(shiny.faceted_crystal(5), 48)));
+    assert(!same(a, texture.tile(shiny.faceted_crystal(6), 48)));
+    assert(!same(a, texture.tile(shiny.crystal(5), 48)));
+    bool found = false;
+    for (shiny.Named n : shiny.category("crystal_cave", 5)) if (n.name == "faceted_crystal") found = true;
+    assert(found);
+}
+test "node patterns compose through one generic constructor" {
+    texture.Layer cairo = texture.pattern(.Cairo, texture.Layer{ .across = 3, .width = 0.2 });
+    assert(cairo.pattern == .Cairo && cairo.across == 3 && cairo.width == 0.2);
+    texture.Pattern[] kinds = [
+        .TriangleWave, .UnevenBricks, .UnevenBricks2, .UnevenBricks3, .SkewedBricks, .SkewedUnevenBricks,
+        .ArcPavement, .Cairo, .Weave, .RandomWeave, .DiagonalWeave, .Mesh,
+        .Fibers, .Runes, .IChing, .Scratches, .Beehive,
+    ];
+    for (texture.Pattern kind : kinds) {
+        texture.Layer layer = texture.pattern(kind, texture.Layer{ .across = 5, .down = 7, .width = 0.14, .jitter = 0.7 });
+        texture.Recipe recipe = texture.Recipe{ .seed = 13, .layers = [layer] };
+        texture.Image tile = texture.tile(recipe, 64);
+        int least = 255;
+        int most = 0;
+        for (int i = 0; i < tile.rgba.len; i += 4) {
+            least = imin(least, int(tile.rgba[i]));
+            most = imax(most, int(tile.rgba[i]));
+        }
+        assert(most - least > 30, string(kind) + ": no visible signal");
+        assert(same(tile, texture.tile(recipe, 64)), string(kind) + ": not repeatable");
+        texture.Image wide = texture.image(recipe, 64, 32);
+        texture.Image right = texture.chunk(recipe, 1, 0, 32);
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            assert(apart(wide, x + 32, y, right, x, y) <= 3, string(kind) + ": chunks don't join");
+        }
+    }
+}
+test "custom tiles repeat their callback once per cell" {
+    texture.Layer tile_shape = texture.pattern(.CustomTiles, texture.Layer{
+        .across = 3, .down = 2,
+        .custom = (x, y) => (x > 0.25 && x < 0.75 && y > 0.25 && y < 0.75) ? 1 : 0,
+    });
+    texture.Recipe recipe = texture.Recipe{ .layers = [tile_shape] };
+    texture.Image tile = texture.tile(recipe, 48);
+    assert(seamless(tile, false) && seamless(tile, true));
+    texture.Image wide = texture.image(recipe, 64, 32);
+    texture.Image right = texture.chunk(recipe, 1, 0, 32);
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+        assert(apart(wide, x + 32, y, right, x, y) <= 3);
+    }
+}
 int at(texture.Layer[] layers) { return texture.image(texture.Recipe{ .layers = layers }, 4, 4).color(1, 1); }
 test "colours, blends and levels" {
     texture.Layer red = texture.Layer{ .colors = [0xFF0000] };

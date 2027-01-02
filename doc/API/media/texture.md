@@ -11,6 +11,7 @@ Ready-made recipes (stone, bricks, rust, neon...) are in [`std:art/shiny`](../st
 | Signature | Notes |
 |---|---|
 | `Image image(Recipe r, int w, int h)` | one picture. Its height is one tile; a wider one shows more of the plane |
+| `Layer pattern(Pattern kind, Layer args)` | one scalar pattern node with its arguments; recipes compose the returned layers. Existing `Layer{ .pattern = ..., ... }` literals still work |
 | `Image tile(Recipe r, int size)` | `size` x `size` pixels that repeat without a seam |
 | `Image chunk(Recipe r, int cx, int cy, int size)` | a piece of an endless plane. It fits to its neighbours, `cx + 1` and so on |
 | `Image[] frames(Recipe r, int size, int count)`, `Maps[] frames_maps(Recipe r, int size, int count)` | tiles that follow each other as a loop, for recipes with layers that move |
@@ -56,7 +57,7 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `int octaves`, `float gain` | 4, 0.5 | of noise: levels of detail, and how strong each is against the one before. For `Rings`: concentric rings per cell |
 | `float width` | by pattern | of lines, joints, dots or stripes |
 | `float soft` | one pixel | how far edges fade |
-| `float jitter` | by pattern | how irregular `Cells`, `Cracks` and `Dots` are, 0 to 1. `Circuit`: how many lines |
+| `float jitter` | by pattern | irregularity of `Cells`, `Cracks`, `Dots`, uneven brick offsets and `Fibers`; `Circuit`: how many lines |
 | `float warp`, `int warp_across` | 0, `across` | bends the pattern by noise, up to `warp` cells; the noise has `warp_across` cells |
 | `int seed` | 0 | layers with the same pattern, cells and seed lie exactly on each other |
 | `bool per_cell` | | one random value for each cell in place of its shape: bricks of different colours |
@@ -77,13 +78,13 @@ Fields left at 0 mean the default. Sizes are in cells, so a pattern looks the sa
 | `float move_x`, `float move_y` | 0, 0 | cells it goes in one loop. See below |
 | `float churn` | 0 | whole turns of what is random in it, in one loop |
 | `float pulse` | 0 | only in maps: its `glow` fades by this much and comes back, 0 to 1 |
-| `float(float, float) custom` | | for `Pattern.Custom` |
+| `float(float, float) custom` | | for `Pattern.Custom` (tile coordinates) or `Pattern.CustomTiles` (coordinates within each cell) |
 
 ### Layers that Move
 
 A recipe is always painted at one time of its loop, `time`. The end of a loop fits to its start, and a tile has no seam at any time, because all motion goes in whole steps:
 
-- **`move_x`, `move_y`** are rounded to what repeats, but never to nothing. A regular pattern goes whole cells (`Checker`, and `down` in `Bricks` and `Hexagons`, two). What is random goes whole tiles, that is `across` or `down` cells: `Noise`, `Ridged`, `Billow`, `Grain`, `Cells`, `Cracks`, `Truchet`, `Circuit`, everything with `per_cell`, and `Dots` and `Rings` with `jitter`. Chunks of a random pattern that moves fit to their neighbours, but their loop doesn't close.
+- **`move_x`, `move_y`** are rounded to what repeats, but never to nothing. A regular pattern goes whole cells (`Checker`, and `down` in brick bonds and `Hexagons`, two). What is random goes whole tiles, that is `across` or `down` cells: `Noise`, `Ridged`, `Billow`, `ValueNoise`, the `Voronoi` signals, `Grain`, `Cells`, `Cracks`, `Truchet`, `Circuit`, uneven brick offsets, `ArcPavement`, `RandomWeave`, `Fibers`, `Scratches`, `Runes`, `IChing`, everything with `per_cell`, and `Dots` and `Rings` with `jitter`. Chunks of a random pattern that moves fit to their neighbours, but their loop doesn't close.
 - **`churn`** keeps a layer where it is. Clouds boil, and so does the noise of `warp`; the middles of `Cells`, `Cracks` and of `Dots` with `jitter` drift about; values of `per_cell` and `Grain` go up and down, so lights blink. `Rings` run outwards, `Conic` turns, `Plasma` flows. Below 0 it goes the other way. It works for chunks too.
 - Layers that lie on each other, such as a mask and its colours, need the same motion.
 - A `Custom` layer doesn't move by itself: make its function for each time.
@@ -91,18 +92,30 @@ A recipe is always painted at one time of its loop, `time`. The end of a loop fi
 | `texture.Pattern` | Value |
 |---|---|
 | `Solid` | 1 everywhere |
-| `Checker`, `Stripes`, `Waves` | hard squares, hard stripes, soft stripes |
+| `Checker`, `Stripes`, `Waves`, `TriangleWave` | hard squares, hard stripes, sine stripes, triangle stripes |
 | `Ramp`, `Radial`, `Conic` | gradients: in a line, from the middle, around it |
 | `Xor`, `Plasma` | the tricks of old demos |
-| `Bricks`, `Tiles`, `Hexagons` | 1 on the stones, 0 in the joints. The rows of `Bricks` and `Hexagons` are rounded up to an even number |
+| `Bricks`, `UnevenBricks`, `UnevenBricks2`, `UnevenBricks3`, `SkewedBricks`, `SkewedUnevenBricks`, `Tiles`, `Hexagons`, `Beehive` | brick bonds, skewed or varied row offsets, square tiles, hexagonal cells and honeycomb outlines |
 | `Dots` | 1 inside |
 | `Rings` | concentric rings inside each cell (`octaves` = ring count, `width` = thickness, `jitter` = offset) |
 | `Cells`, `Cracks` | random cells: high in their middles; the lines between them |
 | `Truchet`, `Circuit` | lines that wind; lines with corners, and pads where they end |
+| `ArcPavement`, `Cairo` | repeating arc and diagonal tile joints |
+| `Weave`, `RandomWeave`, `DiagonalWeave`, `Mesh` | over-under, seeded over-under, diagonal and regular crosshatch lines |
+| `Fibers`, `Runes`, `IChing`, `Scratches` | seeded strands, abstract glyph strokes, broken trigram strokes and short scratches |
 | `Noise`, `Ridged`, `Billow` | clouds, mountain ridges, puffs |
 | `Grain` | a random value for every cell |
 | `Custom` | your own function. It gets a place, where 1 is one tile, and gives 0 to 1. It runs once for each pixel, in Loki, so it is much slower than the others |
+| `ValueNoise` | smooth interpolation of seeded random values at grid corners; `churn` animates those values |
+| `VoronoiF1`, `VoronoiF2` | Euclidean distance to the nearest, respectively second-nearest, seeded point. F1 is clamped to 1; F2 is divided by 2 then clamped |
+| `VoronoiGap` | F2 minus F1, clamped to 0..1: dark at cell boundaries |
+| `VoronoiFacet` | `1 - max(abs(dx), abs(dy))` to the nearest Euclidean site, clamped to 0..1; piecewise planar height for angular facets |
+| `CustomTiles` | calls `.custom` once per pixel with coordinates local to the repeating cell |
 
-`per_cell` is for patterns with cells: `Checker`, `Stripes`, `Waves`, `Ramp`, `Bricks`, `Tiles`, `Hexagons`, `Dots`, `Cells` and `Cracks`.
+The Voronoi distances use grid-cell coordinates (one unit per cell on each axis), even when `across` and `down` differ. Their `jitter` defaults to 1, as with `Cells`, and `per_cell` instead returns the nearest site's seeded value. All four use the same sites for matching seed and dimensions. `ValueNoise` is a single smooth lattice, not fractal gradient `Noise`; `octaves` and `gain` do not affect it.
+
+`per_cell` is for patterns with cells: `Checker`, `Stripes`, `Waves`, `Ramp`, the brick/tile patterns, `Dots`, `Cells`, `Cracks` and the `Voronoi` signals.
+
+Each layer produces one scalar signal, not several independent outputs. `pattern(kind, args)` constructs a layer for that signal; recipes compose signals into color, height and glow through ordinary layers. `CustomTiles` takes a scalar callback rather than an arbitrary image input, so it does not expose the several map outputs of a graph node.
 
 A picture of no pixels or of more than 64 million, or a `Custom` layer without its function, is a mistake in the script: a runtime error.
