@@ -166,7 +166,7 @@ int tone(Genome g) {
 
 // The colour of the wood. What has no bark is green, or whatever its leaves are
 int stem(Kind k, Palette p) {
-    switch (k) {
+    match (k) {
         case .Cactus, .Coral, .Fern, .Grass, .Reed, .Flower, .Succulent: return p.leaf;
         case .Vine: return color.mix(p.bark, p.leaf, 0.6);
         default:    return p.bark;
@@ -198,9 +198,9 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
     int extra = f.bare / 2;                     // more stem below the first branch
     int more = f.levels == 0 ? -1 : f.levels == 3 ? 1 : 0;
     foliage.Spec s;
-    switch (k) {
+    match (k) {
         case .Broadleaf:
-            switch (f.style % 4) {
+            match (f.style % 4) {
                 case 1:                         // slender, as a birch
                     s = foliage.birch_spec();
                     s.axiom = "FF" + repeat("F", extra) + "X";
@@ -230,7 +230,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
         case .Conifer:
             s = foliage.pine_spec();
             s.leaf_min_depth = 0;               // the top has some, too
-            switch (f.style == 3 ? 3 : f.style % 3) {
+            match (f.style == 3 ? 3 : f.style % 3) {
                 case 3:                         // a spire with tiers of boughs that hang, as a spruce
                     s.axiom = repeat("F", 1 + extra / 2) + "L" + repeat("F\"L", 7);
                     s.rules = [];
@@ -260,7 +260,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
         case .Palm:
             s = foliage.palm_spec();
             string stalk = repeat("F~", 3 + extra);
-            switch (f.style % 3) {
+            match (f.style % 3) {
                 case 1:                         // several from one root
                     s.axiom = "[&" + stalk + "W][\\\\\\&" + stalk + "FW][///&" + stalk + "W]";
                     s.angle = 20.0;
@@ -307,7 +307,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
             s.frond_width = 0.26;
             s.frond_droop = -0.55;              // they curl up
             s.frond_arch = 0.75;
-            switch (f.style % 3) {
+            match (f.style % 3) {
                 case 1:                         // on a stem, as a tree aloe
                     s = s with { axiom = "FF" + repeat("F", extra) + "[+FF^W][-FFW][&FFW]W", step_len = 0.45, radius = 0.12, angle = 32.0, tropism = 0.2, radius_decay = 0.75, leaf_count = 9, frond_len = 0.6 };
                 case 2:                         // a rosette on the ground
@@ -320,7 +320,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
             s = s with { rules = [], step_len = 0.55, radius = 0.24, radius_decay = 0.78, taper = 0.985, min_radius = 0.05, angle = 40.0, angle_jitter = 0.12, tropism = 0.0,
                          trunk_sides = 9, min_sides = 7, root_flare = 0.9, round_ends = 0.9, len_decay = 0.72, collider_max_depth = 1 };
             string top = repeat("F", 1 + extra);
-            switch (f.style % 3) {
+            match (f.style % 3) {
                 case 1:                         // a barrel
                     s = s with { axiom = "F", radius = 0.42, step_len = 0.5, taper = 0.95 };
                 case 2:                         // many stems, as an organ pipe
@@ -350,7 +350,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
         case .Crystal:
             s = foliage.cyber_tree_spec();
             s = s with { round_ends = 0.6, node_stretch = 3.4, leaf_size = 0.2 };
-            switch (f.style % 3) {
+            match (f.style % 3) {
                 case 1: ;                       // a tree
                 case 2:                         // one spire
                     s = s with { axiom = "L[+L][-L][&L]", rules = [], angle = 26.0, leaf_size = 0.42, node_stretch = 5.0 };
@@ -376,11 +376,11 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
 }
 
 foliage.LeafStyle leaf_style(Kind k, int shape, foliage.LeafStyle own) {
-    switch (k) {
+    match (k) {
         case .Broadleaf, .Conifer, .Willow, .Bush, .Vine: ;
         default: return own;                    // the others are what they are by their leaves
     }
-    switch (shape) {
+    match (shape) {
         case 4:  return .Fronds;
         case 5:  return .Nodes;
         case 6:  return .Caps;
@@ -575,7 +575,7 @@ tufts.Plant to_cover(Genome g) {
     int seed = d.form.seed + 1;
     float wide = knob(l.wide, 7, 0.55, 2.2);
     float bow = genes.span(l.curl, 7, 0.05, 0.7);
-    switch (k) {
+    match (k) {
         case .Grass:
             float h = 0.42 * height * knob(l.long, 7, 0.5, 1.7);
             int blades = 8 + l.count * 3;
@@ -823,7 +823,7 @@ float tall(string name) { return TALL.has(name) ? TALL[name] : build(preset(name
 
 // The oak for a name that it doesn't know
 Genome preset(string name) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "birch":         return like(.Broadleaf, 1, 0x7CB840, 0xE2DFD6, 6, 11, 3);
         case "maple":         return like(.Broadleaf, 0, 0x4C8A34, 0x6A584A, 6, 10, 5);
         case "poplar":        return like(.Broadleaf, 3, 0x5C9838, 0x8A8070, 7, 9, 3);

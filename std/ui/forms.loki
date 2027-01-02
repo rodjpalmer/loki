@@ -52,7 +52,7 @@ class Field {
         return problem == "";
     }
     string found() {
-        switch! (kind) {
+        match! (kind) {
             case .Int:
                 int n = parse_int(strings.trim(text)) catch (e) { return "a whole number, please"; };
                 if (ranged && (float(n) < lo || float(n) > hi)) return format("from {} to {}", int(lo), int(hi));
@@ -69,7 +69,7 @@ class Field {
     }
     // As text, whatever it is
     string value() {
-        switch! (kind) {
+        match! (kind) {
             case .Text: return text;
             case .Int, .Float: return strings.trim(text);
             case .Toggle: return string(on);
@@ -77,7 +77,7 @@ class Field {
         }
     }
     bool typed() {
-        switch! (kind) {
+        match! (kind) {
             case .Text, .Int, .Float: return true;
             case .Toggle, .Choice: return false;
         }
@@ -166,7 +166,7 @@ class Form {
     }
     void press(string k) {
         int all = fields.len + 2;
-        switch (k) {
+        match (k) {
             case "Escape": leave(); return;
             case "Up": left_field(); go((at + all - 1) % all); return;
             case "Down", "Tab": left_field(); go((at + 1) % all); return;
@@ -185,7 +185,7 @@ class Form {
             return;
         }
         Field f = fields[at];
-        switch! (f.kind) {
+        match! (f.kind) {
             case .Toggle:
                 if (k == "Space" || k == "Left" || k == "Right") f.on = !f.on;
             case .Choice:
@@ -212,7 +212,7 @@ class Form {
     void typing(Field f, string k) {
         rune[] all = runes(f.text);
         caret = imin(imax(caret, 0), all.len);
-        switch (k) {
+        match (k) {
             case "Left": caret = imax(caret - 1, 0); return;
             case "Right": caret = imin(caret + 1, all.len); return;
             case "Home": caret = 0; return;
@@ -299,7 +299,7 @@ class Form {
     void field_at(cells.Grid g, Field f, bool here, int x, int to, int y, int wide) {
         themes.Palette p = look;
         g.text(x, y, cut(f.label, to - x - 1), here ? p.highlight : p.fg);
-        switch! (f.kind) {
+        match! (f.kind) {
             case .Toggle:
                 string mark = f.on ? "[x] yes" : "[ ] no";
                 g.text(to, y, mark, here ? p.accent_fg : p.fg, here ? p.accent : p.panel);
@@ -328,7 +328,7 @@ Form form_of<T>(T value, string title = "") {
         if (t.has_tag("skip")) continue;
         string label = t.tag("label", words(t.name));
         Any now = t.get(value);
-        switch (t.type.kind) {
+        match (t.type.kind) {
             case .String: f.text(t.name, label, string(now));
             case .Int: f.add(Field{ .name = t.name, .label = label, .kind = Kind.Int, .text = string(now) });
             case .Float: f.add(Field{ .name = t.name, .label = label, .kind = Kind.Float, .text = string(now) });
@@ -361,7 +361,7 @@ T answers<T>(Form form, T value) {
     for (Field f : form.fields) {
         TypeField t = type_of(T).field(f.name);
         if (t == null) continue;                        // one that was added to the form
-        switch! (f.kind) {
+        match! (f.kind) {
             case .Text: out = t.replaced(out, f.text);
             case .Int: out = t.replaced(out, parse_int(f.value()) catch 0);
             case .Float: out = t.replaced(out, parse_float(f.value()) catch 0.0);

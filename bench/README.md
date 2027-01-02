@@ -62,7 +62,7 @@ Close other programs and use an `-o:speed` build (what the build scripts make). 
 | `slices` | dynamic slices: `push`, `pop`, `remove`, sub-slice views, `make`, and list comprehensions |
 | `maps` | `map[string]int` and `map[int]int`: insert, update, `has`/`get`, iteration, and `remove` |
 | `sort_lambdas` | `sort` with custom `=>` comparators on `int[]` and `struct[]`, plus capturing closures |
-| `interfaces` | duck-typed `interface` dispatch mixing `struct` and `class`, plus type-`switch` |
+| `interfaces` | duck-typed `interface` dispatch mixing `struct` and `class`, plus type-`match` |
 | `callables` | `Interface.method` receiver fields, `this` free functions, receiver lambdas, and `signature` dispatch |
 | `generators` | chained `yield` / `Iter<T>` producer, filter, and map stages |
 | `queries` | `from ... \|> where \|> derive \|> group ... aggregate \|> order \|> take \|> select` pipelines |

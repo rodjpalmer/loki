@@ -18,7 +18,7 @@ class Holder {
 }
 
 string kind_of(Any x) {
-    switch (x) {
+    match (x) {
         case int i:    return "int " + string(i);
         case Fruit f:  return "fruit " + f.name;
         case Theme t:  return "theme " + t.description;

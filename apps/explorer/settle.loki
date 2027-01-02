@@ -554,7 +554,7 @@ void road(terrain.Grove grove, country.Way w, Lay l) {
     float shade = 0.8;
     float r = 1.0; float g = 1.0; float b = 1.0;
     float lift = 0.10;
-    switch (w.kind) {
+    match (w.kind) {
         case "track": r = 0.95; g = 0.82; b = 0.62; lift = 0.06;
         case "rail":  r = 0.62; g = 0.56; b = 0.52; lift = 0.12;
         case "main", "motorway": lift = 0.13;

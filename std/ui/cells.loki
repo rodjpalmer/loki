@@ -129,7 +129,7 @@ Grid grid(int w, int h, int fg = 0xD0D0D0, int bg = 0x000000) {
 const int HALF = 0x2580;            // the upper half of a cell: its colour, and the lower one behind it
 struct Lines { rune across, down, top_left, top_right, low_left, low_right; }
 Lines lines_of(themes.Border style) {
-    switch! (style) {
+    match! (style) {
         case .Single:  return Lines{'─', '│', '┌', '┐', '└', '┘'};
         case .Double:  return Lines{'═', '║', '╔', '╗', '╚', '╝'};
         case .Rounded: return Lines{'─', '│', '╭', '╮', '╰', '╯'};

@@ -83,7 +83,7 @@ int near(int place, int chord) {
 int modulo(int x, int n) { return ((x % n) + n) % n; }
 
 void drums(audio.MidiClip c, Mood mood, float at, int bar, math.Rng r) {
-    switch (mood) {
+    match (mood) {
         case .Halls:  if (bar % 8 == 0) audio.midi_add_note(c, int(Part.Drum), 41, at, 3, 0.5);
         case .Mines:  for (float beat : [0.0, 1.5, 2, 3.5]) if (r.next_float() < 0.7) audio.midi_add_note(c, int(Part.Drum), 72 + r.next_int(0, 1) * 5, at + beat, 0.3, 0.5);
         case .Caves:  for (int i = 0; i < 2; i++) if (r.next_float() < 0.6) audio.midi_add_note(c, int(Part.Drum), 76 + r.next_int(0, 12), at + r.next_range(0, 4), 0.4, r.next_range(0.3, 0.7));
@@ -98,7 +98,7 @@ void drums(audio.MidiClip c, Mood mood, float at, int bar, math.Rng r) {
 void hire(Mood mood) {
     audio.Instrument[] all = [];
     float[] loud = [];
-    switch (mood) {
+    match (mood) {
         case .Halls:
             all = [audio.wt_pad(), audio.ks_bass(), audio.ks_harp(), audio.pipe_flute(), audio.modal_timpani()];
             loud = LOUD[0];

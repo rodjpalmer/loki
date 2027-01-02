@@ -256,7 +256,7 @@ void trigger_row(int pat, int row) {
         }
 
         // Per-cell live command column
-        switch! (c.cmd) {
+        match! (c.cmd) {
             case .None: ;
             case .Arp:      audio.arpeggio(tr, c.val / 10, c.val % 10);                    // Axy: semitones x, y
             case .Slide:    if (n >= 0) audio.slide(tr, n, max(c.val, 1) * 0.01);          // Sxx: portamento in 10ms units
@@ -443,7 +443,7 @@ void load_demo_song() {
         }
 
         // Track 7: Wind Chimes sparkle on bar starts + Granular Cloud (preset 64) on bar 4!
-        switch (bar) {
+        match (bar) {
             case 0, 2, 6: set_cell(0, r0 + 0, 7, 67 + (bar % 3) * 2, 31, 75);
             case 4:       set_cell(0, r0 + 0, 7, 62, 64, 72);       // Granular Cloud override!
             case 5:       set_cell(0, r0 + 14, 7, -2, -1, 0);       // release Granular Cloud

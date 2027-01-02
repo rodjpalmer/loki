@@ -28,7 +28,7 @@ Node_Kind :: enum u8 {
 	Block, Var_Decl, Expr_Stmt, If, While, For, For_Each,
 	Return, Break, Continue, Defer,
 	Yield,      // yield a (generator.odin)
-	Switch,     // a: subject, list: Case nodes
+	Match,      // a: subject, list: Case nodes
 	Case,       // list: labels, names: captures, b: guard, c: body, bval: default
 }
 
@@ -152,9 +152,24 @@ Enum_Decl :: struct {
 	members: [dynamic]Enum_Member,
 }
 
+Union_Variant_Decl :: struct {
+	name:    string,
+	line:    int,
+	fields:  [dynamic]Param,
+}
+
+Union_Decl :: struct {
+	name:     string,
+	file:     string,
+	line:     int,
+	module:   ^Module,
+	variants: [dynamic]Union_Variant_Decl,
+}
+
 File_AST :: struct {
 	typedefs: [dynamic]^Typedef_Decl,
 	enums:   [dynamic]^Enum_Decl,
+	unions:  [dynamic]^Union_Decl,
 	structs: [dynamic]^Struct_Decl,
 	ifaces:  [dynamic]^Iface_Decl,
 	funcs:   [dynamic]^Func_Decl,
@@ -823,6 +838,34 @@ parse_top_level :: proc(p: ^Parser, ast: ^File_AST) {
 		accept(p, .Semi)
 		append(&ast.enums, ed)
 
+	case .K_Union:
+		advance(p)
+		ud := new(Union_Decl)
+		ud.name = qual(p, expect(p, .Ident, "union name").text)
+		ud.file = p.file
+		ud.line = t.line
+		ud.module = p.mod
+		expect(p, .LBrace)
+		for !p.failed && !at(p, .RBrace) && !at(p, .EOF) {
+			vt := expect(p, .Ident, "union variant")
+			v := Union_Variant_Decl{name = vt.text, line = vt.line}
+			if accept(p, .LParen) {
+				for !p.failed && !at(p, .RParen) {
+					line := peek(p).line
+					te := parse_type(p)
+					name := expect(p, .Ident, "payload field name")
+					append(&v.fields, Param{name = name.text, texpr = te, line = line})
+					if !accept(p, .Comma) do break
+				}
+				expect(p, .RParen)
+			}
+			append(&ud.variants, v)
+			if !accept(p, .Comma) do break
+		}
+		expect(p, .RBrace)
+		accept(p, .Semi)
+		append(&ast.unions, ud)
+
 	case .K_Interface:
 		advance(p)
 		id := new(Iface_Decl)
@@ -1242,8 +1285,8 @@ parse_stmt :: proc(p: ^Parser) -> ^Node {
 		if !at(p, .Semi) do n.a = parse_expr(p)
 		expect(p, .Semi)
 		return n
-	case .K_Switch:
-		return parse_switch(p)
+	case .K_Match:
+		return parse_match(p)
 	case .K_Break:
 		advance(p)
 		expect(p, .Semi)
@@ -1857,6 +1900,18 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 		// Generic / slice / fixed-array type cast (`Pair<int, string>(x)`, `Vertex[](x)`, `f32[4](x)`),
 		// unbound generic method (`Pair<int, string>.swap`), or typed literal (`Pair<int, string>{...}`, `f32[4]{...}`)
 		if tlen := type_name_len(p); tlen > 0 {
+			full, is_qualified := qualified_type_at(p, 0)
+			if !is_qualified {
+				full, _ = type_full(p, t.text)
+			}
+			if peek(p, tlen).kind == .Dot && peek(p, tlen + 1).kind == .Ident && peek(p, tlen + 2).kind == .LBrace {
+				variant := peek(p, tlen + 1)
+				for _ in 0 ..< tlen + 2 do advance(p)
+				n := new_node(.Struct_Lit, t.line)
+				n.texpr = &Type_Expr{name = fmt.tprintf("%s.%s", full, variant.text), line = t.line}
+				parse_compound_body(p, n)
+				return n
+			}
 			k_ta, has_ta := skip_type_args(p, tlen)
 			k := skip_array_dims(p, k_ta)
 			if has_ta || k > tlen {
@@ -1875,6 +1930,14 @@ parse_primary :: proc(p: ^Parser) -> ^Node {
 			}
 		}
 		// Typed compound literal: Vec2{1, 2}, Vec2{.x = 1}, vec2.Vec2{1, 2}
+		if full, ok := qualified_type_at(p, 0); ok && peek(p, 3).kind == .Dot && peek(p, 4).kind == .Ident && peek(p, 5).kind == .LBrace {
+			variant := peek(p, 4)
+			for _ in 0 ..< 5 do advance(p)
+			n := new_node(.Struct_Lit, t.line)
+			n.texpr = &Type_Expr{name = fmt.tprintf("%s.%s", full, variant.text), line = t.line}
+			parse_compound_body(p, n)
+			return n
+		}
 		if full, ok := qualified_type_at(p, 0); ok && peek(p, 3).kind == .LBrace {
 			advance(p); advance(p); advance(p)
 			n := new_node(.Struct_Lit, t.line)
@@ -1910,7 +1973,7 @@ at_like :: proc(p: ^Parser) -> bool {
 	return t.kind == .Ident && (t.text == "like" || t.text == "ilike") && peek(p, 1).kind == .String
 }
 
-// Is a switch case label a type case (`case Orc:`, `case Orc o:`, `case Pair<int, string> p:`)?
+// Is a match case label a type case (`case Orc:`, `case Orc o:`, `case Pair<int, string> p:`)?
 @(private="file")
 looks_like_type_case :: proc(p: ^Parser) -> bool {
 	k := type_name_len(p)
@@ -1926,18 +1989,18 @@ looks_like_type_case :: proc(p: ^Parser) -> bool {
 	return false
 }
 
-// switch (subject) {
+// match (subject) {
 //     case 1, 2, 5..9:                 values and inclusive ranges
 //     case like "go *" (dir):          glob pattern with captures
 //     case "hp" if hp > 0:             any case can have a guard
 //     default:
 // }
-// No fallthrough; `break` leaves the switch.
+// No fallthrough; `break` leaves the match.
 @(private="file")
-parse_switch :: proc(p: ^Parser) -> ^Node {
+parse_match :: proc(p: ^Parser) -> ^Node {
 	t := advance(p)
-	n := new_node(.Switch, t.line)
-	n.bval = accept(p, .Bang) // switch! (x): exhaustive enum check
+	n := new_node(.Match, t.line)
+	n.bval = accept(p, .Bang) // match! (x): exhaustive enum check
 	expect(p, .LParen)
 	n.a = parse_expr(p)
 	expect(p, .RParen)
@@ -1984,6 +2047,9 @@ parse_switch :: proc(p: ^Parser) -> ^Node {
 					if !accept(p, .Comma) do break
 				}
 				expect(p, .RParen)
+			}
+			if len(cl.list) == 1 && cl.list[0].kind == .Enum_Sel && at(p, .Ident) {
+				cl.name = advance(p).text
 			}
 			if accept(p, .K_If) do cl.b = parse_expr(p)
 		}

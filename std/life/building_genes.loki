@@ -245,7 +245,7 @@ string[] materials() {
 
 // Metres of one repeat of its texture
 float tile_size(string material) {
-    switch (material) {
+    match (material) {
         case "brick":            return 1.6;
         case "block":            return 3.0;
         case "log", "board":     return 2.0;
@@ -260,7 +260,7 @@ float tile_size(string material) {
 // twenty textures. "lit" and "glow" shine by themselves: g3d.Material.glow
 texture.Recipe skin(string material) {
     texture.Recipe r;
-    switch (material) {
+    match (material) {
         case "brick":
             texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = 6, .down = 16, .width = 0.09 };
             r = texture.Recipe{ .relief = 1.0, .layers = [
@@ -482,7 +482,7 @@ float[] ring4(float w, float d, float y) {
 float[] outline(Opening o, float w, float h, int lod) {
     float r = w * 0.5;
     int parts = lod == 0 ? 6 : 3;
-    switch (o) {
+    match (o) {
         case .Round, .Horseshoe:
             float[] out = o == .Round ? [-r, 0.0, r, 0.0] : [-r * 0.78, 0.0, r * 0.78, 0.0, r * 0.78, h - r * 1.62];
             for (int i = 0; i <= parts; i++) {
@@ -701,7 +701,7 @@ void roof(Mason m, Roof kind, float x, float z, float w, float d, float y, int a
     float e = m.eaves;
     float p = m.pitch;
     float high = half * p;
-    switch (kind) {
+    match (kind) {
         case .Flat:     flat(m, x, z, w, d, y);
         case .Gable, .Stepped:
             // walls up to the ridge, and on them the two sides
@@ -840,7 +840,7 @@ void curled(Mason m, float x, float z, float w, float d, float y, bool cross) {
 
 // The outline of half a dome, for radius 1: x and y pairs from the bottom to the top
 float[] dome_line(Dome k) {
-    switch (k) {
+    match (k) {
         case .Onion: return [0.0, 0.0, 0.72, 0.0, 0.98, 0.3, 1.06, 0.62, 0.92, 0.98, 0.58, 1.34, 0.26, 1.66, 0.1, 2.0, 0.0, 2.35];
         case .Bulb:  return [0.0, 0.0, 0.92, 0.0, 1.04, 0.28, 1.04, 0.56, 0.9, 0.88, 0.62, 1.18, 0.3, 1.38, 0.06, 1.55, 0.0, 1.62];
         case .Cone:  return [0.0, 0.0, 1.0, 0.0, 0.8, 0.5, 0.55, 1.1, 0.25, 1.7, 0.0, 2.1];
@@ -880,7 +880,7 @@ void columns(Mason m, float x0, float z0, float x1, float z1, float y, float h, 
         float t = n == 1 ? 0.5 : float(i) / (n - 1);
         float x = lerp(x0, x1, t);
         float z = lerp(z0, z1, t);
-        switch! (kind) {
+        match! (kind) {
             case .None, .Post: m.box("trim", colour, x, y, z, r * 1.2, h, r * 1.2);
             case .Round:
                 m.pole("trim", colour, x, y, z, r, r * 0.82, h);
@@ -1029,7 +1029,7 @@ void house(Mason m, float w, float d, int floors, bool shop) {
     float wing = min(d, w) * 0.62;
     if (shape != 4) wing = min(wing, (w - clamp(w * 0.16, 1.0, 3.0)) * 0.5 - 0.3);          // the door stays free
     int lower = imax(floors - m.p.tiers % 2, 1);
-    switch (shape) {
+    match (shape) {
         case 3: block(m, -w * 0.5 + wing * 0.5, d * 0.5 + wing * 0.55, y > 1.0 ? 0.0 : y, wing, wing * 1.2, lower, false, 2);
         case 4: block(m, 0, -d * 0.5 - wing * 0.5, y > 1.0 ? 0.0 : y, wing, wing * 1.1, lower, false, 2);
         case 5, 6:
@@ -1243,7 +1243,7 @@ void gate(Mason m, float w) {
 
 void monument(Mason m, float w) {
     float h = 7.0 * knob(m.p.rise, 7, 0.6, 2.0);
-    switch (m.w.faith) {
+    match (m.w.faith) {
         case .Stones: stones(m, 3.5 + w * 0.25, h * 0.4); return;
         case .Stupa, .Pagoda, .Gopuram: stupa(m, w * 0.5); return;
         case .Raised: pagoda(m, w * 0.3, 0.0); return;
@@ -1273,7 +1273,7 @@ void monument(Mason m, float w) {
 // ---------------------------------------------------------------------------
 
 void temple(Mason m, float w, float d) {
-    switch (m.w.faith) {
+    match (m.w.faith) {
         case .Steeple:   church(m, w, d);
         case .Classical: peristyle(m, w, d);
         case .Domes:     mosque(m, w);
@@ -1682,7 +1682,7 @@ Building build(Genome g, int lod = 0, bool rooms = false, bool solids = false) {
     float w = 8.0 * knob(m.p.width, 15, 0.65, 1.7);
     float d = 6.6 * knob(m.p.depth, 7, 0.75, 1.35);
     int floors = 1 + m.p.floors / 3;
-    switch! (Use(m.p.use)) {
+    match! (Use(m.p.use)) {
         case .Hut:      hut(m);
         case .House:    house(m, w, d, floors, false);
         case .Manor:    house(m, w * 1.7, d * 1.35, floors + 1, false);
@@ -1923,7 +1923,7 @@ string[] preset_names() {
 
 // The cottage for a name that it doesn't know
 Genome preset(string name) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "farm":            return like(.Barn, .Colonial, 0, 9) with { skin = genes.encode(SKIN, SkinGenes{ .wall_paint = 7, .wall_hue = 0, .wall_sat = 2, .wall_val = 3, .light = 2 }) };
         case "chalet":          return like(.House, .Alpine, 0, 10, 3);
         case "gabled_house":    return like(.Shop, .Hanseatic, 0, 4, 7);

@@ -40,6 +40,12 @@ A field left at 0 means the default in brackets, so `g3d.Camera{}` and `g3d.Tran
 | `float specular`, `float shininess` | highlight strength 0..1, and size from 8 broad to 128 tight (32) |
 | `bool wireframe` | |
 | `float cut` | leaves out what has this alpha or less, 0 to 1 (0: only what is wholly see-through). About 0.5 for leaves and fences whose texture has mipmaps, which would grow solid far away |
+| `bool pbr` | opt-in GGX/PBR surface lighting; legacy materials stay on the existing shader |
+| `float roughness`, `float metallic` | PBR roughness 0..1 and metallic 0..1 (0.5 and 0) |
+| `float ior`, `float clearcoat`, `float clearcoat_roughness` | dielectric IOR and clearcoat amount/roughness |
+| `Texture orm_map` | AO/roughness/metallic texture in RGB; glTF/Occlusion-Roughness-Metallic layout |
+| `Texture ao_map`, `height_map`, `emissive_map` | optional independent AO, height and emissive textures |
+| `float height_scale` | how strongly `height_map` affects the PBR surface |
 
 ### Effects of a Material
 
@@ -66,6 +72,7 @@ All are off when left at 0. A material that uses none of them is drawn by the sa
 | `Material material(int r, int g, int b)` | lit and opaque, with a little shine |
 | `Material textured(Texture t)` | from a file, a canvas, or [generated](../../HOWTO/generated-textures.md). `mipmap_texture` keeps it calm far away |
 | `Material mapped(Texture color, Texture normal, Texture glow = null)` | with a normal and a glow map, from files or [`textures.maps`](sdl3.md#generated-textures). Any of them can be `null` |
+| `Material mapped_pbr(Texture albedo, Texture orm, Texture normal = null, Texture ao = null, Texture height = null, Texture emissive = null)` | opt-in PBR material. `orm` packs AO in R, roughness in G and metallic in B |
 | `Transform at(float x, float y, float z)` | |
 | `Transform facing(float x, float y, float z, float dx, float dy, float dz, float ux = 0, float uy = 1, float uz = 0)` | turned so that its front points along `dx dy dz`, and its top as near to `ux uy uz` as that allows |
 

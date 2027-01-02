@@ -216,7 +216,7 @@ float likeness(Locus[] t, u64 a, u64 b) {
         int x = read(a, l);
         int y = read(b, l);
         int d = int(abs(x - y));
-        switch (l.kind) {
+        match (l.kind) {
             case .Amount: sum += 1.0 - share(d, l.most);
             case .Wheel:  sum += 1.0 - float(d * 2 > l.most ? l.most + 1 - d : d) * 2.0 / float(l.most + 1);
             case .Flags:  sum += 1.0 - float(count_bits(u64(x) ^ u64(y))) / float(l.bits);

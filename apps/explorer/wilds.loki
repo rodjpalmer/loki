@@ -33,7 +33,7 @@ Bulk bulk(biome.Kit k, int species) {
 }
 
 terrain.Prop prop_of(biome.Plant p) {
-    switch (flora_genes.kind(p.genome)) {
+    match (flora_genes.kind(p.genome)) {
         case .Conifer:  return .Pine;
         case .Palm:     return .Palm;
         case .Cactus:   return .Cactus;

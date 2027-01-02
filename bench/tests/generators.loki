@@ -112,7 +112,7 @@ Iter<string> blocks(int[] a, map[string]int m, string s) {
     for (int i = 0; i < 3; i++) { if (i == 1) continue; yield format("f{}", i); }
     int n = 0;
     while (n < 5) { n++; if (n == 2) continue; if (n == 4) break; yield format("w{}", n); }
-    for (int i : 0..3) switch (i) {
+    for (int i : 0..3) match (i) {
         case 0: yield "zero"; yield "still";
         case 1: { string t = "one"; yield t; yield t + "+"; }
         default: yield "more";
@@ -131,12 +131,12 @@ class Circle { float r; float area() { return 3 * this.r * this.r; } }
 Iter<string> shapes(Shape[] all) {
     for (Shape s : all) {
         if (s is Square q) { yield "square"; yield format("{:.0f}", q.side); }
-        switch (s) { case Circle c: yield "circle"; yield format("{:.0f}", c.r); case Square q if q.side > 1: yield "large"; }
+        match (s) { case Circle c: yield "circle"; yield format("{:.0f}", c.r); case Square q if q.side > 1: yield "large"; }
         Shape held = s;
         yield format("{:.0f}", held.area());
     }
     string line = "give sword to orc";
-    switch (line) { case like "give * to *" (item, who): yield item; yield who; }
+    match (line) { case like "give * to *" (item, who): yield item; yield who; }
 }
 test "with type cases and captures" {
     string got = text(shapes([Square{2}, Circle{1}]));

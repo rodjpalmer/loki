@@ -15,6 +15,10 @@ layout(set = 2, binding = 2) uniform sampler2D u_glow;
 layout(set = 2, binding = 3) uniform sampler2D u_environment;  // the world all around, unrolled
 layout(set = 2, binding = 4) uniform sampler2D u_mirror;       // the scene from below the surface
 layout(set = 2, binding = 5) uniform sampler2D u_shadow;       // how far the sun sees
+layout(set = 2, binding = 6) uniform sampler2D u_orm;          // occlusion, roughness, metallic
+layout(set = 2, binding = 7) uniform sampler2D u_ao;           // optional independent AO
+layout(set = 2, binding = 8) uniform sampler2D u_height;       // optional height map
+layout(set = 2, binding = 9) uniform sampler2D u_emissive;     // optional emissive texture
 
 layout(set = 3, binding = 0) uniform Scene {
     vec4 light_dir;
@@ -46,6 +50,9 @@ layout(set = 3, binding = 2) uniform Surface {
     vec4 coat;             // rgb: what lies on everything, a: how much of it, 0..1 (0: none)
     vec4 coat_on;          // x: the steepest that holds it, as y of its normal, y: from this height, z: all of it so much higher, w: shine
     vec4 wet;              // x: how wet, y: how much of the flat ground is puddles, z: 1 / size of the coat's patches, w: so far away nothing is left of it (0: it doesn't fade)
+    vec4 pbr;              // x: enabled, y: roughness, z: metallic, w: clearcoat
+    vec4 height;           // x: scale, y: clearcoat roughness, z: IOR, w: height-map enabled
+    vec4 emissive;         // x: emissive-map enabled
 } surface;
 
 layout(location = 0) out vec4 out_color;
@@ -145,6 +152,39 @@ float coated(vec3 n) {
     return holds * smoothstep(from - 0.1, from + 0.1, grain * 0.6 + level * 0.4) * smoothstep(0.0, 0.05, amount);
 }
 
+float distribution_ggx(vec3 n, vec3 h, float roughness) {
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float nh = max(dot(n, h), 0.0);
+    float nh2 = nh * nh;
+    float d = nh2 * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 0.0001);
+}
+
+float geometry_schlick(float nv, float roughness) {
+    float r = roughness + 1.0;
+    float k = r * r / 8.0;
+    return nv / max(nv * (1.0 - k) + k, 0.0001);
+}
+
+float geometry_smith(vec3 n, vec3 v, vec3 l, float roughness) {
+    return geometry_schlick(max(dot(n, v), 0.0), roughness)
+         * geometry_schlick(max(dot(n, l), 0.0), roughness);
+}
+
+vec3 fresnel_schlick(float cosine, vec3 f0) {
+    return f0 + (1.0 - f0) * pow(1.0 - cosine, 5.0);
+}
+
+vec3 aces_film(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+}
+
 void main() {
     vec4 base = texture(u_texture, v_uv) * v_color * material.color;
     vec4 map = texture(u_normal, v_uv + surface.slide.xy);
@@ -195,40 +235,115 @@ void main() {
     vec3 to_eye = normalize(scene.camera_pos.xyz - v_world);
 
     if (lit) {
-        float shininess = max(tight, 1.0);
-        float gleam = shine * map.a;
+        if (surface.pbr.x > 0.5) {
+            vec3 orm = surface.emissive.z > 0.5 ? texture(u_orm, v_uv).rgb
+                                                : vec3(1.0, surface.pbr.y, surface.pbr.z);
+            float ao = orm.r;
+            vec4 separate_ao = texture(u_ao, v_uv);
+            ao = min(ao, separate_ao.r);
+            float roughness = clamp(orm.g, 0.04, 1.0);
+            float metallic = clamp(orm.b, 0.0, 1.0);
 
-        vec3 l = normalize(-scene.light_dir.xyz);
-        float diffuse = max(dot(n, l), 0.0);
-        float spec = diffuse > 0.0 ? pow(max(dot(n, normalize(l + to_eye)), 0.0), shininess) : 0.0;
-        vec3 sun = scene.light_color.rgb;
-        if (surface.shadow.x > 0.0 && diffuse > 0.0) {
-            vec3 flat_n = normalize(v_normal);
-            sun *= sunlit(gl_FrontFacing ? flat_n : -flat_n);
-        }
-        vec3 light = scene.ambient.rgb + sun * diffuse;
-        vec3 highlight = sun * spec * gleam;
+            vec3 f0 = mix(vec3(surface.height.z > 0.0 ? pow((surface.height.z - 1.0) / (surface.height.z + 1.0), 2.0) : 0.04), rgb, metallic);
+            vec3 diffuse_color = rgb * (1.0 - metallic);
 
-        int count = int(scene.counts.x);
-        for (int i = 0; i < 8; i++) {
-            if (i >= count) break;
-            vec3 d = scene.point_pos[i].xyz - v_world;
-            float dist = length(d);
-            float range = max(scene.point_pos[i].w, 0.0001);
-            float fall = clamp(1.0 - dist / range, 0.0, 1.0);
-            fall *= fall;
-            vec3 pl = d / max(dist, 0.0001);
-            float pd = max(dot(n, pl), 0.0);
-            float ps = pd > 0.0 ? pow(max(dot(n, normalize(pl + to_eye)), 0.0), shininess) : 0.0;
-            light += scene.point_color[i].rgb * pd * fall;
-            highlight += scene.point_color[i].rgb * ps * fall * gleam;
+            vec3 light = scene.ambient.rgb * ao;
+            vec3 outgoing = vec3(0.0);
+            vec3 l = normalize(-scene.light_dir.xyz);
+            float nl = max(dot(n, l), 0.0);
+            if (nl > 0.0) {
+                vec3 sun = scene.light_color.rgb;
+                if (surface.shadow.x > 0.0) {
+                    vec3 flat_n = normalize(v_normal);
+                    sun *= sunlit(gl_FrontFacing ? flat_n : -flat_n);
+                }
+                vec3 h = normalize(l + to_eye);
+                float nv = max(dot(n, to_eye), 0.0);
+                float nh = max(dot(n, h), 0.0);
+                float vh = max(dot(to_eye, h), 0.0);
+                float d = distribution_ggx(n, h, roughness);
+                float g = geometry_smith(n, to_eye, l, roughness);
+                vec3 f = fresnel_schlick(vh, f0);
+                vec3 specular = d * g * f / max(4.0 * nv * nl, 0.0001);
+                vec3 diffuse = diffuse_color * nl / 3.14159265;
+                outgoing += sun * (diffuse + specular);
+            }
+
+            int count = int(scene.counts.x);
+            for (int i = 0; i < 8; i++) {
+                if (i >= count) break;
+                vec3 d = scene.point_pos[i].xyz - v_world;
+                float dist = length(d);
+                float range = max(scene.point_pos[i].w, 0.0001);
+                float fall = clamp(1.0 - dist / range, 0.0, 1.0);
+                fall *= fall;
+                vec3 pl = d / max(dist, 0.0001);
+                float nl = max(dot(n, pl), 0.0);
+                if (nl <= 0.0) continue;
+                vec3 h = normalize(pl + to_eye);
+                float nv = max(dot(n, to_eye), 0.0);
+                float vh = max(dot(to_eye, h), 0.0);
+                float dggx = distribution_ggx(n, h, roughness);
+                float g = geometry_smith(n, to_eye, pl, roughness);
+                vec3 f = fresnel_schlick(vh, f0);
+                vec3 specular = dggx * g * f / max(4.0 * nv * nl, 0.0001);
+                vec3 diffuse = diffuse_color * nl / 3.14159265;
+                outgoing += scene.point_color[i].rgb * fall * (diffuse + specular);
+            }
+
+            vec3 environment = surroundings(reflect(-to_eye, n), roughness * 4.0);
+            float nv = max(dot(n, to_eye), 0.0);
+            vec3 fresnel = fresnel_schlick(nv, f0);
+            vec3 ibl = environment * mix(diffuse_color, f0, metallic) * (1.0 - roughness * 0.55);
+            light += ibl * ao;
+            rgb = outgoing + light;
+
+            if (surface.pbr.w > 0.0) {
+                float cc_roughness = max(surface.height.y, 0.04);
+                vec3 h = normalize(l + to_eye);
+                float d = distribution_ggx(n, h, cc_roughness);
+                float g = geometry_smith(n, to_eye, l, cc_roughness);
+                float vh = max(dot(to_eye, h), 0.0);
+                float nv = max(dot(n, to_eye), 0.0);
+                float nl = max(dot(n, l), 0.0);
+                float cc = d * g * 0.04 / max(4.0 * nv * nl, 0.0001);
+                rgb += scene.light_color.rgb * cc * surface.pbr.w * nl;
+            }
+        } else {
+            float shininess = max(tight, 1.0);
+            float gleam = shine * map.a;
+
+            vec3 l = normalize(-scene.light_dir.xyz);
+            float diffuse = max(dot(n, l), 0.0);
+            float spec = diffuse > 0.0 ? pow(max(dot(n, normalize(l + to_eye)), 0.0), shininess) : 0.0;
+            vec3 sun = scene.light_color.rgb;
+            if (surface.shadow.x > 0.0 && diffuse > 0.0) {
+                vec3 flat_n = normalize(v_normal);
+                sun *= sunlit(gl_FrontFacing ? flat_n : -flat_n);
+            }
+            vec3 light = scene.ambient.rgb + sun * diffuse;
+            vec3 highlight = sun * spec * gleam;
+
+            int count = int(scene.counts.x);
+            for (int i = 0; i < 8; i++) {
+                if (i >= count) break;
+                vec3 d = scene.point_pos[i].xyz - v_world;
+                float dist = length(d);
+                float range = max(scene.point_pos[i].w, 0.0001);
+                float fall = clamp(1.0 - dist / range, 0.0, 1.0);
+                fall *= fall;
+                vec3 pl = d / max(dist, 0.0001);
+                float pd = max(dot(n, pl), 0.0);
+                float ps = pd > 0.0 ? pow(max(dot(n, normalize(pl + to_eye)), 0.0), shininess) : 0.0;
+                light += scene.point_color[i].rgb * pd * fall;
+                highlight += scene.point_color[i].rgb * ps * fall * gleam;
+            }
+            if (surface.ground.a > 0.0) {
+                float edge = pow(1.0 - clamp(dot(n, to_eye), 0.0, 1.0), 3.0);
+                light += surface.ground.a * edge * (scene.ambient.rgb + sun * (0.3 + 0.9 * max(-dot(l, to_eye), 0.0)));
+            }
+            rgb = rgb * light + highlight;
         }
-        if (surface.ground.a > 0.0) {
-            // fine hairs at the outline catch the light, most of all with the sun behind them
-            float edge = pow(1.0 - clamp(dot(n, to_eye), 0.0, 1.0), 3.0);
-            light += surface.ground.a * edge * (scene.ambient.rgb + sun * (0.3 + 0.9 * max(-dot(l, to_eye), 0.0)));
-        }
-        rgb = rgb * light + highlight;
     }
 
     if (reflects > 0.0) {
@@ -242,6 +357,14 @@ void main() {
         base.a = mix(base.a, 1.0, amount);           // a pane shows less of what's behind it
     }
     rgb += glow;
+    if (surface.emissive.x > 0.5) {
+        vec3 emitted = texture(u_emissive, v_uv).rgb;
+        rgb += emitted * mix(vec3(1.0), v_color.rgb, surface.glow.a);
+    }
+    if (surface.pbr.x > 0.5) {
+        rgb = aces_film(rgb);
+        rgb = pow(rgb, vec3(1.0 / 2.2));
+    }
 
     if (scene.fog_color.a > 0.5) {
         float dist = length(scene.camera_pos.xyz - v_world);

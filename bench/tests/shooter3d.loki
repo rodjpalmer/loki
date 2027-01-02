@@ -7,6 +7,28 @@ import "std:3d/weapons";
 import "std:3d/weapon_models";
 import "std:vec3";
 
+test "shooter3d: thrown weapons hold, charge, and scale release" {
+    string[] thrown = ["sling", "spear", "javelin", "throwing_axe", "boomerang", "war_hammer"];
+    for (int i, string name : thrown) {
+        shooter3d.Weapon w = shooter3d.preset(name);
+        assert(w.visual == .Thrown, name + " should use thrown projectile geometry");
+        assert(w.charge_time > 0.0, name + " should require charge-up");
+
+        shooter3d.System sys = shooter3d.system(shooter3d.on_plane(0.0), 100 + i);
+        shooter3d.Gun gun = shooter3d.gun(w);
+        assert(!gun.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, w.charge_time * 0.9).fired);
+        assert(gun.charging && gun.charge > 0.5);
+        assert(gun.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), false, 0.02).fired);
+        assert(sys.projectiles.len == 1);
+        assert(sys.projectiles[0].weapon.visual == .Thrown);
+        assert(sys.projectiles[0].weapon.damage > w.damage * 0.50);
+
+        weapons.ModelSpec model = weapons.for_weapon(w);
+        assert(model.name == name);
+        assert(model.parts.len >= 4, name + " should include held weapon and hand");
+    }
+}
+
 test "shooter3d: every catalog weapon resolves to its own named model" {
     string[] names = shooter3d.preset_names();
     assert(names.len == 50);
@@ -17,7 +39,7 @@ test "shooter3d: every catalog weapon resolves to its own named model" {
         assert(model.parts.len > 0 || model.custom_draw != null, "model has no geometry for " + name);
         assert(weapon_models.has_named_model(name), "missing named model registry entry for " + name);
     }
-    assert(weapons.for_weapon(shooter3d.preset("war_hammer")).parts.len == 3);
+    assert(weapons.for_weapon(shooter3d.preset("war_hammer")).parts.len >= 5);
 }
 
 test "shooter3d: weapons have categories and filtered preset lists" {
@@ -326,7 +348,7 @@ test "shooter3d: gauss_cannon hold-to-charge and shock_rifle combo detonation" {
     }
     assert(saw_combo && splash_hit_5);
 
-    // 3. Alt-mode toggle (MMB / Q switch): trigger() switches cleanly to alt weapon
+    // 3. Alt-mode toggle (MMB / Q match): trigger() switches cleanly to alt weapon
     sys.clear();
     assert(!sr.alt_mode && sr.current().name == "shock_rifle");
     assert(sr.toggle_alt() && sr.alt_mode && sr.current().name == "shock_orb");

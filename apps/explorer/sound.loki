@@ -39,7 +39,7 @@ void set_place(sets.Weather weather, sets.Liquid liquid, string land = "") {
     audio.release(TR_WEATHER);
     audio.release(TR_BELOW);
     weather_on = true;
-    switch (weather) {
+    match (weather) {
         case .Embers:  audio.set_instrument(TR_WEATHER, band.player(audio.air_fire(), 0.10, 0.3));
         case .Bubbles: audio.set_instrument(TR_WEATHER, band.player(audio.air_stream(), 0.08, 0.5));
         case .Dust:    audio.set_instrument(TR_WEATHER, band.player(audio.air_instrument(.Wind, 0.5, 0.75, 0.9), 0.08, 0.3));
@@ -47,7 +47,7 @@ void set_place(sets.Weather weather, sets.Liquid liquid, string land = "") {
     }
     below_on = true;
     int note = 60;
-    switch (liquid) {
+    match (liquid) {
         case .Water:   audio.set_instrument(TR_BELOW, band.player(land == "coast" ? audio.air_surf() : audio.air_stream(), 0.16, 0.2));
         case .Sludge:  audio.set_instrument(TR_BELOW, band.player(audio.air_stream(), 0.14, 0.3)); note = 50;
         case .Lava:    audio.set_instrument(TR_BELOW, band.player(audio.air_fire(), 0.18, 0.3)); note = 48;
@@ -64,7 +64,7 @@ void set_place(sets.Weather weather, sets.Liquid liquid, string land = "") {
 // land it is a glider, and only a boost is heard.
 void hire_ship(terrain.Theme theme) {
     audio.release(TR_SHIP);
-    switch! (theme) {
+    match! (theme) {
         case .Oldschool:  audio.set_instrument(TR_SHIP, band.player(audio.motor_jet(), 0.05, 0.1));
         case .Industrial: audio.set_instrument(TR_SHIP, band.player(audio.motor_propeller(), 0.09, 0.1));
         case .Natural, .Random, .Real, .Cyberpunk: audio.set_instrument(TR_SHIP, band.player(audio.motor_electric(), 0.06, 0.15));

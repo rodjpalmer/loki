@@ -47,7 +47,7 @@ Look[] default_looks() {
 
 // The look id that matches ui_themes.painter_for(p).
 string painter_id_for(themes.Palette p) {
-    switch (p.id) {
+    match (p.id) {
         case "win31", "win95", "winxp", "mac_classic", "platinum", "aqua", "amiga", "gem", "turbo_vision":
             return p.id;
         case "motif", "cde":

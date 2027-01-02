@@ -60,7 +60,7 @@ bool frame(float dt) {
         if (ev.type == .Quit) return false;
         if (ev.type == .Text && char_count(text) < 40) { text += ev.text; changed = true; }
         if (ev.type != .KeyDown) continue;
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .Up:     row = (row + SETTINGS.len - 1) % SETTINGS.len;
             case .Down:   row = (row + 1) % SETTINGS.len;

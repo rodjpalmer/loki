@@ -32,7 +32,7 @@ enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin, Wool }
 
 // Matching std:art/shiny normal-map recipe (use with textures.maps + g3d.mapped(null, maps.normal)).
 texture.Recipe surface_recipe(SurfaceKind kind, int seed = 0) {
-    switch (kind) {
+    match (kind) {
         case SurfaceKind.Fur:         return shiny.fur(seed);
         case SurfaceKind.Feathers:    return shiny.feathers(seed);
         case SurfaceKind.FishScales:  return shiny.fish_scales(seed);
@@ -53,7 +53,7 @@ texture.Recipe coat(Spec spec) {
     int mark = paint_over(spec.secondary, spec.primary, k);
     int seed = spec.seed + 100;
     texture.Layer[] all = [texture.Layer{ .colors = [plain], .dull = skin.layers[0].dull }];
-    switch (spec.pattern) {
+    match (spec.pattern) {
         case Pattern.Striped: all.push(texture.Layer{ .pattern = .Ridged, .across = 13, .down = 3, .octaves = 2, .warp = 0.5, .warp_across = 5, .seed = seed, .low = 0.60, .high = 0.70, .colors = [mark], .amount = 0.9 });
         case Pattern.Spotted:
             all.push(texture.Layer{ .pattern = .Dots, .across = 26, .width = 0.42, .soft = 0.12, .jitter = 0.9, .warp = 0.25, .seed = seed, .colors = [mark], .amount = 0.85 });
@@ -260,7 +260,7 @@ void apply_pattern_overlay(MeshData m, Spec spec) {
         float mix_w = 0.0;
         color.Color target = spec.secondary;
 
-        switch (spec.pattern) {
+        match (spec.pattern) {
             case Pattern.Striped:
                 float st = sin(z * 11.0 * ps + sin(y * 7.0 * ps) * 0.9);
                 mix_w = clamp((st - 0.35) * 2.5, 0.0, 1.0) * top_w * 0.72;
@@ -538,7 +538,7 @@ Part make_horns_part(int bone, float hs, Spec spec) {
         for (int i = 0; i <= steps; i++) {
             float t = float(i) / steps;
             float x; float y; float z;
-            switch (spec.horns) {
+            match (spec.horns) {
                 case HornStyle.Hooked:      // straight up, with a hook at the end: chamois
                     x = 0.12 * hs + size * 0.12 * t; y = hs * 0.30 + size * min(t * 1.25, 1.0) - size * max(t - 0.8, 0.0) * 0.8; z = -hs * 0.06 + size * max(t - 0.6, 0.0) * 1.1;
                 default:                    // out to the side and up: cattle
@@ -872,7 +872,7 @@ class Animal {
     }
 
     void animate(float phase, float speed, float time, float turn = 0.0, rig.QuadGait gait = rig.QuadGait.Walk, float glide = 0.0, bool has_look = false, vec3.Vec3 look_target = vec3.Vec3{0, 0, 0}, rig.Ground ground = null) {
-        switch (spec.plan) {
+        match (spec.plan) {
             case BodyPlan.Quadruped:
                 quad.animate(gait, phase, speed, time, has_look, look_target, ground);
             case BodyPlan.Avian:
@@ -1828,7 +1828,7 @@ Animal build(Spec spec) {
         .pattern = spec.pattern, .pattern_scale = spec.pattern_scale, .pattern_contrast = spec.pattern_contrast,
         .specular = spec.specular, .shininess = spec.shininess
     };
-    switch (s.plan) {
+    match (s.plan) {
         case BodyPlan.Quadruped: return build_quadruped(s);
         case BodyPlan.Avian:     return build_avian(s);
         case BodyPlan.Aquatic:   return build_aquatic(s);
@@ -1950,7 +1950,7 @@ string[] preset_names() {
 }
 
 Spec spec_by_name(string name, int seed = 1, int lod = 0) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "wolf":      return wolf_spec(seed, lod);
         case "deer":      return deer_spec(seed, lod);
         case "bear":      return bear_spec(seed, lod);
@@ -1989,7 +1989,7 @@ Animal from_name(string name, int seed = 1, int lod = 0) {
 // ---------------------------------------------------------------------------
 
 Spec[] habitat_species(Habitat h, int seed = 1, int lod = 0) {
-    switch (h) {
+    match (h) {
         case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), boar_spec(seed + 4, lod), robin_spec(seed + 5, lod), beetle_spec(seed + 6, lod)];
         case Habitat.Grassland: return [cow_spec(seed, lod), sheep_spec(seed + 1, lod), horse_spec(seed + 2, lod), deer_spec(seed + 3, lod), fox_spec(seed + 4, lod), eagle_spec(seed + 5, lod), ant_spec(seed + 6, lod)];
         case Habitat.Water:     return [shark_spec(seed, lod), trout_spec(seed + 1, lod), koi_spec(seed + 2, lod)];
@@ -2091,7 +2091,7 @@ class Agent {
 
         if (!fleeing) {
             float rest_mul = lerp(0.55, 1.75, clamp(rest_bias, 0.0, 1.0));
-            switch (state) {
+            match (state) {
                 case Behavior.Graze:
                     if (timer <= 0.0) {
                         if (speed > 0.1) { speed = 0.0; timer = rng.next_range(1.6, 3.2) * rest_mul; }

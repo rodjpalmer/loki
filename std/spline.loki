@@ -281,7 +281,7 @@ Path path(Curve c, int steps, Up up = .World) {
         Frame f = r.frames[i];
         vec3.Vec3 level = vec3.up().reject(f.forward);
         vec3.Vec3 carried = i > 0 ? above.reject(f.forward).normalized() : above;
-        switch! (up) {
+        match! (up) {
             case .World: above = level.length() > 0.001 ? level.normalized() : carried;
             case .Carried: above = carried;
         }

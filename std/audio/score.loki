@@ -15,7 +15,7 @@ import "loki:audio";
 
 float loudness(string pattern, int step) {
     if (pattern == "") return 0;
-    switch (pattern[step % pattern.len]) {
+    match (pattern[step % pattern.len]) {
         case 'X': return 1.0;
         case 'x': return 0.72;
         case 'o': return 0.4;

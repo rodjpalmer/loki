@@ -4,7 +4,7 @@
 //   loki examples/audio/synth/soundscape.loki
 //
 //   Space        play / pause the cinematic arrangement
-//   1 .. 5       switch solo keyboard: Flute / Clarinet / Sax / Brass / Supersaw
+//   1 .. 5       match solo keyboard: Flute / Clarinet / Sax / Brass / Supersaw
 //   A W S E D F T G Y H U J K   play solo keyboard
 //   Z            toggle Lo-Fi Tape FX on Master
 //   X            toggle Shimmer Reverb on Flute/Solo
@@ -125,11 +125,11 @@ void tick() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space:
                         playing = !playing;

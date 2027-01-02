@@ -68,7 +68,7 @@ Sound plain(audio.Wave wave, float from, float to, float hold, float decay, floa
 // 0 is the one you would expect. Every other seed is a variation, and the same each time.
 Sound sound(Kind kind, int seed = 0) {
     Sound s = Sound{};
-    switch! (kind) {
+    match! (kind) {
         case .Jump:
             s = plain(.Square, 170, 430, 0.05, 0.15, 0.27) with { bend = 0.8, duty = 0.35, bright = 5000, dull = 2500 };
         case .Land:
@@ -187,7 +187,7 @@ float[] render(Sound s) {
             if (tone > 0) {
                 phase += move;
                 if (phase >= 1) phase -= 1;
-                switch (s.wave) {
+                match (s.wave) {
                     case .Square:   v = (phase < s.duty ? 1.0 : -1.0) + smooth(phase, move) - smooth(phase < s.duty ? phase - s.duty + 1 : phase - s.duty, move) + 1 - s.duty * 2;     // without an offset, which clicks
                     case .Saw:      v = phase * 2 - 1 - smooth(phase, move);
                     case .Triangle: v = 1 - abs(phase * 4 - 2);

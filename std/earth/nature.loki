@@ -62,7 +62,7 @@ void ground(biome.Site s, region.Chunk c) {
     const int N = 48;
     f32[] cells = region.painted(t, N, N).values;
     float one = 1.0 / float(N * N);
-    for (f32 v : cells) switch (t.kinds[int(v)]) {
+    for (f32 v : cells) match (t.kinds[int(v)]) {
         case "water": s.water += one;
         case "forest", "needle forest", "leaf forest", "mixed forest", "mangrove": s.woods += one;
         case "crops", "orchard", "vineyard": s.fields += one;

@@ -133,7 +133,7 @@ void happened(race.Event e, bool own, float away) {
     if (e.what == .Count) { audio.note(BEEP, 64, 0.9); return; }
     if (e.what == .Go) { audio.note(BEEP, 76, 1); audio.note(BEEP, 83, 0.8); return; }
     if (loud < 0.05) return;
-    switch (e.what) {
+    match (e.what) {
         case .Fire:      audio.note(SHOT, e.force > 0.8 ? 50 : 74, loud);
         case .Hit:       audio.note(BOOM, 58, loud * 0.5); audio.note(METAL, 62, loud * 0.6);
         case .Explosion: audio.note(BOOM, 40, loud); audio.note(METAL, 41, loud * 0.8);

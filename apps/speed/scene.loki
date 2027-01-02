@@ -618,7 +618,7 @@ void happened(race.Event e) {
         race.Ship s = race.ships[e.ship];
         drift = race.frame_of(s).forward.scale(s.ahead * 0.6);
     }
-    switch (e.what) {
+    match (e.what) {
         case .Hit:
             burst(e.pos, 10, 14, 0.25, 0xFFDC78, drift);
             if (e.ship >= 0) looks[e.ship].flash = 1;
@@ -833,7 +833,7 @@ void draw_shot(race.Shot b) {
     vec3.Vec3 p = f.offset(b.side, b.height);
     g3d.Transform t = placed(p, f.forward, f.up);
     int mine = tint_of(b.owner);
-    switch! (b.what) {
+    match! (b.what) {
         case .Bolt:
             t.sx = 0.22; t.sy = 0.22; t.sz = 6;
             g3d.draw(cube, t, shining(mine));

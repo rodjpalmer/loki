@@ -110,7 +110,7 @@ void walk(float dt) {
 camera3d.Shot shot(spline.Frame f) {
     // how far it leans to the right, -1 to 1
     float bank = clamp(-f.right.y * 1.6, -1, 1);
-    switch (which) {
+    match (which) {
         case 1: return camera3d.first_person(pos.along(vec3.up(), 1.6), yaw, pitch);
         case 2: return camera3d.third_person(pos, yaw, pitch);
         case 3: return camera3d.isometric(pos, 18);
@@ -135,7 +135,7 @@ bool frame(float dt) {
         if (ev.type != .KeyDown || ev.repeat) continue;
         int digit = int(ev.key) - int(Key.Num1);        // 1 to 9, and then 0
         if (digit >= 0 && digit <= 9) which = (digit + 1) % 10;
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .F: which = 10;
             case .G: rig.glide = rig.glide > 0 ? 0.0 : 0.6;

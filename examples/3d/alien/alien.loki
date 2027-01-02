@@ -95,7 +95,7 @@ Shown[] crowd;
 alien.Agent[] walkers;
 // How high a plan's body sits above its root, so floaters are not half in the ground
 float rest_lift(alien.AlienPlan p) {
-    switch (p) {
+    match (p) {
         case .Medusa: return 0.9;
         case .Wyvern: return 1.2;
         case .Serpent: return 0.14;
@@ -167,7 +167,7 @@ void frame_view() {
 }
 
 bool! press(Key key) {
-    switch (key) {
+    match (key) {
         case Key.M:
             hive = !hive;
             frame_view();
@@ -199,7 +199,7 @@ void draw_bones(alien.Alien a) {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .MouseDown: dragging = true;
             case .MouseUp: dragging = false;

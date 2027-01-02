@@ -705,7 +705,7 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
     if (lod >= 2) detail = 0;
 
     int emitted = 0;
-    switch! (spec.leaf_style) {
+    match! (spec.leaf_style) {
         case .None: return 0;
 
         case .Clump:
@@ -861,7 +861,7 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
     int total_leaves = 0;
 
     for (rune ch : prog) {
-        switch (ch) {
+        match (ch) {
             case 'F':  // forward + emit wood tube segment
                 float jlen = 1.0 + (spec.len_jitter > 0.0 ? rng.next_range(-spec.len_jitter, spec.len_jitter) : 0.0);
                 float dist = cur.step_len * jlen;
@@ -1587,7 +1587,7 @@ string[] species_names() {
 Spec spec(string name) { return try_spec(name) catch oak_spec(); }
 
 Spec! try_spec(string name) {
-    switch (name) {
+    match (name) {
         case "oak":        return oak_spec();
         case "birch":      return birch_spec();
         case "pine":       return pine_spec();

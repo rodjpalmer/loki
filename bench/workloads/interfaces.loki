@@ -1,4 +1,4 @@
-// Interfaces & type checks: duck-typed dispatch mixing struct and class, plus `switch`.
+// Interfaces & type checks: duck-typed dispatch mixing struct and class, plus `match`.
 interface Shape {
     float area();
 }
@@ -30,7 +30,7 @@ int run_interfaces(int rounds) {
     for (int r = 0; r < rounds; r++) {
         for (Shape s : shapes) {
             total += s.area();
-            switch (s) {
+            match (s) {
                 case Circle c: total += c.r * 0.1;
                 case Box b:    total += b.w * 0.05;
                 case Tri t:    total += t.b * 0.02;

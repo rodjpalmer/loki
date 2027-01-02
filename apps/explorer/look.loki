@@ -64,7 +64,7 @@ texture.Recipe shining(texture.Recipe r, float much) {
 
 Spec[] specs(terrain.Theme theme, int seed) {
     Spec[] s = make(Spec[], terrain.SLOTS);
-    switch (theme) {
+    match (theme) {
         case .Oldschool:
             // the polished checkerboard that every ray tracer began with
             s[terrain.GROUND]     = Spec{ .recipe = shiny.checker(8, 0xE4DCFA, 0x1E1638), .size = 256, .specular = 0.35, .shininess = 24, .reflect = 0.62 };
@@ -125,7 +125,7 @@ Spec[] specs(terrain.Theme theme, int seed) {
 Spec liquid_spec(int seed) {
     biome.Pool p = biomes.kit.liquid;
     if (p == null) return Spec{ .recipe = water_detail(), .size = 256 };
-    switch (p.kind) {
+    match (p.kind) {
         case .Lava: return Spec{ .recipe = shiny.lava(seed), .size = 512, .specular = 0.25, .shininess = 32, .bump = 1.2, .glow = 1.1, .bright = true };
         case .Ice:  return Spec{ .recipe = shiny.ice(seed), .size = 512, .specular = 0.6, .shininess = 90, .reflect = 0.7, .blur = 0.1, .bump = 0.3 };
     }
@@ -242,7 +242,7 @@ Skin skin(int slot, int gx = 0, int gz = 0) {
 // A recipe of a set, as a material that suits its category and slot
 Spec spec_of(shiny.Named n, int slot) {
     Spec s = Spec{ .recipe = n.recipe, .size = 256, .specular = 0.15, .shininess = 32 };
-    switch (worn.main) {
+    match (worn.main) {
         case "oldschool":  s.specular = 0.3; s.reflect = 0.3; s.dim = 0.7;
         case "natural":    s.size = 512; s.specular = 0.08; s.dim = 0.85;
         case "built":      s.size = 512; s.dim = 0.75;
@@ -263,7 +263,7 @@ Spec spec_of(shiny.Named n, int slot) {
     if (slot == terrain.LIQUID) {
         s.size = 512;
         if (s.dim > 0.6) s.dim = 0;
-        switch (worn.liquid) {
+        match (worn.liquid) {
             case .Water:  s.recipe = (n.name == "water") ? water_detail() : n.recipe; s.specular = 0.75; s.shininess = 96; s.reflect = 0.64; s.bump = 0.3; s.a = 200;
             case .Ice:    s.specular = 0.6; s.shininess = 90; s.reflect = 0.75; s.blur = 0.1; s.bump = 0.3;
             case .Sludge: s.specular = 0.7; s.shininess = 80; s.reflect = 0.45; s.blur = 0.1; s.bump = 0.5;
@@ -309,7 +309,7 @@ void! wear_set(int seed) {
 
 // What goes with a world in its own materials.
 sets.Set own(terrain.Theme theme) {
-    switch! (theme) {
+    match! (theme) {
         case .Oldschool:  return sets.Set{ .main = "oldschool",  .theme = theme, .weather = .Motes };
         case .Industrial: return sets.Set{ .main = "industrial", .theme = theme, .weather = .Embers, .liquid = .Lava };
         case .Cyberpunk:  return sets.Set{ .main = "cyberpunk",  .theme = theme, .weather = .Rain };
@@ -441,7 +441,7 @@ float mirror_height(terrain.TerrainConfig cfg) { return still_water() ? cfg.wate
 g3d.Material liquid(float now) {
     g3d.Material m = skin(terrain.LIQUID).get();
     float flow = 0;
-    switch (worn.liquid) {
+    match (worn.liquid) {
         case .Water:
             if (worn.theme != .Random && chosen < 0 || worn.liquid_name == "water") { int c = skies.water_color(); m.r = c >> 16; m.g = c >> 8 & 255; m.b = c & 255; }
             flow = 0.016;
@@ -528,7 +528,7 @@ void drifting(g3d.Camera cam, float ground, float now) {
         };
         effects.particles(snow, now);
     }
-    switch (worn.weather) {
+    match (worn.weather) {
         case .Bubbles:
             effects.particles(effects.Particles{ .count = 900, .size = 0.09, .wide = 70, .high = 44, .vy = 2.4, .swirl = 0.6, .r = 200, .g = 240, .b = 255, .a = 150 }, now);
         case .Motes:
@@ -637,7 +637,7 @@ float flash = 0.0;              // of a ring or a crash, fading
 effects.Post finish(float hurry, float heat, bool crashed, float dt) {
     flash = max(flash - dt * 1.6, 0.0);
     effects.Post p;
-    switch (worn.main) {
+    match (worn.main) {
         case "oldschool":
             p = effects.Post{ .bloom = 0.45, .threshold = 0.72, .spread = 0.6, .vignette = 0.35, .saturation = 0.1, .scanlines = 0.2, .aberration = 0.12 };
         case "natural", "built", "decals":

@@ -181,7 +181,7 @@ bool frame(float dt) {
 // What is on the stage is new, and all is dark
 void enter() {
     menu = scene.menu(small);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             balls.clear();
             for (int i = 0; i < 6; i++) spawn_ball(vec2.of(rand() * W, rand() * H));
@@ -200,7 +200,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "play":  stage.go(.Game);
         case "title": stage.go(.Title);
         case "back":  stage.close();
@@ -330,7 +330,7 @@ void draw_text_on_top() {
     set_color(10, 8, 30, 130);
     fill_rect(0, 0, v.w, v.h);
     float top = v.h * 0.17 - 18;
-    switch (stage.now) {
+    match (stage.now) {
         case .Title: large.center("Keep away!", mid, top, 0xffe26e);
         case .Pause: large.center("Paused", mid, top);
         case .Over:  large.center("Game over", mid, top, 0xff8070); small.center(format("{:.1f} seconds", survive), mid, top + 75);

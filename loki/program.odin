@@ -80,6 +80,9 @@ Op :: enum u8 {
 	              // above it: break out of the middle of an expression
 
 	Make_Struct,      // a: type index (pops len(fields) values)
+	Make_Union,       // a: union type index, b: variant index           payload -> union
+	Union_Is,         // a: variant index                               union   -> bool
+	Union_Payload,    // a: variant index                               union   -> payload
 	Make_Array,       // a: slice type index, b: count
 	Make_Fixed_Array, // a: fixed array type index, b: count (<= array_len; rest zeroed)
 	Make_Slice,       // a: slice type index              n   -> zeroed slice

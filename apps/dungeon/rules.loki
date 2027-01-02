@@ -26,7 +26,7 @@ int[] MOST = [0, 42, 24, 16, 240];
 
 // The names stay those of the presets: std:3d/weapons finds its models by them
 shooter3d.Weapon arm(Arm a) {
-    switch (a) {
+    match (a) {
         case .Frost:    return shooter3d.shotgun() with { mag_size = 0, damage = 8, knockback = 1.2, color_core = 0xF0FCFF, color_outer = 0x58C8FF, sound_pitch = 1.25 };
         case .Crossbow: return shooter3d.crossbow() with { mag_size = 0, damage = 75, stick_time = 1.5, fire_rate = 1.4, light_range = 5 };
         case .Tome:     return shooter3d.fireball_tome() with { damage = 60, splash_radius = 3.4, explosion_radius = 1.2 };
@@ -456,7 +456,7 @@ class Game {
 
     void take(Lying l) {
         string s = "";
-        switch (l.what) {
+        match (l.what) {
             case .Potion, .Flask:
                 if (hp >= HP) return;
                 float by = l.what == .Potion ? 35.0 : 12.0;
@@ -499,7 +499,7 @@ player3d.Walking walking() {
 }
 
 procgen.Map map_of(int floor, int seed) {
-    switch (floor) {
+    match (floor) {
         case 1: return pillars(procgen.rooms(32, 26, seed, procgen.dungeon() with { least = 4, most = 8 }));
         case 2: return pillars(procgen.rooms(38, 30, seed));
         case 3: return procgen.mines(36, 28, seed);

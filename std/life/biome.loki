@@ -230,7 +230,7 @@ class Kit {
         float u = x / across;
         float v = z / across;
         float n = 0.0;
-        switch! (Shape(c.shape)) {
+        match! (Shape(c.shape)) {
             case .Hills:    n = math.fbm2(u, v, 4, 2.0, 0.42, seed) * 1.3;
             case .Dunes:    n = pow(1.0 - abs(math.noise2(u * 0.8 + math.noise2(u * 0.5, v * 0.5, seed + 3) * 0.4, v * 1.6, seed)), 2.0) * 0.75 - 0.35;
             case .Terraces:
@@ -469,7 +469,7 @@ Pool pool(Kit k) {
     ClimateGenes c = k.genes.climate;
     Liquid kind = c.liquid > 3 ? Liquid(c.liquid - 2) : c.heat < 2 ? .Ice : .Water;
     Pool p = Pool{ .kind = kind, .shallow = k.colours.shallow, .deep = k.colours.deep, .clear = 1.2 + float(15 - c.wet) * 0.35, .waves = float(c.waves * c.waves) * 0.012 * (0.5 + float(c.water) / 15.0) };
-    switch! (kind) {
+    match! (kind) {
         case .Water: ;
         case .Ice:   p.waves = 0.0; p.clear = 1.0; p.shallow = 0xD0E4F0; p.deep = 0x88B4D0;
         case .Slime: p.waves *= 0.3; p.clear = 0.5;

@@ -199,7 +199,7 @@ class Game {
         for (Monster m : monsters) { m.was = m.at; m.lunge = procgen.Spot{0, 0}; }
 
         bool done = false;
-        switch (want.what) {
+        match (want.what) {
             case .Step:    done = step(want.x, want.y);
             case .Wait:    done = true;
             case .Use:     done = use(want.slot);
@@ -246,7 +246,7 @@ class Game {
 
     void take(Lying l) {
         string text = "You find " + l.what.description + ".";
-        switch (l.what) {
+        match (l.what) {
             case .Potion, .Fire, .Blink: hero.bag[int(l.what)] += l.n;
             case .Dagger: hero.bag[int(l.what)] += l.n; if (l.n > 1) text = format("You find {} daggers.", l.n);
             case .Sword:  hero.power += 2;
@@ -261,7 +261,7 @@ class Game {
     // One of the bag. Fire and daggers want somebody to be in sight.
     bool use(int slot) {
         if (slot < 0 || slot >= BAG || hero.bag[slot] <= 0) { tell(.Cannot, hero.at, 0, slot >= 0 && slot < BAG ? "You don't have " + Thing(slot).description + "." : ""); return false; }
-        switch (Thing(slot)) {
+        match (Thing(slot)) {
             case .Potion:
                 if (hero.hp >= hero.most) { tell(.Cannot, hero.at, 0, "You are well."); return false; }
                 int more = imin(hero.most / 2 + 4, hero.most - hero.hp);

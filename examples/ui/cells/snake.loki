@@ -46,7 +46,7 @@ class Snake {
     bool update(float dt, string[] keys) {
         if (body.len == 0) start(int(time() * 1000) + 1);
         for (string k : keys) {
-            switch (k) {
+            match (k) {
                 case "Up", "w": turn(0, -1);
                 case "Down", "s": turn(0, 1);
                 case "Left", "a": turn(-1, 0);

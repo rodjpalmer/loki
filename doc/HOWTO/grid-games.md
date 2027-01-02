@@ -16,7 +16,7 @@ class Walk {
 
     bool update(float dt, string[] keys) {
         for (string k : keys) {
-            switch (k) {
+            match (k) {
                 case "Left": x--;
                 case "Right": x++;
                 case "Up": y--;

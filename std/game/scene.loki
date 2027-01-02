@@ -9,7 +9,7 @@
 //     menu.add("quit", "Quit");
 //     ...
 //     if (stage.update(dt)) enter(stage.now);              // in tick(): true when a new one comes on
-//     if (stage.now == .Title) switch (menu.update(dt)) {  // which entry was chosen or changed
+//     if (stage.now == .Title) match (menu.update(dt)) {  // which entry was chosen or changed
 //         case "play":  stage.go(.Game);                   // fades out, and in again
 //         case "music": audio.channel_volume(mixer.MUSIC, menu.value("music") / 10.0);
 //     }
@@ -89,7 +89,7 @@ class Stage<T> {
         int b = color & 255;
         set_color(r, g, b, 255);
         if (dark >= 1) { fill_rect(0, 0, w, h); return; }
-        switch! (cover) {
+        match! (cover) {
             case .Fade:
                 set_color(r, g, b, int(dark * 255));
                 fill_rect(0, 0, w, h);
@@ -213,7 +213,7 @@ class Menu {
         return done;
     }
     string press(Entry e) {
-        switch! (e.kind) {
+        match! (e.kind) {
             case .Press: return e.id;
             case .Range: return "";
             case .Switch, .Choice: return turn(e, 1, true);
@@ -245,7 +245,7 @@ class Menu {
 
     // Its value, as text
     string shown(Entry e) {
-        switch! (e.kind) {
+        match! (e.kind) {
             case .Press: return "";
             case .Range: return format("{}", e.value);
             case .Switch, .Choice: return e.choices[e.value];
@@ -278,7 +278,7 @@ class Menu {
         }
     }
     float widest(Entry e) {
-        switch! (e.kind) {
+        match! (e.kind) {
             case .Press: return 0;
             case .Range: return max(face.width(format("{}", e.most)), face.width(format("{}", e.least)));
             case .Switch, .Choice:

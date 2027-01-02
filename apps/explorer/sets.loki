@@ -72,7 +72,7 @@ int find(string name) {
 
 // What grows on a natural land.
 terrain.Plant plant_of(string name) {
-    switch (name) {
+    match (name) {
         case "forest":           return .Woods;
         case "desert":           return .Cactus;
         case "scrubland":        return .Acacia;
@@ -92,7 +92,7 @@ terrain.Plant plant_of(string name) {
 // What those plants are made of, where the names of a land's textures don't say it: wood, or
 // what is in its place, and leaves. Some borrow from another land.
 string[] plant_skins(string name) {
-    switch (name) {
+    match (name) {
         case "desert":       return ["", "bamboo"];         // green with ribs, like a cactus
         case "coast":        return ["palm_bark", "foliage"];
         case "volcanic":     return ["", "obsidian"];

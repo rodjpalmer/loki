@@ -11,7 +11,7 @@
 //               = / += / -= / *= / /= / ++ / -- (locals, globals, slices, fixed arrays,
 //               maps, struct fields), if [init;] cond / else,
 //               for (infinite / cond / 3-clause / range over slice, array, string, map),
-//               switch [tag] { case ...: default: }, break, continue, return (multi),
+//               match [tag] { case ...: default: }, break, continue, return (multi),
 //               go worker(ch, args...), ch <- v, close(ch), fmt.Println / println, delete(m, k),
 //   expressions: full precedence, short-circuit && / ||, unary - / ! / <-ch,
 //                struct/slice/fixed-array/map literals, indexing, slicing, field access,
@@ -26,7 +26,7 @@ import "std:strings";
 
 const string[] KEYWORDS = [
     "package", "import", "func", "type", "struct", "interface", "var", "const", "iota",
-    "if", "else", "for", "range", "switch", "case", "default", "break", "continue", "return",
+    "if", "else", "for", "range", "match", "case", "default", "break", "continue", "return",
     "true", "false", "nil", "map", "go", "chan",
 ];
 
@@ -1311,7 +1311,7 @@ class Compiler {
                 }
                 cur.jmp(end_lbl);
             } else {
-                try r.fail("expected 'case' or 'default' inside switch");
+                try r.fail("expected 'case' or 'default' inside match");
             }
         }
         if (next_case != "") cur.mark(next_case);
@@ -1439,7 +1439,7 @@ class Compiler {
             return;
         }
 
-        if (r.accept("switch")) {
+        if (r.accept("match")) {
             try compile_switch();
             return;
         }
@@ -1561,7 +1561,7 @@ class Compiler {
         }
 
         if (r.accept("break")) {
-            if (break_labels.len == 0) try fail_at(t, "break outside loop or switch");
+            if (break_labels.len == 0) try fail_at(t, "break outside loop or match");
             cur.jmp(break_labels[break_labels.len - 1]);
             return;
         }

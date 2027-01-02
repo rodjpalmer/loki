@@ -158,7 +158,7 @@ void scene() {
 bool! frame(float dt) {
     clock += dt;
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .MouseWheel: away = clamp(away - ev.y * 1.5, 6.0, 50.0);
             case .MouseDown: moved = 0.0;
@@ -172,7 +172,7 @@ bool! frame(float dt) {
                 Bed b = under(ev.x, ev.y);
                 if (moved < 6.0 && b != null && meadow == null) b.parent = !b.parent;
             case .KeyDown:
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space:  try fresh();
                     case .Return: try breed();

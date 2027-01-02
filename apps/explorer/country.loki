@@ -436,7 +436,7 @@ House house(int[] p, float left, float foot, float kx, float kz) {
 // A road, in short pieces that can follow the land
 void pave(float[] xz, string kind, float width) {
     float usual = 5;
-    switch (kind) {
+    match (kind) {
         case "motorway": usual = 14;
         case "main":     usual = 8;
         case "street":   usual = 5.5;

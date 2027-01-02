@@ -43,7 +43,7 @@ void text(string s, float x, float y, float size, int t, Align align = .Left, in
     font.Face f = size > 3.2 ? large : small;
     float scale = 7 * size / f.capital;
     y -= f.above * scale;
-    switch (align) {
+    match (align) {
         case .Left:   f.draw(s, x, y, t, alpha / 255.0, scale);
         case .Middle: f.center(s, x, y, t, alpha / 255.0, scale);
         case .Right:  f.right(s, x, y, t, alpha / 255.0, scale);

@@ -173,7 +173,7 @@ bool frame(float dt) {
         int digit = int(ev.key) - int(Key.Num1);
         if (digit >= 0 && digit < 9) now.set(weather.Kind(digit));
         bool shift = key_down(.LShift);
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .Num0:   now.free();
             case .Right:  now.clock.skip(shift ? now.clock.year * 2 : 1);

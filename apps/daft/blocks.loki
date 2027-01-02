@@ -52,7 +52,7 @@ int[] hotbar_blocks() {
 }
 
 string block_name(int id) {
-    switch (id) {
+    match (id) {
         case GRASS:   return "Grass";
         case DIRT:    return "Dirt";
         case STONE:   return "Stone";
@@ -84,7 +84,7 @@ bool is_breakable(int id) {
 
 // face: 0=+Y(top), 1=-Y(bottom), 2=side
 int block_tile(int id, int face) {
-    switch (id) {
+    match (id) {
         case GRASS:
             if (face == 0) return T_GRASS_TOP;
             if (face == 1) return T_DIRT;
@@ -130,7 +130,7 @@ texture.Recipe tile_recipe(int tile) {
     texture.Layer stones = texture.Layer{ .pattern = .Cracks, .across = 3, .width = 0.14, .jitter = 0.7, .invert = true };
     texture.Layer brick = texture.Layer{ .pattern = .Bricks, .across = 2, .down = 4, .width = 0.2 };
     texture.Layer board = texture.Layer{ .pattern = .Bricks, .across = 1, .down = 4, .width = 0.14 };
-    switch (tile) {
+    match (tile) {
         case T_GRASS_TOP:
             return made_of([mottled(4, [0x3A6E26, 0x4E9032, 0x64A63E]), grain(0.35)], 1);
         case T_DIRT, T_GRASS_SIDE, T_SNOW_SIDE:
@@ -267,7 +267,7 @@ int[] by_show() {
 
 // Laid over a recipe that several blocks share, so one can tell them apart
 int tint_of(int tile) {
-    switch (tile) {
+    match (tile) {
         case T_GRASS_TOP: return 0x9CE078;
         case T_DIRT:      return 0xB88858;
         case T_SAND:      return 0xF4DC94;

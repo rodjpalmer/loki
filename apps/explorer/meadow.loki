@@ -100,7 +100,7 @@ float share(flora_genes.Kind what, int kind) {
     bool wood = country.wooded(kind);
     if (what == .Fern || what == .Mushroom) return wood ? 0.8 : 0.0;
     if (wood) return what == .Grass ? 0.25 : 0.15;
-    switch (kind) {
+    match (kind) {
         case country.GRASS, 8, 9:            return 1.0;         // moss and wetland, too
         case country.SCRUB, 0:               return 0.7;
         case country.PARK, country.ORCHARD:  return 0.5;
@@ -122,7 +122,7 @@ void plant(string name, terrain.TerrainConfig cfg) {
     if (cfg.theme == .Real) { grow(cfg); return; }
     if (cfg.theme != .Natural) return;
     cover = bare(ground, cfg.seed);
-    switch (name) {
+    match (name) {
         case "", "forest":
             add(groundcover.grass(), 2.3, 0.8, on(0.5, 26.0, 60.0, 0.95));
             add(groundcover.flowers(), 3.0, 0.12, on(1.0, 20.0, 30.0, 0.4, 5));

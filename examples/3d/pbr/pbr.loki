@@ -1,0 +1,82 @@
+// Modern PBR materials beside the legacy surface shader.
+//
+//   loki examples/3d/pbr
+
+import "loki:app";
+import "loki:texture";
+import "sdl:gpu";
+import "sdl:g3d";
+import "sdl:input";
+import "sdl:textures";
+import "std:art/shiny";
+
+Event ev = {};
+gpu.Target view;
+g3d.Mesh sphere;
+g3d.Mesh ground;
+Texture albedo;
+Texture orm;
+Texture normal;
+Texture ao;
+Texture emissive;
+
+Texture! pbr_texture(int r, int g, int b, int a) {
+    u8[] rgba = make(u8[], 64 * 64 * 4);
+    for (int i = 0; i < 64 * 64; i++) {
+        rgba[i * 4] = u8(r);
+        rgba[i * 4 + 1] = u8(g);
+        rgba[i * 4 + 2] = u8(b);
+        rgba[i * 4 + 3] = u8(a);
+    }
+    return try textures.of(texture.Image{.w = 64, .h = 64, .rgba = binary(rgba)});
+}
+
+bool! init() {
+    try window_open_3d("PBR vs Legacy Materials", 1120, 680);
+    view = try gpu.window_target(4);
+    sphere = g3d.sphere(1.0, 48);
+    ground = g3d.plane(12.0, 12.0, 4.0);
+    albedo = try pbr_texture(210, 220, 230, 255);
+    orm = try pbr_texture(255, 180, 0, 255);
+    normal = try pbr_texture(128, 128, 255, 255);
+    ao = try pbr_texture(255, 255, 255, 255);
+    emissive = try pbr_texture(0, 0, 0, 255);
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        if (ev.type == .Quit) return false;
+        if (ev.type == .KeyDown && ev.key == .Escape) return false;
+    }
+
+    g3d.Camera cam = g3d.Camera{.x = 5.8, .y = 3.8, .z = 7.8, .tx = 0, .ty = 0.7, .tz = 0, .fov = 55};
+    g3d.begin(view, cam, 18, 22, 28);
+    g3d.ambient(185, 190, 205, 0.42);
+    g3d.sun(-0.65, -1.0, -0.45, 255, 244, 220, 1.8);
+    g3d.point_light(3.0, 4.0, 2.0, 120, 180, 255, 2.2, 12.0);
+
+    g3d.draw(ground, g3d.Transform{.y = -1.0}, g3d.material(92, 96, 104));
+
+    g3d.Material legacy = g3d.mapped(albedo, normal) with {
+        .specular = 0.75,
+        .shininess = 96,
+    };
+    g3d.draw(sphere, g3d.Transform{.x = -1.8, .y = 0.0}, legacy);
+
+    g3d.Material metal = g3d.mapped_pbr(albedo, orm, normal, ao, null, emissive) with {
+        .roughness = 0.28,
+        .metallic = 0.95,
+        .ior = 1.5,
+        .clearcoat = 0.25,
+        .clearcoat_roughness = 0.10,
+    };
+    g3d.draw(sphere, g3d.Transform{.x = 1.8, .y = 0.0}, metal);
+    g3d.end();
+
+    int w = window_width();
+    int h = window_height();
+    draw_texture(view.texture, 0, 0, w, h);
+    present();
+    return true;
+}

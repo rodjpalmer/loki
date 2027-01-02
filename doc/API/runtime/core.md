@@ -238,11 +238,11 @@ A field whose function has no `this` gets only its own arguments.
 enum Mood { Calm, Angry = 5 "in a rage", Fleeing }
 
 void act(Mood m, string line) {
-    switch (m) {
+    match (m) {
         case .Calm, .Fleeing: print("no fight");
         default: print("fight:", m);
     }
-    switch (line) {
+    match (line) {
         case like "give * to *" (item, who): print(who, "gets", item);
         case ilike "quit*": print("bye");
     }
@@ -264,12 +264,12 @@ In an `Any` an enum or a rune keeps its type: it prints as its name or character
 
 There is no fallthrough. Cases can also be ranges (`case 90..100:`) and have guards (`case like "*?" if !muted:`). `like` matches case exactly, `ilike` ignores it.
 
-Use `switch! (enum_val) { ... }` to require **exhaustive** handling of every enum member at compile time (when there is no `default:`).
+Use `match! (enum_val) { ... }` to require **exhaustive** handling of every enum member at compile time (when there is no `default:`).
 
-On an `interface` or `Any` value, `switch` supports **type cases** with optional variable binding and guards:
+On an `interface` or `Any` value, `match` supports **type cases** with optional variable binding and guards:
 
 ```c
-switch (enemy) {
+match (enemy) {
     case Orc o: print("orc rage", o.rage);
     case Slime s if s.size > 3: print("big slime");
     case Ghost: print("ghost");
@@ -448,4 +448,4 @@ A character is what a reader sees: an emoji made of several code points is one.
 
 ## Reserved Words
 
-`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `switch`, `case`, `default`, `map`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`, and `signature` and `alias` at the start of a declaration.) `fn` and `typedef`, from older scripts, stay reserved.
+`class`, `struct`, `interface`, `extern`, `null`, `if`, `else`, `catch`, `while`, `for`, `return`, `break`, `continue`, `true`, `false`, `auto`, `this`, `is`, `make`, `enum`, `match`, `case`, `default`, `map`, `spawn`, `import`, `try`, `const`, `defer`, `yield`. (Contextual keywords: `with` before `{`, `like`/`ilike`, `from`, `test`, and `signature` and `alias` at the start of a declaration.) `fn` and `typedef`, from older scripts, stay reserved.

@@ -68,6 +68,8 @@ dis_type_str :: proc(t: ^Type, allocator := context.temp_allocator) -> string {
 		return fmt.aprintf("map[%s]%s", dis_type_str(t.key, allocator), dis_type_str(t.elem, allocator), allocator = allocator)
 	case .Result:
 		return fmt.aprintf("%s!", dis_type_str(t.elem, allocator), allocator = allocator)
+	case .Union:
+		return t.name
 	case .Func:
 		b := strings.builder_make(allocator)
 		strings.write_string(&b, "fn(")
@@ -359,6 +361,9 @@ dis_emit_func :: proc(b: ^strings.Builder, prog: ^Program, f: ^Func, test_name: 
 		case .Load_Capture:     fmt.sbprintf(b, "load_capture %d", ins.a)
 
 		case .Make_Struct:      fmt.sbprintf(b, "make_struct %s", dis_type_str(prog.types[ins.a]))
+		case .Make_Union:       fmt.sbprintf(b, "make_union %s.%s", dis_type_str(prog.types[ins.a]), prog.types[ins.a].union_variants[ins.b].name)
+		case .Union_Is:         fmt.sbprintf(b, "union_is %d", ins.a)
+		case .Union_Payload:    fmt.sbprintf(b, "union_payload %d", ins.a)
 		case .Make_Slice:       fmt.sbprintf(b, "make_slice %s", dis_type_str(prog.types[ins.a]))
 		case .Zero:             fmt.sbprintf(b, "zero %s", dis_type_str(prog.types[ins.a]))
 		case .Enum_Str:         fmt.sbprintf(b, "%s %s", "enum_text" if ins.b != 0 else "enum_str", dis_type_str(prog.types[ins.a]))

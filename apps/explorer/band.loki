@@ -241,7 +241,7 @@ Land land_of(string name) {
     audio.Instrument conga  = player(audio.modal_conga(), 0.10, 0.5);
     audio.Instrument block  = player(audio.modal_woodblock(), 0.05, 0.6);
     audio.Instrument deep   = player(audio.modal_timpani(), 0.14, 0.7);
-    switch (name) {
+    match (name) {
         case "forest":       return Land{player(audio.ks_nylon(), 0.16, 0.5),        12, 0.9, leaves, 60, 7.0, 0.1};
         case "snowy":        return Land{player(audio.modal_vibraphone(), 0.10, 0.8), 24, 1.6, chimes, 72, 8.0, 0.25};
         case "desert":       return Land{player(audio.ks_koto(), 0.14, 0.6),         12, 1.3, player(audio.ks_tabla(), 0.12, 0.5), 50, 1.3, 0.15};
@@ -549,7 +549,7 @@ void play(terrain.Theme which) {
         audio.track_filter(base + p, 0);                // as the instrument says
         audio.channel_volume(base + p, 1);
     }
-    switch! (which) {
+    match! (which) {
         case .Oldschool:  hire_jungle();
         case .Industrial: hire_factory();
         case .Cyberpunk:  hire_chrome();
@@ -576,7 +576,7 @@ void update(float dt, float boost, float far_off, int sky) {
     if (playing < 0) return;
     float bar = audio.midi_beat(playing) / 4;
     float wave = 0.5 - 0.5 * cos(bar / 8 * 6.2832);     // there and back in eight bars
-    switch (theme) {
+    match (theme) {
         case .Oldschool:
             audio.track_filter(of(.Bass), 320 + wave * 700 + boost * 650, 0.45);
             audio.track_filter(of(.Lead), 1300 + wave * 900 + boost * 1600, 0.35);

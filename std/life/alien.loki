@@ -69,7 +69,7 @@ class Spec {
 
 // How many eyes and tentacles a plan starts with, before genes or a spec change it
 int default_eyes(AlienPlan p) {
-    switch (p) {
+    match (p) {
         case .Grey:     return 2;
         case .Saurian:  return 2;
         case .Beast:    return 4;
@@ -86,7 +86,7 @@ int default_eyes(AlienPlan p) {
 }
 
 int default_tentacles(AlienPlan p) {
-    switch (p) {
+    match (p) {
         case .Medusa: return 6;
         case .Ooze:   return 0;
     }
@@ -94,7 +94,7 @@ int default_tentacles(AlienPlan p) {
 }
 
 int default_limbs(AlienPlan p) {
-    switch (p) {
+    match (p) {
         case .Arachnid: return 8;
         case .Beast:    return 4;
     }
@@ -148,7 +148,7 @@ class Part {
 // For textures.maps(...) and g3d.mapped(maps.color, maps.normal). Parts of the same stuff share them.
 texture.Recipe surface(Part p, Spec s) {
     int seed = s.seed & 63;
-    switch (p.stuff) {
+    match (p.stuff) {
         case .Eyes:
             return texture.Recipe{ .relief = 0.1, .layers = [
                 texture.Layer{ .colors = [0xFFFFFF], .dull = 0.1 },
@@ -229,7 +229,7 @@ class Forge {
     void add(string name, Stuff stuff, fauna.MeshData m, int bone) {
         if (m.triangle_count == 0) return;
         float shine = 0.12; float tight = 14.0;
-        switch (stuff) {
+        match (stuff) {
             case .Skin:     shine = 0.16; tight = 18.0;
             case .Chitin:   shine = 0.42; tight = 42.0;
             case .Eyes:     shine = 0.95; tight = 110.0;
@@ -322,7 +322,7 @@ class Alien {
 
     // phase: gait cycle, speed: 0 idle, ~0.5 walk, 1.0+ run or fly, time: seconds
     void animate(float phase, float speed, float time) {
-        switch (spec.plan) {
+        match (spec.plan) {
             case .Grey: case .Crystal: case .Treant:
                 hum.animate(rig.HumanState{
                     .phase = phase, .speed = speed, .time = time, .air = 0.0, .land_squash = 0.0, .recoil = 0.0,
@@ -1277,7 +1277,7 @@ Alien build_starfish(Spec spec) {
 // ---------------------------------------------------------------------------
 
 Alien build(Spec spec) {
-    switch (spec.plan) {
+    match (spec.plan) {
         case .Grey:     return build_grey(spec);
         case .Saurian:  return build_saurian(spec);
         case .Beast:    return build_beast(spec);
@@ -1352,7 +1352,7 @@ Spec treant_spec(int seed = 1, int lod = 0) {
 const string[] PRESETS = ["grey", "watcher", "saurian", "beast", "spider", "crab", "cobra", "wyvern", "medusa", "ooze", "golem", "starfish", "treant"];
 string[] preset_names() { return PRESETS; }
 Spec spec_by_name(string name, int seed = 1, int lod = 0) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "grey":     return grey_spec(seed, lod);
         case "watcher":  return watcher_spec(seed, lod);
         case "saurian":  return saurian_spec(seed, lod);

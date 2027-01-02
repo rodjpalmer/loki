@@ -43,7 +43,7 @@ float reactor_power = 0.65;
 string[] PAINTERS = ["Modern", "Classic", "Minimal HUD"];
 
 void apply_painter() {
-    switch (painter_idx) {
+    match (painter_idx) {
         case 0:
             hud_ctx.set_painter(ui_themes.modern_painter());
             hud_ctx.set_theme(ui_themes.adwaita_dark());

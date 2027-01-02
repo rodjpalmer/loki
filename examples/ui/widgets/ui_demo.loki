@@ -150,7 +150,7 @@ bool frame(float dt) {
         active_tab = ctx.tabs("main_tabs", TAB_NAMES, active_tab);
         ctx.spacer(4);
 
-        switch (active_tab) {
+        match (active_tab) {
             case 0: controls_page();
             case 1: theme_page();
             case 2: log_page();

@@ -9,7 +9,7 @@ A small, statically typed scripting language for games, data visualisation and e
 - **Errors you can't miss**: a function that can fail returns `T!`, and the caller handles it with `try` or `catch`
 - **Functions as values**: function pointers, bound-method delegates, capturing lambdas, and function fields that let classes reuse behaviour without wrapper methods
 - **Queries**: `from enemies as e |> where e.hp > 0 |> order e.dist |> take 5`, over slices, SQLite and Postgres tables, and columnar tables; with statistics (`median`, `quantile`, `corr`...)
-- **`switch` with string matching**: values, ranges, guards, and glob patterns with captures (`case like "give * to *" (item, who):`)
+- **`match` with string matching**: values, ranges, guards, and glob patterns with captures (`case like "give * to *" (item, who):`)
 - **Duck-typed interfaces**: a class or struct (or a string or slice, for `int len`) satisfies an interface just by having the members. There is no `implements`.
 - **Strings and arrays are slices**: every one carries its length (`s.len`), and slicing (`a[1:3]`) never copies.
 - **Refcounted memory**: strings, slices, maps and class instances are refcounted objects, each freed the moment its last reference disappears. A cycle collector reclaims reference cycles.
@@ -743,7 +743,7 @@ Enums are their own type. You can't mix them with ints or other enums without a 
 ### Switch and string matching
 
 ```c
-switch (line) {
+match (line) {
     case "quit", "exit":                  // several values
         running = false;
     case ilike "go *" (dir):              // glob pattern, case-insensitive, with a capture
@@ -758,7 +758,7 @@ switch (line) {
         print("unknown:", line);
 }
 
-switch (score) {
+match (score) {
     case 90..100: grade = "A";            // inclusive ranges: ints, floats, enums, strings, chars ('a'..'z')
     case 75..89:  grade = "B";
     default:      grade = "C";
@@ -766,9 +766,9 @@ switch (score) {
 ```
 
 - Switch works on `int`, `enum`, `string`, `float` and `bool`, and on the type of an interface or `Any`, as below.
-- `switch! (mode) { ... }` on an enum is a compile error if a member has no case and there is no `default`.
+- `match! (mode) { ... }` on an enum is a compile error if a member has no case and there is no `default`.
 - Cases are tested top to bottom, and only the first match runs. There's no fallthrough, so you never need `break` at the end of a case.
-- `break` leaves the switch early. `continue` passes through it to the enclosing loop.
+- `break` leaves the match early. `continue` passes through it to the enclosing loop.
 - Pattern syntax:
   - `*` matches any run of characters.
   - `?` matches exactly one character.
@@ -779,7 +779,7 @@ switch (score) {
 - `like` / `ilike` also work as plain expressions: `if (name ilike "*.png") ...`. They're contextual keywords, so you can still use them as variable names.
 
 ```c
-switch (enemy) {                          // enemy is an interface or an Any
+match (enemy) {                          // enemy is an interface or an Any
     case Orc o: print("rage", o.rage);
     case Slime s if s.size > 3: print("a big slime");
     case Ghost: print("a ghost");
@@ -789,7 +789,7 @@ switch (enemy) {                          // enemy is an interface or an Any
 
 ### Statements and operators
 
-`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `for (int i : 0..5)` (0 to 4), `switch`, `defer`, `break`, `continue`, `return`, `yield`.
+`if/else`, `while`, `for (init; cond; post)`, `for (T x : seq)`, `for (int i : 0..5)` (0 to 4), `match`, `defer`, `break`, `continue`, `return`, `yield`.
 Operators follow C precedence: `?:`, `??`, `||`, `&&`, `|`, `^`, `&`, `== !=`, `< <= > >=` and `is` and `like`/`ilike`, `<< >>`, `+ -`, `* / %`, and unary `- ! ~`.
 Assignments (`= += -= *= /= %=`) and `++`/`--` are statements, not expressions.
 

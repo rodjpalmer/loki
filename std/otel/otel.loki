@@ -258,7 +258,7 @@ map[string]Any _attribute_bool(string key, bool value) {
 }
 
 string _console_label(ExportKind kind) {
-    switch (kind) {
+    match (kind) {
         case ExportKind.Metrics: return "[otel:metrics]";
         case ExportKind.Logs: return "[otel:logs]";
         default: return "[otel:traces]";
@@ -272,7 +272,7 @@ void exporter_worker(MessageQueue q, Any state) {
         if (item == null) return;
         ExportMessage message = ExportMessage(item);
         string url = "";
-        switch (message.kind) {
+        match (message.kind) {
             case ExportKind.Metrics: url = _metrics_url(cfg.endpoint);
             case ExportKind.Logs: url = _logs_url(cfg.endpoint);
             default: url = _traces_url(cfg.endpoint);
@@ -365,7 +365,7 @@ TraceContext context(Span span) {
 
 map[string]Any _status(Status status, string message) {
     map[string]Any out = {};
-    switch (status) {
+    match (status) {
         case Status.Ok: out["code"] = 1;
         case Status.Error: out["code"] = 2;
         default: out["code"] = 0;
@@ -375,7 +375,7 @@ map[string]Any _status(Status status, string message) {
 }
 
 int _severity_number(LogSeverity severity) {
-    switch (severity) {
+    match (severity) {
         case LogSeverity.Trace: return 1;
         case LogSeverity.Debug: return 5;
         case LogSeverity.Info: return 9;
@@ -387,7 +387,7 @@ int _severity_number(LogSeverity severity) {
 }
 
 string _severity_text(LogSeverity severity) {
-    switch (severity) {
+    match (severity) {
         case LogSeverity.Trace: return "TRACE";
         case LogSeverity.Debug: return "DEBUG";
         case LogSeverity.Info: return "INFO";

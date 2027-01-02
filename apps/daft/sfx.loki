@@ -36,7 +36,7 @@ float depth = 0;                // 0 above the water, 1 below, for a moment in b
 float exposed = 1;              // to the wind
 
 Material material_of(int block) {
-    switch (block) {
+    match (block) {
         case blocks.GRASS:                return .Grass;
         case blocks.DIRT:                 return .Soil;
         case blocks.SAND:                 return .Sand;
@@ -51,7 +51,7 @@ Material material_of(int block) {
 
 // Blocks of one material differ a little: cobbles are deeper than bricks.
 int pitch_of(int block) {
-    switch (block) {
+    match (block) {
         case blocks.GRASS:   return 50;
         case blocks.DIRT:    return 45;
         case blocks.STONE:   return 62;
@@ -94,7 +94,7 @@ audio.Instrument solid(audio.ModalBody body, float decay, float hardness, float 
 }
 
 audio.Instrument sound_of(Material m) {
-    switch (m) {
+    match (m) {
         case .Grass:  return crumbly(0.07, 1900, 0.4, 0.34);
         case .Soil:   return crumbly(0.09, 1000, 0.8, 0.42);
         case .Stone: {
@@ -231,7 +231,7 @@ test "every block sounds, on its own track, and stops" {
     for (int block = blocks.GRASS; block <= blocks.SNOW; block++) {
         float[] loud;
         for (int action = 0; action < 3; action++) {
-            switch (action) { case 0: play_break(block); case 1: play_place(block); case 2: play_step(block); }
+            match (action) { case 0: play_break(block); case 1: play_place(block); case 2: play_step(block); }
             float peak = 0;
             for (float x : audio.render_offline(14400)) peak = max(peak, abs(x));
             loud.push(peak);

@@ -185,7 +185,7 @@ string[] level_paths;
 int level_count() { return level_paths.len; }
 
 string level_name(int n) {
-    switch (n) {
+    match (n) {
         case 0: return "The First Run";
         case 1: return "Dig Deep";
     }
@@ -212,7 +212,7 @@ void! load_level(int n) {
         string row = rows[y];
         for (int x = 0; x < W && x < row.len; x++) {
             Tile t = Tile.Empty;
-            switch (row[x]) {          // bytes: the maps are plain ASCII
+            match (row[x]) {          // bytes: the maps are plain ASCII
                 case '#': t = .Brick;
                 case '@': t = .Solid;
                 case 'H': t = .Ladder;
@@ -536,7 +536,7 @@ void guard_think(Guard g) {
         if (!guard_at(x, y + 1, g)) a.go(0, 1, fall_speed * 0.8);
         return;
     }
-    switch (guard_choice(g, x, y)) {
+    match (guard_choice(g, x, y)) {
         case .Left:  a.go(-1, 0, guard_speed);
         case .Right: a.go(1, 0, guard_speed);
         case .Up:    a.go(0, -1, guard_speed * 0.85);
@@ -688,7 +688,7 @@ void enter() {
     pops.clear();
     time.clear();
     told_left = 0;
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             level = 0;
             string[] names = [];
@@ -722,7 +722,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "play":  score = 0; lives = 5; stage.go(.Game);
         case "title": stage.go(.Title);
         case "back":  stage.close();
@@ -746,7 +746,7 @@ void run(float dt) {
     fx.update(dt);
     if (stage.leaving) return;
 
-    switch (mode) {
+    match (mode) {
         case .Playing:
             update_holes(dt);
             update_player(dt);
@@ -817,7 +817,7 @@ bool! draw_people() {
 }
 
 texture.Recipe brick_recipe(int n) {
-    switch (n) {
+    match (n) {
         case 1: return shiny.bricks(3, CELLS).plus(shiny.clouded(3, [0x8090A8, 0xB0C0D0]) with { blend = .Multiply });    // cold
         case 2: return shiny.cobbles(5);
     }
@@ -885,7 +885,7 @@ void draw_frame() {
 void draw_tile(int x, int y) {
     float sx = x * TS;
     float sy = y * TS;
-    switch (tile(x, y)) {
+    match (tile(x, y)) {
         case .Brick:
             if (!is_hole(x, y)) {
                 draw_wall(brick_wall, x, y, TS);
@@ -961,7 +961,7 @@ void draw_menu() {
     set_color(8, 8, 28, stage.now == .Title ? 150 : 170);
     fill_rect(0, 0, v.w, v.h);
     float top = v.h * 0.18 - 18;
-    switch (stage.now) {
+    match (stage.now) {
         case .Title: large.center("Lode Runner", mid, top + sin(clock * 1.5) * 4, 0xffdc78);
         case .Pause: large.center("Paused", mid, top);
         case .Over:  large.center("Game over", mid, top, 0xff6a5a); small.center(format("{} points", score), mid, top + 75);

@@ -611,7 +611,7 @@ void choose(float dt) {
     if (menu.moved) blips.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     blips.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "play":  stage.go(.World);
         case "quit":  leaving = true;
         case "title": if (keep()) stage.go(.Title);
@@ -693,7 +693,7 @@ void tick() {
         vy = hero.vel.y;
         on_ground = hero.on_ground;
         for (player3d.Event e : hero.events) {
-            switch (e.what) {
+            match (e.what) {
                 case .Jump:   sfx.play_jump();
                 case .Step:   sfx.play_step(hero.depth > 0.1 ? blocks.WATER : world.get_block(int(floor(px)), int(floor(py - 0.2)), int(floor(pz))));
                 case .Splash: sfx.play_step(blocks.WATER);
@@ -874,7 +874,7 @@ void draw_water() {
 // Those that only change how it looks, or save it. The others are in tick().
 void key(Key k) {
     if (int(k) >= int(Key.Num1) && int(k) <= int(Key.Num9)) choose_block(int(k) - int(Key.Num1));
-    switch (k) {
+    match (k) {
         case .T:            skies.next_hour();
         case .N:            show_toast("Weather: " + skies.next_weather(), 1.4);
         case .LeftBracket:  change_textures(blocks.worn - 1);
@@ -911,7 +911,7 @@ bool frame(float dt) {
 
     while (poll_event(ev)) {
         does.event(ev);
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit:
                 if (stage.shows(.World)) keep();
                 return false;

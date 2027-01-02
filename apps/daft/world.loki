@@ -370,7 +370,7 @@ float ao_shade(bool s1, bool s2, bool corner, float face_mul) {
         if (corner) occ -= 1;
     }
     float k = 1.0;
-    switch (occ) {
+    match (occ) {
         case 0: k = 0.46;
         case 1: k = 0.65;
         case 2: k = 0.83;

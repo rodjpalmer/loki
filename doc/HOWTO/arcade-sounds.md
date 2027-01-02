@@ -24,7 +24,7 @@ bool frame(float dt) {
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
         if (ev.type != .KeyDown) continue;
-        switch (ev.key) {
+        match (ev.key) {
             case .J: sfx.play(.Jump);
             case .C: sfx.play(.Coin);               // quickly one after the other, they climb
             case .X: sfx.play(.Explosion, 0.8);     // how loud

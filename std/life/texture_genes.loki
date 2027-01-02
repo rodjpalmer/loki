@@ -267,7 +267,7 @@ texture.Recipe recipe(Genome g) {
     };
     Family family = Family(s.family);
     bool liquid = family == .Liquid;
-    switch (family) {
+    match (family) {
         case .Soil:    soil(b);
         case .Sand:    sand(b);
         case .Gravel:  gravel(b);
@@ -294,7 +294,7 @@ texture.Recipe recipe(Genome g) {
 void soil(Painter b) {
     b.ground(4, 0.08);
     b.lumps(b.form(.Billow) with { across = b.across + 6, down = b.across + 6, octaves = 4 }, 0.55, 0.09);
-    switch (b.s.style % 4) {
+    match (b.s.style % 4) {
         case 1:                                     // small stones in it
             texture.Layer pebble = texture.Layer{ .pattern = .Cells, .across = b.across + 8, .jitter = 0.95, .seed = 3 };
             texture.Layer some = pebble with { per_cell = true, low = 0.6, high = 0.601, mask = true };
@@ -313,7 +313,7 @@ void sand(Painter b) {
     b.ground(3, 0.03);
     int rows = b.across + 6;
     texture.Layer ripples = texture.Layer{ .pattern = .Waves, .across = b.s.lean, .down = rows, .warp = 0.6 + b.warp, .warp_across = 3 };
-    switch (b.s.style % 4) {
+    match (b.s.style % 4) {
         case 0, 1:
             b.add(ripples with { colors = [b.p.dark, b.p.light], amount = 0.35, height = 0.06 });
             if (b.s.style % 4 == 1) b.add(ripples with { down = rows * 2 + 1, seed = 5, colors = [b.p.dark, b.p.light], amount = 0.2, height = 0.025 });
@@ -337,7 +337,7 @@ void gravel(Painter b) {
 
 void rock(Painter b) {
     b.ground(genes.clampi(b.across, 3, 6), 0.12);
-    switch (b.s.style % 5) {
+    match (b.s.style % 5) {
         case 0:
             b.add(texture.Layer{ .pattern = .Ridged, .across = b.across + 1, .down = b.down + 1, .octaves = 4, .gain = b.gain, .warp = b.warp * 0.5, .low = 0.5, .high = 1.0, .colors = [b.p.dark], .amount = 0.55, .height = -0.08 });
         case 1:                                     // veins, as in marble
@@ -380,7 +380,7 @@ void turf(Painter b) {
 
 void moss(Painter b) {
     b.ground(5, 0.10);
-    switch (b.s.style % 3) {
+    match (b.s.style % 3) {
         case 0: b.lumps(texture.Layer{ .pattern = .Billow, .across = b.across + 8, .octaves = 4 }, 0.6, 0.10);
         case 1: b.lumps(texture.Layer{ .pattern = .Cells, .across = b.across + 3, .jitter = 0.9, .warp = 0.3 }, 0.6, 0.22);         // cushions
         case 2:                                     // rosettes, as of lichen and fungus
@@ -437,7 +437,7 @@ void flesh(Painter b) {
     b.ground(4, 0.10);
     b.lumps(texture.Layer{ .pattern = .Billow, .across = b.across + 3, .octaves = 3, .warp = 0.4 }, 0.5, 0.16);
     b.add(texture.Layer{ .pattern = .Ridged, .across = 5, .octaves = 3, .warp = 0.8, .low = 0.72, .high = 1.0, .colors = [b.p.second], .amount = 0.65, .height = 0.07 });
-    switch (b.s.style % 3) {
+    match (b.s.style % 3) {
         case 1: b.add(texture.Layer{ .pattern = .Dots, .across = b.across + 8, .width = 0.2, .soft = 0.12, .jitter = 0.9, .colors = [b.p.second_dark], .amount = 0.8, .height = -0.12 });
         case 2: b.lumps(texture.Layer{ .pattern = .Waves, .across = b.s.lean, .down = b.across + 5, .warp = 0.8, .warp_across = 4 }, 0.55, 0.18);          // folds
     }
@@ -445,7 +445,7 @@ void flesh(Painter b) {
 
 void scales(Painter b) {
     int n = b.across + 3;
-    switch (b.s.style % 4) {
+    match (b.s.style % 4) {
         case 0: b.stones(texture.Layer{ .pattern = .Hexagons, .across = n, .down = n, .width = 0.05 + float(b.s.width) * 0.02 }, 0.26);
         case 1: b.stones(texture.Layer{ .pattern = .Cells, .across = n, .down = b.down + 3, .jitter = 0.4 }, 0.26);
         case 2:                                     // smooth ones, as on a fish
@@ -466,7 +466,7 @@ void crystal(Painter b) {
 void built(Painter b) {
     int n = genes.clampi(b.across, 2, 8);
     float joint = 0.05 + float(b.s.width) * 0.015;
-    switch (b.s.style % 6) {
+    match (b.s.style % 6) {
         case 0, 1: b.stones(texture.Layer{ .pattern = .Bricks, .across = n, .down = n * 2, .width = joint, .warp = b.warp * 0.12, .warp_across = n * 6 }, 0.22);
         case 2: b.stones(texture.Layer{ .pattern = .Tiles, .across = n, .down = n, .width = joint }, 0.16);
         case 3: b.stones(texture.Layer{ .pattern = .Hexagons, .across = n + 1, .down = n + 1, .width = joint }, 0.16);
@@ -487,7 +487,7 @@ void water(Painter b) {
     float amount = genes.span(b.f.waves, 7, 0.15, 0.8);
     b.add(texture.Layer{ .pattern = .Noise, .across = 3, .octaves = b.octaves, .low = 0.2, .high = 0.8, .colors = [b.p.dark, b.p.main, b.p.light], .churn = 1.0, .move_x = x, .move_y = y, .height = 0.05, .dull = -0.6 });
     int n = genes.clampi(b.across, 3, 9);
-    switch (b.s.style % 4) {
+    match (b.s.style % 4) {
         case 0, 1:                                  // a net of light
             texture.Layer net = texture.Layer{ .pattern = .Cracks, .across = n, .width = 0.02, .soft = 0.34, .warp = 0.9, .power = 3.0, .colors = [b.p.light], .blend = .Screen, .churn = 1.0, .move_x = x, .move_y = y };
             b.add(net with { amount = amount });
@@ -510,7 +510,7 @@ void details(Painter b, Family family) {
     if (s.second > 2 && !tidy) {
         int n = 3 + s.second_cells;
         float amount = genes.span(s.second_amount, 7, 0.15, 0.55);
-        switch (s.second) {
+        match (s.second) {
             case 3: b.lumps(texture.Layer{ .pattern = .Ridged, .across = n, .octaves = 4, .low = 0.4, .high = 1.0, .seed = 41 }, amount, 0.07);
             case 4: b.lumps(texture.Layer{ .pattern = .Billow, .across = n * 2, .octaves = 4, .seed = 42 }, amount, 0.08);
             case 5: b.lumps(texture.Layer{ .pattern = .Waves, .across = s.lean, .down = n * 2, .warp = 0.9, .warp_across = 4, .seed = 43 }, amount * 0.8, 0.07);
@@ -542,7 +542,7 @@ void details(Painter b, Family family) {
 }
 
 bool cracks_in(Family family, int style) {
-    switch (family) {
+    match (family) {
         case .Rock, .Strata, .Soil, .Sand, .Flesh: return true;
         case .Built: return style % 6 != 5;         // not boards
         default:     return false;
@@ -570,7 +570,7 @@ void growth(Painter b, Family family) {
         return;
     }
     b.add(shiny.patches(n, cover, 103));
-    switch (kind) {
+    match (kind) {
         case .Snow: b.add(shiny.clouded(6, [0xD4E2F0, 0xEEF4FA, 0xFFFFFF]) with { seed = 104, height = 0.11, dull = 0.45 });
         case .Dust: b.add(shiny.clouded(5, [b.p.growth_dark, b.p.growth_light]) with { seed = 105, amount = 0.65, height = 0.03, dull = 0.9 });
         default:
@@ -590,7 +590,7 @@ void lights(Painter b, Family family) {
     }
     float churn = family == .Liquid ? 1.0 : 0.0;
     texture.Layer light = texture.Layer{ .colors = [b.p.glow], .blend = .Screen, .amount = 0.9, .glow = 0.5 + glow * 0.5, .pulse = pulse, .churn = churn };
-    switch (b.f.glow_where) {
+    match (b.f.glow_where) {
         case 0: b.add(light with { pattern = .Cracks, across = genes.clampi(b.across, 2, 9), width = 0.03, soft = 0.08, warp = 0.4, seed = 111 });
         case 1: b.add(light with { pattern = .Noise, across = 4, octaves = 3, low = 0.62, high = 0.85, seed = 112, amount = 0.75 });
         case 2: b.add(light with { pattern = .Dots, across = 11, width = 0.16, soft = 0.12, jitter = 1.0, seed = 113 });
@@ -700,7 +700,7 @@ string[] preset_names() {
 
 // Close to a recipe of std:art/shiny, not the same: made by hand, that has layers which no gene knows
 Genome preset(string name) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "sand":      return like(shiny.sand(), .Sand, 0, 6);
         case "stone":     return like(shiny.stone(), .Rock, 0, 6);
         case "marble":    return like(shiny.marble(), .Rock, 1, 6);
@@ -782,7 +782,7 @@ string describe(Genome g) {
     if (d.surface.glow > 5) s += "glowing ";
     if (d.surface.wet > 4 && family != .Liquid && family != .Snow) s += "wet ";
     s += color.name_of(tone(g)) + " " + lower(family.description);
-    switch (growth_of(d.surface.growth, family)) {
+    match (growth_of(d.surface.growth, family)) {
         case .Moss:   s += " with moss";
         case .Snow:   s += " under snow";
         case .Dust:   s += " under dust";

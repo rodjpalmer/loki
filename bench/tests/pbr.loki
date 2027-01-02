@@ -1,0 +1,17 @@
+// PBR material API keeps legacy defaults and creates opt-in PBR materials.
+import "sdl:g3d";
+
+test "g3d: legacy materials stay legacy and PBR materials opt in" {
+    g3d.Material legacy = g3d.material(180, 90, 50);
+    assert(!legacy.pbr);
+    assert(legacy.roughness == 0.5);
+    assert(legacy.metallic == 0.0);
+    assert(legacy.ior == 1.5);
+
+    g3d.Material modern = g3d.mapped_pbr(null, null);
+    assert(modern.pbr);
+    assert(modern.roughness == 0.5);
+    assert(modern.metallic == 0.0);
+    assert(modern.ior == 1.5);
+    assert(modern.clearcoat == 0.0);
+}

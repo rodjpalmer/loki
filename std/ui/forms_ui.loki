@@ -54,7 +54,7 @@ bool draw(ui.Context ctx, forms.Form form) {
 
 // True if Enter was pressed in it
 bool field(ui.Context ctx, forms.Field f) {
-    switch! (f.kind) {
+    match! (f.kind) {
         case .Toggle: f.on = ctx.toggle("##" + f.name, f.on); return false;
         case .Choice: f.chosen = ctx.dropdown(f.name, f.choices, f.chosen); return false;
         case .Text, .Int, .Float: return typed(ctx, f);

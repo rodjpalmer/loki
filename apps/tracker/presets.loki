@@ -144,7 +144,7 @@ int preset_count() {
 
 audio.Instrument make_preset(int idx) {
     init_presets();
-    switch (idx) {
+    match (idx) {
         // Analog
         case 0:  return audio.analog_timbre();
         case 1:  return audio.instrument(.Saw);

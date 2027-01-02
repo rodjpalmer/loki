@@ -15,7 +15,7 @@ int gi = 3; string gs = "global"; int[] gxs = [4, 5, 6]; Mix gm = Mix{"gm", 1, [
 Node gn = Node{9, "gn", null, [1, 2], Mix{"in", 2, [], Small{}}, "any", null}; Any ga = "ga"; map[string]int gmap = {"g": 1};
 int at(int[] xs, int i) { return xs.len == 0 ? -1 : xs[(i % xs.len + xs.len) % xs.len]; }
 string cut(string s) { return s.len > 40 ? s[0:40] : s; }
-string name(Any x) { switch (x) { case int i: return "int " + string(i); case string s: return cut(s); case Mix m: return m.s; case Node n: return n.s; case Shape s: return s.tag; case Small p: return "small"; default: return "?"; } }
+string name(Any x) { match (x) { case int i: return "int " + string(i); case string s: return cut(s); case Mix m: return m.s; case Node n: return n.s; case Shape s: return s.tag; case Small p: return "small"; default: return "?"; } }
 int! check(int n, string s) { if (n % 3 == 0) return error(.Failed, "bad " + s); return n + s.len; }
 Mix! mixed(int n, string s) { if (n % 4 == 0) return error(.Invalid, s); return Mix{s, n, [n, n], Small{i32(n), 1}}; }
 string! word(int n) { int v = try check(n, "w"); if (v > 100) return error(.NotFound, "big"); return "w" + string(v); }

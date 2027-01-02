@@ -141,7 +141,7 @@ void right_click() {
 
 void key(Key k) {
     float step = 120;
-    switch (k) {
+    match (k) {
         case .Equals: map_view.zoom_by(1);
         case .Minus: map_view.zoom_by(-1);
         case .Left: map_view.move(-step, 0);
@@ -220,7 +220,7 @@ bool frame(float dt) {
     float h = window_height();
     bool typing = ctx.wants_text_input;
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .FileDropped: open(ev.text) catch (e) { say(path.base(ev.text) + ": " + e.message); };
             case .KeyDown:

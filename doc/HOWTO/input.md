@@ -51,7 +51,7 @@ bool! init() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit:
                 return false;
             case .KeyDown:

@@ -422,7 +422,7 @@ string check_prop_collision(float x, float y, float z) {
                 float ddz = z - p.z;
                 float far = ddx * ddx + ddz * ddz;
                 bool hit = false;
-                switch! (terrain.solid(p.kind)) {
+                match! (terrain.solid(p.kind)) {
                     case .Cone:                                     // from its foot to its tip
                         float up = clamp((y - p.y) / max(p.h, 1.0), 0.0, 1.0);
                         float r = p.hx * lerp(1.04, 0.22, up) + 1.15;
@@ -716,7 +716,7 @@ void name_world() {
 
 // Where a flight begins: `above` the land where that isn't flat
 float start_height(float above) {
-    switch! (st.cfg.theme) {
+    match! (st.cfg.theme) {
         case .Cyberpunk:            return 20.0;
         case .Oldschool:            return 30.0;
         case .Real:                 return terrain.terrain_height(px, pz, st.cfg) + above * 3.0;
@@ -764,7 +764,7 @@ void! apply_world_theme(terrain.Theme theme, bool reset_pos) {
     // Sync procedural soundtrack genre to the active world theme
     sound.set_theme(theme);
 
-    // Synchronously rebuild inner 3x3 chunks so the switch is seamless on frame 1
+    // Synchronously rebuild inner 3x3 chunks so the match is seamless on frame 1
     gen_id += 1;
     force_map = true;
     if (reset_pos && real) to_start();
@@ -986,7 +986,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "fly":   stage.go(.Flight);
         case "title": stage.go(.Title);
         case "back":  stage.close();
@@ -1303,7 +1303,7 @@ bool frame(float dt) {
         if (!typing) does.event(ev);
         if (ev.type == .MouseMove && steering) travel.mouse(ev.dx, ev.dy);
         if (ev.type != .KeyDown || ev.repeat || stage.now != .Flight || crashed || typing && ev.key != .O) continue;
-        switch (ev.key) {
+        match (ev.key) {
             case .F:
                 look.fancy = !look.fancy;
                 kept.effects = look.fancy;
@@ -1355,13 +1355,13 @@ bool frame(float dt) {
     }
     if (leaving) return false;
 
-    // Handle live world-theme switch (G key or loki:ui dropdown)
+    // Handle live world-theme match (G key or loki:ui dropdown)
     if (st.theme_changed) {
         st.theme_changed = false;
         st.want_set = -1;
         look.chosen = -1;
         apply_world_theme(st.cfg.theme, true) catch (e) {
-            print("could not switch world theme:", e.message);
+            print("could not match world theme:", e.message);
         };
     }
 
@@ -1470,7 +1470,7 @@ bool frame(float dt) {
             float view_ahead = 34.0;
             float sway = sin(clock * 0.45);
             float desired_y = 0.0;
-            switch! (st.cfg.theme) {
+            match! (st.cfg.theme) {
                 case .Real, .Random:
                     float over = max(ground_here, ground_ahead);
                     for (int k = 2; k < 6; k++) over = max(over, terrain.terrain_height(px + fwd_x * 26.0 * k, pz + fwd_z * 26.0 * k, st.cfg));

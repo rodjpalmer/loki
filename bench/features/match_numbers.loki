@@ -1,14 +1,14 @@
-// Control flow: `switch` on numbers and enums, ranges
+// Control flow: `match` on numbers and enums, ranges
 enum Kind { A, B, C }
 int grade(int score) {
-    switch (score) {
+    match (score) {
         case 90..100: return 1;
         case 75..89:  return 2;
         case 1, 2:    return 3;
         default:      return 4;
     }
 }
-int which(Kind k) { switch! (k) { case .A: return 10; case .B: return 20; case .C: return 30; } return 0; }
+int which(Kind k) { match! (k) { case .A: return 10; case .B: return 20; case .C: return 30; } return 0; }
 int probe() {
     if (grade(95) != 1 || grade(80) != 2 || grade(2) != 3 || grade(50) != 4) return 1;
     if (which(.B) != 20) return 2;

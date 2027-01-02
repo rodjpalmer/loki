@@ -61,6 +61,20 @@ class Material {
     float shininess;        // highlight size: 8 broad .. 128 tight (0: 32)
     bool wireframe;
 
+    // Modern physically based rendering is opt-in. Legacy and old-school materials keep
+    // all existing fields and shader behaviour.
+    bool pbr;               // use the GGX/direct-light PBR surface path
+    float roughness;        // 0 mirror .. 1 diffuse (factor; 0: 0.5)
+    float metallic;         // 0 dielectric .. 1 metal
+    float ior;              // dielectric F0 index of refraction (0: 1.5)
+    float clearcoat;        // clearcoat strength, 0..1
+    float clearcoat_roughness; // clearcoat highlight roughness
+    Texture orm_map;        // glTF-compatible RGB: AO, roughness, metallic
+    Texture ao_map;         // optional independent occlusion
+    Texture height_map;     // optional height/relief map
+    float height_scale;     // optional height map strength
+    Texture emissive_map;   // optional emissive texture
+
     // Effects, all off when left at 0. Only materials that use them pay for them.
     Texture normal_map;     // bumps: the light falls on the picture as if it had this shape
     float bump;             // how strong they are (0: 1)
@@ -161,6 +175,24 @@ Material mapped(Texture color, Texture normal, Texture glow = null) {
     Material m = color == null ? material(255, 255, 255) : textured(color);
     m.normal_map = normal;
     m.glow_map = glow;
+    return m;
+}
+// Modern PBR. ORM packs ambient occlusion, roughness and metallic in R/G/B.
+// Normal, AO, height and emissive maps are optional.
+Material mapped_pbr(Texture albedo, Texture orm, Texture normal = null, Texture ao = null, Texture height = null, Texture emissive = null) {
+    Material m = albedo == null ? material(255, 255, 255) : textured(albedo);
+    m.pbr = true;
+    m.roughness = 0.5;
+    m.metallic = 0.0;
+    m.ior = 1.5;
+    m.clearcoat = 0.0;
+    m.clearcoat_roughness = 0.08;
+    m.orm_map = orm;
+    m.normal_map = normal;
+    m.ao_map = ao;
+    m.height_map = height;
+    m.height_scale = height == null ? 0.0 : 0.05;
+    m.emissive_map = emissive;
     return m;
 }
 extern Transform at(float x, float y, float z);
@@ -416,6 +448,7 @@ Surface_UBO :: struct {
 	sun:                                    Mat4,
 	shadow, sun_scale:                      [4]f32,
 	coat, coat_on, wet:                     [4]f32,
+	pbr, height, emissive:                  [4]f32,
 }
 
 @(private)
@@ -525,6 +558,13 @@ register_g3d :: proc(vm: ^loki.VM) {
 		loki.struct_set(m, "smooth", loki.bool_value(true))
 		loki.struct_set(m, "specular", loki.float_value(0.3))
 		loki.struct_set(m, "shininess", loki.float_value(32))
+		loki.struct_set(m, "pbr", loki.bool_value(false))
+		loki.struct_set(m, "roughness", loki.float_value(0.5))
+		loki.struct_set(m, "metallic", loki.float_value(0.0))
+		loki.struct_set(m, "ior", loki.float_value(1.5))
+		loki.struct_set(m, "clearcoat", loki.float_value(0.0))
+		loki.struct_set(m, "clearcoat_roughness", loki.float_value(0.08))
+		loki.struct_set(m, "height_scale", loki.float_value(0.0))
 		return m
 	})
 	loki.vm_bind(vm, "g3d.textured", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -535,6 +575,38 @@ register_g3d :: proc(vm: ^loki.VM) {
 		loki.struct_set(m, "smooth", loki.bool_value(true))
 		loki.struct_set(m, "specular", loki.float_value(0.2))
 		loki.struct_set(m, "shininess", loki.float_value(32))
+		loki.struct_set(m, "pbr", loki.bool_value(false))
+		loki.struct_set(m, "roughness", loki.float_value(0.5))
+		loki.struct_set(m, "metallic", loki.float_value(0.0))
+		loki.struct_set(m, "ior", loki.float_value(1.5))
+		loki.struct_set(m, "clearcoat", loki.float_value(0.0))
+		loki.struct_set(m, "clearcoat_roughness", loki.float_value(0.08))
+		loki.struct_set(m, "height_scale", loki.float_value(0.0))
+		return m
+	})
+	loki.vm_bind(vm, "g3d.mapped_pbr", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+		m := loki.vm_new_struct(vm, "g3d.Material")
+		for f in ([]string{"r", "g", "b", "a"}) do loki.struct_set(m, f, loki.int_value(255))
+		loki.struct_set(m, "smooth", loki.bool_value(true))
+		loki.struct_set(m, "specular", loki.float_value(0.5))
+		loki.struct_set(m, "shininess", loki.float_value(64))
+		loki.struct_set(m, "pbr", loki.bool_value(true))
+		loki.struct_set(m, "roughness", loki.float_value(0.5))
+		loki.struct_set(m, "metallic", loki.float_value(0.0))
+		loki.struct_set(m, "ior", loki.float_value(1.5))
+		loki.struct_set(m, "clearcoat", loki.float_value(0.0))
+		loki.struct_set(m, "clearcoat_roughness", loki.float_value(0.08))
+		loki.struct_set(m, "height_scale", loki.float_value(0.05))
+		fields := []string{"texture","orm_map","normal_map","ao_map","height_map","emissive_map"}
+		for i in 0..<len(a) {
+			if i >= len(fields) do break
+			if i == 0 || i == 1 || i == 2 || i == 3 || i == 4 || i == 5 {
+				if a[i].kind == .Struct {
+					loki.vm_retain(vm, a[i])
+					loki.struct_set(m, fields[i], a[i])
+				}
+			}
+		}
 		return m
 	})
 	loki.vm_bind(vm, "g3d.at", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
@@ -1317,6 +1389,10 @@ submit_drawing :: proc(d: ^Drawing) -> bool {
 		bind_fragment_texture(3, d.around if d.around != nil else gpu.white, true)
 		bind_fragment_texture(4, d.surface.mirror, true, true)
 		bind_fragment_texture(5, gpu.targets[d.shadow - 1].depth if d.surface.shadow else gpu.white, false, true)
+		bind_fragment_texture(6, d.surface.orm, d.smooth, d.surface.orm_clamped)
+		bind_fragment_texture(7, d.surface.ao, d.smooth, d.surface.ao_clamped)
+		bind_fragment_texture(8, d.surface.height, d.smooth, d.surface.height_clamped)
+		bind_fragment_texture(9, d.surface.emissive, d.smooth, d.surface.emissive_clamped)
 	}
 
 	bind_vertex_buffer(gpu.buffers[d.vbuf - 1].buf)
@@ -1609,6 +1685,8 @@ Material_Field :: enum {
 	r, g, b, a, unlit, texture, smooth, specular, shininess, wireframe,
 	normal_map, bump, glow_map, glow, reflect, blur, mirror, slide_u, slide_v,
 	cut, blend, bare, fade_from, fade_to, rim,
+	pbr, roughness, metallic, ior, clearcoat, clearcoat_roughness,
+	orm_map, ao_map, height_map, height_scale, emissive_map,
 }
 @(private)
 Transform_Field :: enum { x, y, z, yaw, pitch, roll, scale, sx, sy, sz }
@@ -1635,23 +1713,33 @@ Surface :: struct {
 	used, shadow:         bool,
 	data:                 Surface_UBO,
 	normal, glow, mirror: ^SDL.GPUTexture,
+	orm, ao, height, emissive: ^SDL.GPUTexture,
 	normal_clamped, glow_clamped: bool,
+	orm_clamped, ao_clamped, height_clamped, emissive_clamped: bool,
 }
 
 // Not ok: nothing is to be drawn.
 @(private)
 surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUTexture, unlit: bool) -> (s: Surface, ok: bool) {
 	normal, glow, mirror := mat_v(mat, .normal_map), mat_v(mat, .glow_map), mat_v(mat, .mirror)
+	orm, ao, height, emissive := mat_v(mat, .orm_map), mat_v(mat, .ao_map), mat_v(mat, .height_map), mat_v(mat, .emissive_map)
 	shine, reflects := mat_f(mat, .glow), clamp(mat_f(mat, .reflect), 0, 1)
+	pbr := loki.as_bool(mat_v(mat, .pbr))
+	roughness := mat_f(mat, .roughness)
+	metallic := mat_f(mat, .metallic)
+	ior := mat_f(mat, .ior)
+	clearcoat := mat_f(mat, .clearcoat)
+	clearcoat_roughness := mat_f(mat, .clearcoat_roughness)
 	if mirror.kind == .Struct && gpu.targets[gpu.pass_target - 1].texture_id == handle_id(mirror) do return {}, false // the mirror, in its own picture
 	s.shadow = g3d.shadow != 0 && !unlit && gpu.targets[g3d.shadow - 1].shadow // not if it was freed
 	covered := 1 - clamp(mat_f(mat, .bare), 0, 1)
 	if unlit do covered = 0
 	coated, soaked := g3d.coat.a * covered, g3d.wet.x * covered
-	s.used = normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || mat_f(mat, .fade_to) > 0 || (mat_f(mat, .rim) > 0 && !unlit)
+	s.used = pbr || normal.kind == .Struct || glow.kind == .Struct || shine > 0 || reflects > 0 || s.shadow || coated > 0 || soaked > 0 || mat_f(mat, .fade_to) > 0 || (mat_f(mat, .rim) > 0 && !unlit)
 	if !s.used do return s, true
 
 	s.normal, s.glow, s.mirror = gpu.white, base, gpu.white
+	s.orm, s.ao, s.height, s.emissive = gpu.white, gpu.white, gpu.white, gpu.white
 	if normal.kind == .Struct {
 		s.normal = gpu_texture_of(vm, normal)
 		s.normal_clamped = gpu.clamped[handle_id(normal)]
@@ -1667,7 +1755,36 @@ surface_of :: proc(vm: ^loki.VM, mat: loki.Value, color: [4]f32, base: ^SDL.GPUT
 		s.data.glow = color * max(shine, 0)
 		s.data.glow.w = 1
 	}
+	if orm.kind == .Struct {
+		s.orm = gpu_texture_of(vm, orm)
+		s.orm_clamped = gpu.clamped[handle_id(orm)]
+	}
+	if ao.kind == .Struct {
+		s.ao = gpu_texture_of(vm, ao)
+		s.ao_clamped = gpu.clamped[handle_id(ao)]
+	}
+	if height.kind == .Struct {
+		s.height = gpu_texture_of(vm, height)
+		s.height_clamped = gpu.clamped[handle_id(height)]
+	}
+	if emissive.kind == .Struct {
+		s.emissive = gpu_texture_of(vm, emissive)
+		s.emissive_clamped = gpu.clamped[handle_id(emissive)]
+	}
 	s.data.maps.y = reflects
+	s.data.pbr = {
+		1 if pbr else 0,
+		roughness if roughness > 0 else 0.5,
+		clamp(metallic, 0, 1),
+		clamp(clearcoat, 0, 1),
+	}
+	s.data.height = {
+		clamp(mat_f(mat, .height_scale), 0, 1),
+		clearcoat_roughness if clearcoat_roughness > 0 else 0.08,
+		ior if ior > 0 else 1.5,
+		1 if height.kind == .Struct else 0,
+	}
+	s.data.emissive = {1 if emissive.kind == .Struct else 0, 0, 1 if orm.kind == .Struct else 0, 0}
 	s.data.coat, s.data.coat_on = g3d.coat, g3d.coat_on
 	s.data.coat.a = coated
 	s.data.wet = {soaked, g3d.wet.y, g3d.wet.z, mat_f(mat, .fade_to)}
@@ -1705,7 +1822,7 @@ g3d_forget :: proc(texture_id: int) {
 @(private)
 surface_ensure :: proc(vm: ^loki.VM) -> bool {
 	if g3d.surface != nil do return true
-	g3d.surface = make_shader(SURFACE_FRAG, .FRAGMENT, 6, 3)
+	g3d.surface = make_shader(SURFACE_FRAG, .FRAGMENT, 10, 3)
 	if g3d.surface == nil {
 		loki.vm_raise(vm, "g3d: built-in shaders: %s", string(SDL.GetError()))
 		return false

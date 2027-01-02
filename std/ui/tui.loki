@@ -76,7 +76,7 @@ struct Theme {
 // Any palette of loki:themes, also those of windows: tui.from_palette(themes.win95())
 Theme from_palette(themes.Palette p) {
     term.BoxStyle box;
-    switch! (p.border_style) {
+    match! (p.border_style) {
         case .Single:  box = .Single;
         case .Double:  box = .Double;
         case .Rounded: box = .Rounded;
@@ -199,7 +199,7 @@ bool _is_light(Rgb c) { return int(c.r) * 3 + int(c.g) * 6 + int(c.b) > 1500; }
 string badge(Theme t, string s, BadgeKind kind = BadgeKind.Accent) {
     Rgb bg;
     Rgb fg;
-    switch! (kind) {
+    match! (kind) {
         case .Accent:  bg = t.accent;  fg = t.accent_fg;
         case .Success: bg = t.success; fg = t.bg;
         case .Warning: bg = t.warning; fg = t.bg;
@@ -225,7 +225,7 @@ struct _Glyphs {
 }
 
 _Glyphs _glyphs(term.BoxStyle st) {
-    switch! (st) {
+    match! (st) {
         case .Single:  return _Glyphs{"┌", "┐", "└", "┘", "─", "│", "├", "┤", "┬", "┴", "┼"};
         case .Double:  return _Glyphs{"╔", "╗", "╚", "╝", "═", "║", "╠", "╣", "╦", "╩", "╬"};
         case .Rounded: return _Glyphs{"╭", "╮", "╰", "╯", "─", "│", "├", "┤", "┬", "┴", "┼"};

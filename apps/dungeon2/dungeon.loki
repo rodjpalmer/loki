@@ -57,7 +57,7 @@ struct Look {
     texture.Recipe ceiling, post, door;
 }
 Look look_of(int floor) {
-    switch (floor) {
+    match (floor) {
         case 1: return Look{"The gatehouse", 1, 0x0c0a14, 190, 180, 230, 0.26, [shiny.bricks(), shiny.limestone()], [shiny.cobbles(), shiny.pavers()], shiny.planks(), shiny.limestone(), shiny.planks()};
         case 2: return Look{"The cellars", 2, 0x0a0f0c, 170, 200, 180, 0.24, [shiny.cobbles() |> shiny.mossy(0.35), shiny.bricks() |> shiny.mossy(0.3)], [shiny.dirt(), shiny.cobbles()], shiny.planks(), shiny.cobbles(), shiny.planks()};
         case 3: return Look{"The mine", 4, 0x120c08, 220, 190, 160, 0.24, [shiny.strata() |> shiny.tinted(0x7a6a5e, 0.7), shiny.strata()], [shiny.gravel(), shiny.gravel()], shiny.cave_floor(), shiny.wood(), shiny.planks()};
@@ -107,7 +107,7 @@ bool! build() {
     g3d.Material post = try stuff(l.post, 0.3);
     for (grid3d.Piece p : g.place.pieces()) {
         g3d.Mesh m = g3d.mesh(p.vertices, p.indices);
-        switch (p.what) {
+        match (p.what) {
             case .Wall:    built.push(Part3{m, walls[p.skin]});
             case .Floor:   built.push(Part3{m, floors[p.skin]});
             case .Ceiling: built.push(Part3{m, above});
@@ -337,7 +337,7 @@ void volumes() {
 bool! enter() {
     menu = scene.menu(small);
     input.set_relative_mouse(stage.now == .Game);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             playing = false;
             g = rules.game(rand_int(1, 999999));            // something to look at
@@ -393,7 +393,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "new":
             g = rules.game(seed_wanted > 0 ? seed_wanted : rand_int(1, 999999), kept.hard);
             playing = true;
@@ -441,7 +441,7 @@ bool! play(float dt) {
     if (g.floor != floor) { store.save("game", g.saved()); stage.go(.Game); return true; }
     if (g.arm != held) { held = g.arm; hand.switch_to(models[int(g.arm)], 0.35); }
     for (rules.News n : g.news) show(n);
-    for (player3d.Event e : g.hero.events) switch (e.what) {
+    for (player3d.Event e : g.hero.events) match (e.what) {
         case .Step: sfx.play(.Footstep, 0.35);
         case .Jump: sfx.play(.Jump, 0.3);
         case .Land: sfx.play(.Land, clamp(e.force / 14, 0.15, 0.6));
@@ -474,7 +474,7 @@ void at(sfx.Kind k, vec3.Vec3 p, float volume = 1) {
 
 void show(rules.News n) {
     if (n.text != "") { said.push(Line{n.text, clock}); if (said.len > 4) said.remove(0); }
-    switch (n.what) {
+    match (n.what) {
         case .Shot:
             shooter3d.Weapon a = g.gun.weapon;
             hand.on_fire(a);
@@ -511,7 +511,7 @@ bool! frame(float dt) {
     wheel = 0; mouse_x_now = 0; mouse_y_now = 0;
     while (poll_event(ev)) {
         does.event(ev);
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .MouseMove: mouse_x_now += ev.dx; mouse_y_now += ev.dy;
             case .MouseWheel: wheel = ev.y > 0 ? -1 : 1;
@@ -749,7 +749,7 @@ void draw_map(float left, float top, float cell) {
     fill_rect(left - 6, top - 6, g.level.w * cell + 12, g.level.h * cell + 12);
     for (int i, int c : g.level.cells) {
         if (!g.eyes.known[i] || c == procgen.WALL) continue;
-        switch (c) {
+        match (c) {
             case procgen.DOOR: set_color(190, 130, 70, 255);
             case 'I':          set_color(60, 56, 70, 220);
             default:           set_color(130, 126, 150, 220);
@@ -773,7 +773,7 @@ void draw_menu() {
     float mid = wide / 2;
     set_color(10, 6, 10, stage.now == .Title ? 110 : 170);
     fill_rect(0, 0, wide, high);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             large.center("Emberdeep Reforged", mid, high * 0.15 + sin(clock * 1.3) * 4 - 25, 0xffb050);
             for (int i, saves.Score s : best.all) tiny.center(format("{}.  {:.0f}   {}", i + 1, s.value, s.name), mid, high * 0.42 + menu.height() + 19 + i * 24, 0xb0a098);

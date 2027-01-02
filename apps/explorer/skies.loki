@@ -31,7 +31,7 @@ weather.Climate climate_of(sets.Set s) {
     if (s.theme == .Random || s.theme == .Real) return biomes.kit.weather;
     if (s.haze != 0) return weather.haze(s.name, s.haze);
     weather.Climate c = weather.temperate();
-    switch (s.name) {
+    match (s.name) {
         case "snowy":
             c = weather.nordic(); c.latitude = 45;
         case "desert", "scrubland", "canyon":
@@ -45,7 +45,7 @@ weather.Climate climate_of(sets.Set s) {
         case "pixel", "interiors", "metals", "signage":
             c.odds = [4, 5, 1, 0, 0, 0, 0, 0, 0];
         default:
-            switch (s.main) {
+            match (s.main) {
                 case "oldschool":  c = weather.synthwave();
                 case "industrial": c = weather.volcanic();
                 case "cyberpunk":  c = weather.cyberpunk();
@@ -62,7 +62,7 @@ weather.Kind first_kind(sets.Set s) {
         if (!biomes.kit.weather.closed) for (int i, float o : odds) if (o > odds[most] && i != int(weather.Kind.Foggy) && i != int(weather.Kind.Overcast)) most = i;
         return weather.Kind(most);
     }
-    switch (s.weather) {
+    match (s.weather) {
         case .Rain:            return .Rain;
         case .Snow:            return .Snow;
         case .Embers, .Pollen: return .Cloudy;
@@ -72,7 +72,7 @@ weather.Kind first_kind(sets.Set s) {
 
 float hour_of(int sky) {
     weather.Weather now = w.above.now;
-    switch (sky) {
+    match (sky) {
         case 1: return 12;
         case 2: return weather.hour_at(now.clock, 0.07, true);
         case 3: return 22;

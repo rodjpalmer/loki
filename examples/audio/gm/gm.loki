@@ -130,7 +130,7 @@ bool frame(float dt) {
             if (k == ev.key) press(i, on);
         }
         if (!on) continue;
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .Space:  audio.stop_all(); song = 0;
             case .Up:     octave = imin(octave + 1, 8);

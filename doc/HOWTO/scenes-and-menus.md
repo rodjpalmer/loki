@@ -33,7 +33,7 @@ bool! init() {
 
 // Something new is on, and everything is dark
 void enter() {
-    switch (stage.now) {
+    match (stage.now) {
         case .Title: title_menu();
         case .Game:  x = 0; score = 0;
         case .Over:
@@ -59,7 +59,7 @@ void tick() {
         if (x > window_width()) stage.go(.Over);
         return;
     }
-    switch (menu.update(dt)) {                          // "" as long as nothing was chosen
+    match (menu.update(dt)) {                          // "" as long as nothing was chosen
         case "play":  stage.go(.Game);
         case "speed": speed = menu.value("speed");
         case "title": stage.go(.Title);
@@ -90,7 +90,7 @@ bool frame(float dt) {
         fill_circle(x, 270, 20);
         small.draw(format("Space stops it: {}", score), 20, 20);
     }
-    switch (stage.now) {
+    match (stage.now) {
         case .Title: large.center("Stop the ball", mid, 100, 0xffe26e);
         case .Pause: large.center("Paused", mid, 100);
         case .Over:  large.center("Over", mid, 100); small.center(format("{} times", score), mid, 190);

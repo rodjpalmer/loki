@@ -254,7 +254,7 @@ bool on_foot() { return way == .First || way == .Third; }
 
 // Where the player is, in units
 vec3.Vec3 place() {
-    switch! (way) {
+    match! (way) {
         case .Fly: return vec3.zero();
         case .First, .Third: return walker.place().scale(1.0 / metres);
         case .Car: return car.place().scale(1.0 / metres);
@@ -321,7 +321,7 @@ bool begin(Way next, float x, float z, float to, terrain.PropCol[][] props, terr
     terrain.Strip[] before = roads;
     roads = [];
     Spot s = Spot{};
-    switch (next) {
+    match (next) {
         case .First, .Third:
             s = nearest(x, z, 2.0 / metres, 300.0 / metres, (px, pz) => dry(px, pz) && level_enough(px, pz) && room(all, px, pz, 0.7));
             // far out one swims
@@ -357,7 +357,7 @@ bool begin(Way next, float x, float z, float to, terrain.PropCol[][] props, terr
     walker.pos = at; walker.before = at; car.pos = at; boat.pos = at;
     way = next;
     gather(-1, props, strips);
-    switch (next) {
+    match (next) {
         case .First, .Third:
             at.y = max(metres_ground(at.x, at.z), metres_water(at) - 1.4);
             walker.can = next == .First ? player3d.first_person() : on_legs();
@@ -395,12 +395,12 @@ float spray = 0.0;
 
 void update(Keys k, float dt) {
     clock += dt;
-    switch (way) {
+    match (way) {
         case .First, .Third:
             walker.look(k.look * 2.4 * dt, k.tilt * 1.6 * dt);
             walker.update(player3d.Walk{ .ahead = k.ahead, .right = k.side, .lean = k.lean, .sprint = k.fast, .jump = k.jump, .crouch = k.duck }, dt);
             phase += (1.2 + walker.speed() * 0.95) * dt;
-            for (player3d.Event e : walker.events) switch (e.what) {
+            for (player3d.Event e : walker.events) match (e.what) {
                 case .Step:     sfx.play(.Footstep, walker.depth > 0.1 ? 0.5 : 0.35);
                 case .Land:     sfx.play(.Land, clamp(e.force / 12.0, 0.1, 0.7));
                 case .Jump, .AirJump, .WallJump: sfx.play(.Jump, 0.25);
@@ -410,14 +410,14 @@ void update(Keys k, float dt) {
         case .Car:
             car.update(player3d.Wheel{ .gas = max(k.ahead, 0.0), .brake = max(-k.ahead, 0.0), .steer = k.side, .hand_brake = k.jump, .turbo = k.fast }, dt);
             spin += car.ahead / 0.36 * dt;
-            for (player3d.Event e : car.events) switch (e.what) {
+            for (player3d.Event e : car.events) match (e.what) {
                 case .Bump:  sfx.play(.Hit, 0.4);
                 case .Crash: sfx.play(.Crumble, 0.7);
                 case .Land:  if (e.force > 3.0) sfx.play(.Land, 0.5);
             }
         case .Boat:
             boat.update(player3d.Helm{ .gas = k.ahead, .rudder = k.side, .turbo = k.fast }, dt);
-            for (player3d.Event e : boat.events) switch (e.what) {
+            for (player3d.Event e : boat.events) match (e.what) {
                 case .Bump:   sfx.play(.Hit, 0.4);
                 case .Splash: sfx.play(.Whoosh, 0.5);
             }
@@ -444,7 +444,7 @@ float sight(vec3.Vec3 from, vec3.Vec3 to) {
 camera3d.Shot shot() {
     camera3d.Shot s;
     float near = 0.1;
-    switch! (way) {
+    match! (way) {
         case .First, .Fly:
             s = camera3d.first_person(walker.eye(), walker.yaw, walker.pitch, walker.tilt);
             near = 0.05;

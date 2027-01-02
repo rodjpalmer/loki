@@ -35,7 +35,7 @@ Scope :: struct {
 Loop_Ctx :: struct {
 	breaks:      [dynamic]int,
 	continues:   [dynamic]int,
-	is_switch:   bool, // `break` leaves a switch; `continue` passes through it
+	is_match:   bool, // `break` leaves a match; `continue` passes through it
 	handlers:    int,  // how many `catch` handlers it is inside of
 	mark:        int,  // inside one: the slot of its Mark; else -1
 	scope_depth: int,  // len(c.scopes) when the loop started, for defer unwinding
@@ -192,6 +192,18 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		}
 		if len(ed.members) == 0 do c_error(&c, ed.line, "enum '%s' has no members", ed.name)
 	}
+	for ud in ast.unions {
+		if _, exists := prog.type_by_name[ud.name]; exists || ud.name in c.generic_structs || ud.name in c.generic_ifaces {
+			c_error(&c, ud.line, "type '%s' is already declared", ud.name)
+			continue
+		}
+		t := program_add_type(prog, .Union, ud.name)
+		t.is_value = true
+		t.layout = .Heap
+		t.file = ud.file
+		t.line = ud.line
+		t.byte_align = 8
+	}
 	// alias and signature: these may use any other type, also ones that come later
 	for td in ast.typedefs {
 		c.file = td.file
@@ -251,6 +263,49 @@ compile_program :: proc(vm: ^VM, prog: ^Program, ast: ^File_AST, file: string) -
 		for fd in id.methods {
 			append(&t.methods, iface_method(&c, id, fd))
 		}
+	}
+	for ud in ast.unions {
+		if _, ok := prog.type_by_name[ud.name]; !ok do continue
+		u := prog.type_by_name[ud.name]
+		if u.kind != .Union || u.file != ud.file || u.line != ud.line do continue
+		if len(u.union_variants) > 0 do continue
+		c.file = ud.file
+		c.mod = ud.module
+		append(&u.fields, Field{name = "$tag", type = prog.t_int})
+		append(&u.fields, Field{name = "$payload", type = prog.t_any})
+		seen_variants := make(map[string]bool, context.temp_allocator)
+		for v, vi in ud.variants {
+			if seen_variants[v.name] {
+				c_error(&c, v.line, "duplicate union variant '%s.%s'", ud.name, v.name)
+				continue
+			}
+			seen_variants[v.name] = true
+			payload_name := fmt.aprintf("%s.%s", ud.name, v.name)
+			if _, exists := prog.type_by_name[payload_name]; exists {
+				c_error(&c, v.line, "union payload type '%s' conflicts with an existing type", payload_name)
+				continue
+			}
+			pt := program_add_type(prog, .Struct, payload_name)
+			pt.is_value = true
+			pt.layout = .Inline
+			pt.file = ud.file
+			pt.line = v.line
+			pt.union_owner = u
+			pt.union_variant = vi
+			seen_fields := make(map[string]bool, context.temp_allocator)
+			for f in v.fields {
+				ft := resolve_type(&c, f.texpr)
+				if ft.kind == .Void do c_error(&c, f.line, "union payload field '%s' cannot be void", f.name)
+				if seen_fields[f.name] {
+					c_error(&c, f.line, "duplicate payload field '%s' in union variant '%s.%s'", f.name, ud.name, v.name)
+				}
+				seen_fields[f.name] = true
+				append(&pt.fields, Field{name = f.name, type = ft})
+			}
+			append(&u.union_variants, Union_Variant{name = v.name, payload = pt, line = v.line})
+			append(&c.inst_structs, pt)
+		}
+		if len(u.union_variants) == 0 do c_error(&c, ud.line, "union '%s' has no variants", ud.name)
 	}
 	for fd in ast.funcs {
 		if old, exists := prog.func_by_name[fd.name]; exists {
@@ -1652,8 +1707,8 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 	case .For_Each:
 		compile_for_each(c, n)
 
-	case .Switch:
-		compile_switch(c, n)
+	case .Match:
+		compile_match(c, n)
 
 	case .Defer:
 		if c.fn == c.prog.init {
@@ -1723,10 +1778,10 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 			leave_handlers(c, lp)
 			append(&c.loops[len(c.loops) - 1].breaks, emit(c, .Jmp))
 		} else {
-			// continue skips past enclosing switches to the nearest loop
+			// continue skips past enclosing matches to the nearest loop
 			target := -1
 			for i := len(c.loops) - 1; i >= 0; i -= 1 {
-				if !c.loops[i].is_switch {
+				if !c.loops[i].is_match {
 					target = i
 					break
 				}
@@ -1746,10 +1801,10 @@ stmt :: proc(c: ^Compiler, n: ^Node) {
 	}
 }
 
-// Call before emitting a loop's first instruction (or a switch's).
+// Call before emitting a loop's first instruction (or a match's).
 @(private)
-new_loop :: proc(c: ^Compiler, is_switch := false) -> Loop_Ctx {
-	l := Loop_Ctx{is_switch = is_switch, handlers = c.handlers, mark = -1, scope_depth = len(c.scopes)}
+new_loop :: proc(c: ^Compiler, is_match := false) -> Loop_Ctx {
+	l := Loop_Ctx{is_match = is_match, handlers = c.handlers, mark = -1, scope_depth = len(c.scopes)}
 	if c.handlers > 0 {
 		l.mark = alloc_slot(c)
 		emit(c, .Mark, l.mark)
@@ -1763,19 +1818,19 @@ leave_handlers :: proc(c: ^Compiler, target: Loop_Ctx) {
 	if c.handlers > target.handlers do emit(c, .Drop_To, target.mark)
 }
 
-// Does control never get past this statement? `in_switch`: a break only
-// leaves a switch that is part of it.
+// Does control never get past this statement? `in_match`: a break only
+// leaves a match that is part of it.
 @(private)
-leaves :: proc(n: ^Node, in_switch := false) -> bool {
+leaves :: proc(n: ^Node, in_match := false) -> bool {
 	if n == nil do return false
 	#partial switch n.kind {
 	case .Return, .Continue: return true
-	case .Break: return !in_switch
+	case .Break: return !in_match
 	case .Block:
-		for s in n.list do if leaves(s, in_switch) do return true
+		for s in n.list do if leaves(s, in_match) do return true
 	case .If:
-		return leaves(n.b, in_switch) && leaves(n.c, in_switch)
-	case .Switch:
+		return leaves(n.b, in_match) && leaves(n.c, in_match)
+	case .Match:
 		has_default := false
 		for cl in n.list {
 			if cl.bval do has_default = true
@@ -3038,6 +3093,10 @@ expr_raw :: proc(c: ^Compiler, n: ^Node, want: ^Type) -> ^Type {
 			}
 		}
 		emit(c, .Make_Struct, st.index)
+		if st.union_owner != nil {
+			emit(c, .Make_Union, st.union_owner.index, st.union_variant)
+			return st.union_owner
+		}
 		return st
 
 	case .Make:
@@ -4753,21 +4812,21 @@ emit_compare :: proc(c: ^Compiler, t: ^Type, ci: int, line: int) {
 		c_error(c, line, "ranges are not defined for bool")
 		return
 	}
-	c_error(c, line, "cannot switch on '%s'", type_name(t))
+	c_error(c, line, "cannot match on '%s'", type_name(t))
 }
 
-// switch: no fallthrough; each case tests its labels in order, then its
+// match: no fallthrough; each case tests its labels in order, then its
 // guard, then runs its body and jumps to the end. Captures from a `like`
 // pattern are string locals scoped to their case.
 @(private)
-compile_switch :: proc(c: ^Compiler, n: ^Node) {
+compile_match :: proc(c: ^Compiler, n: ^Node) {
 	prog := c.prog
 	push_scope(c)
 	st := expr(c, n.a, nil)
 	#partial switch st.kind {
-	case .Int, .Enum, .String, .Float, .Bool, .Rune, .Interface:
+	case .Int, .Enum, .Union, .String, .Float, .Bool, .Rune, .Interface:
 	case:
-		if !c.failed do c_error(c, n.line, "cannot switch on '%s' (use int, enum, string, float, bool or interface)", type_name(st))
+		if !c.failed do c_error(c, n.line, "cannot match on '%s' (use int, enum, union, string, float, bool or interface)", type_name(st))
 		pop_scope(c)
 		return
 	}
@@ -4782,7 +4841,7 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 	for cl in n.list {
 		if c.failed do break
 		if cl.bval {
-			if default_case != nil do c_error(c, cl.line, "switch has more than one default")
+			if default_case != nil do c_error(c, cl.line, "match has more than one default")
 			default_case = cl
 			continue
 		}
@@ -4803,6 +4862,8 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 
 		type_bind_name := ""
 		type_bind_t: ^Type
+		union_bind_idx := -1
+		union_bind_t: ^Type
 		success := make([dynamic]int, context.temp_allocator)
 		for lab in cl.list {
 			c.line = lab.line
@@ -4831,6 +4892,27 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 				emit(c, .Load_Local, subj)
 				emit_glob(c, lab.sval, lab.bval, cap_slot, len(cl.names), lab.line)
 				append(&success, emit(c, .Jmp_True))
+			case .Enum_Sel:
+				if st.kind == .Union {
+					vi, found := union_variant_index(st, lab.name)
+					if !found {
+						c_error(c, lab.line, "union '%s' has no variant '%s'", st.name, lab.name)
+						break
+					}
+					if cl.name != "" {
+						if len(cl.list) != 1 do c_error(c, lab.line, "a union payload binding needs one variant per case")
+						union_bind_idx = vi
+						union_bind_t = st.union_variants[vi].payload
+					}
+					emit(c, .Load_Local, subj)
+					emit(c, .Union_Is, vi)
+					append(&success, emit(c, .Jmp_True))
+				} else {
+					emit(c, .Load_Local, subj)
+					expr_to(c, lab, st)
+					emit_compare(c, st, 0, lab.line)
+					append(&success, emit(c, .Jmp_True))
+				}
 			case .Range:
 				emit(c, .Load_Local, subj)
 				expr_to(c, lab.a, st)
@@ -4842,6 +4924,10 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 				append(&success, emit(c, .Jmp_True))
 				patch(c, skip, here(c))
 			case:
+				if st.kind == .Union {
+					c_error(c, lab.line, "union '%s' cases must name a variant, such as '.Move'", st.name)
+					break
+				}
 				emit(c, .Load_Local, subj)
 				expr_to(c, lab, st)
 				emit_compare(c, st, 0, lab.line)
@@ -4855,6 +4941,20 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 			emit(c, .Load_Local, subj)
 			emit(c, .Cast, type_bind_t.index)
 			emit(c, .Store_Local, bslot)
+		}
+		if cl.name != "" {
+			if st.kind != .Union {
+				c_error(c, cl.line, "payload binding is only valid for a union variant")
+			} else if union_bind_idx >= 0 && union_bind_t != nil {
+				if len(union_bind_t.fields) == 0 {
+					c_error(c, cl.line, "union variant '%s' has no payload to bind", st.union_variants[union_bind_idx].name)
+				} else {
+					bslot := declare_local(c, cl.name, union_bind_t, cl.line)
+					emit(c, .Load_Local, subj)
+					emit(c, .Union_Payload, union_bind_idx)
+					emit(c, .Store_Local, bslot)
+				}
+			}
 		}
 		if cl.b != nil {
 			expr_to(c, cl.b, prog.t_bool)
@@ -4876,7 +4976,7 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 	end_loop(c, end, end)
 	pop_scope(c) // releases the subject
 
-	// Exhaustive enum switch checking: `switch! (mode) { ... }`
+	// Exhaustive enum match checking: `match! (mode) { ... }`
 	if n.bval && st.kind == .Enum && default_case == nil {
 		covered := make(map[i64]bool, len(st.enum_vals), context.temp_allocator)
 		for cl in n.list {
@@ -4896,10 +4996,43 @@ compile_switch :: proc(c: ^Compiler, n: ^Node) {
 			if !covered[st.enum_vals[mi]] do append(&missing, mname)
 		}
 		if len(missing) > 0 {
-			c_error(c, n.line, "exhaustive switch! on enum '%s' is missing case(s): %s (add them or a 'default:')",
+			c_error(c, n.line, "exhaustive match! on enum '%s' is missing case(s): %s (add them or a 'default:')",
 				st.name, fmt.tprintf("%v", missing[:]))
 		}
+	} else if n.bval && st.kind == .Union && default_case == nil {
+		covered := make([]bool, len(st.union_variants), context.temp_allocator)
+		for cl in n.list {
+			if cl.bval || cl.b != nil do continue
+			for lab in cl.list {
+				if lab.kind != .Enum_Sel do continue
+				if vi, ok := union_variant_index(st, lab.name); ok {
+					covered[vi] = true
+					if len(st.union_variants[vi].payload.fields) > 0 && cl.name == "" {
+						c_error(c, cl.line, "exhaustive match! on payload variant '%s.%s' must bind its payload", st.name, lab.name)
+					}
+				}
+			}
+		}
+		missing := make([dynamic]string, context.temp_allocator)
+		for v, i in st.union_variants {
+			if !covered[i] do append(&missing, v.name)
+		}
+		if len(missing) > 0 {
+			c_error(c, n.line, "exhaustive match! on union '%s' is missing case(s): %s (add them or a 'default:')",
+				st.name, fmt.tprintf("%v", missing[:]))
+		}
+	} else if n.bval && default_case == nil && st.kind != .Enum && st.kind != .Union {
+		c_error(c, n.line, "match! requires an enum or union subject, got '%s'", type_name(st))
 	}
+}
+
+@(private)
+union_variant_index :: proc(t: ^Type, name: string) -> (int, bool) {
+	if t == nil || t.kind != .Union do return -1, false
+	for variant, i in t.union_variants {
+		if variant.name == name do return i, true
+	}
+	return -1, false
 }
 
 // --- maps -------------------------------------------------------------------------------

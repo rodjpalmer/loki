@@ -245,9 +245,20 @@ gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string
 			rough := clamp(f64(pbr.roughness_factor), 0, 1)
 			spec = (1.0 - rough) * 0.6
 			shine = 8.0 + (1.0 - rough) * 88.0
+			loki.struct_set(m, "pbr", loki.bool_value(true))
+			loki.struct_set(m, "roughness", loki.float_value(f64(rough)))
+			loki.struct_set(m, "metallic", loki.float_value(f64(clamp(pbr.metallic_factor, 0, 1))))
+			loki.struct_set(m, "ior", loki.float_value(1.5))
+			loki.struct_set(m, "clearcoat", loki.float_value(0))
+			loki.struct_set(m, "clearcoat_roughness", loki.float_value(0.08))
 			if pbr.base_color_texture.texture != nil && pbr.base_color_texture.texture.image_ != nil {
 				if tv, ok := load_gltf_image(vm, pbr.base_color_texture.texture.image_, base_dir, img_cache); ok {
 					loki.struct_set(m, "texture", tv)
+				}
+			}
+			if pbr.metallic_roughness_texture.texture != nil && pbr.metallic_roughness_texture.texture.image_ != nil {
+				if tv, ok := load_gltf_image(vm, pbr.metallic_roughness_texture.texture.image_, base_dir, img_cache); ok {
+					loki.struct_set(m, "orm_map", tv)
 				}
 			}
 		}
@@ -259,11 +270,17 @@ gltf_material_value :: proc(vm: ^loki.VM, mat: ^cgltf.material, base_dir: string
 				loki.struct_set(m, "bump", loki.float_value(f64(view.scale)))
 			}
 		}
+		if view := mat.occlusion_texture; view.texture != nil {
+			if tv, ok := load_gltf_image(vm, view.texture.image_, base_dir, img_cache); ok {
+				loki.struct_set(m, "ao_map", tv)
+			}
+		}
 		strength := max(mat.emissive_factor[0], mat.emissive_factor[1], mat.emissive_factor[2])
 		if view := mat.emissive_texture; view.texture != nil && strength > 0 {
 			if tv, ok := load_gltf_image(vm, view.texture.image_, base_dir, img_cache); ok {
 				loki.struct_set(m, "glow_map", tv)
 				loki.struct_set(m, "glow", loki.float_value(f64(strength)))
+				loki.struct_set(m, "emissive_map", tv)
 			}
 		}
 	}

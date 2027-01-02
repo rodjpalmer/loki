@@ -123,7 +123,7 @@ bool frame(float dt) {
 // The colour to draw with
 void ink(int c, int alpha = 255) { set_color(color.red(c), color.green(c), color.blue(c), alpha); }
 void sound(night.News what) {
-    switch! (what) {
+    match! (what) {
         case .Letter:  sfx.play(.Blip, 0.18, 0, n.speaker == "Mole" ? -9 : n.speaker == "Guard" ? -14 : -3);
         case .Seen:    sfx.play(.Hurt, 0.6); cam.hit(0.3);
         case .Lost:    sfx.play(.Deny, 0.4);

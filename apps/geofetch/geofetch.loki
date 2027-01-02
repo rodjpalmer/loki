@@ -61,7 +61,7 @@ Told! understand(string[] args) {
             if (i >= args.len) return error(.Invalid, a + " needs something after it");
             value = args[i];
         }
-        switch (a) {
+        match (a) {
             case "--size": t.order.size = parse_float(value) catch return error(.Invalid, "--size is a number of kilometres, not " + value);
             case "--name": t.order.name = value;
             case "--out": t.order.folder = value; t.order.outside = true;

@@ -693,6 +693,9 @@ execute :: proc(vm: ^VM, entry: ^Func, argc: int, closure: ^Func_Obj = nil) -> b
 		case .Make_Struct:
 			if !op_make_struct(vm, prog, stack, sp, ins) do return unwind(vm, base_sp, start_fc)
 
+		case .Make_Union, .Union_Is, .Union_Payload:
+			if !vm_op(vm, fr.base, ins) do return unwind(vm, base_sp, start_fc)
+
 		case .Init_Check:
 			if vm.inited[ins.a] {
 				fr.ip = int(ins.b)
@@ -1081,6 +1084,27 @@ vm_op :: proc(vm: ^VM, frame: int, ins: Instr) -> bool #no_bounds_check {
 		return op_concat(vm, prog, stack, sp, ins)
 	case .Make_Struct:
 		return op_make_struct(vm, prog, stack, sp, ins)
+	case .Make_Union:
+		u := prog.types[ins.a]
+		payload := stack[sp - 1]
+		so := new_struct(u)
+		so.fields[0] = val_int(i64(ins.b))
+		so.fields[1] = payload
+		stack[sp - 1] = val_obj(.Struct, &so.hdr)
+	case .Union_Is:
+		v := stack[sp - 1]
+		stack[sp - 1] = val_bool(v.kind == .Struct && (^Struct_Obj)(v.obj).type.kind == .Union && (^Struct_Obj)(v.obj).fields[0].i == i64(ins.a))
+		release(v)
+	case .Union_Payload:
+		v := stack[sp - 1]
+		if v.kind != .Struct || (^Struct_Obj)(v.obj).type.kind != .Union || (^Struct_Obj)(v.obj).fields[0].i != i64(ins.a) {
+			vm_raise(vm, "union payload binding does not match the active variant")
+			return false
+		}
+		payload := (^Struct_Obj)(v.obj).fields[1]
+		retain(payload)
+		stack[sp - 1] = payload
+		release(v)
 	case .Slice_Push:
 		return op_slice_push(vm, prog, stack, sp, ins)
 	case .Map_Get:

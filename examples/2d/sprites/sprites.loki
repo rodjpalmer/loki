@@ -39,7 +39,7 @@ bool! fill() {
     calls = [];
     across = size > 24 ? 10 : size > 16 ? 14 : 20;
     int down = size > 24 ? 5 : size > 16 ? 7 : 10;
-    switch! (page) {
+    match! (page) {
         case .Monsters:
             for (int i : first..first + across * down) show(sprites.monster(i, size), format("sprites.monster({}, {})", i, size));
         case .Ships:
@@ -97,7 +97,7 @@ bool! frame(float dt) {
         if (ev.type != .KeyDown) continue;
         changed = true;
         int step = [100, 100, 8, 5][int(page)];
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .Space, .Right: first += step;
             case .Left: first = imax(first - step, 0);

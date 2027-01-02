@@ -127,8 +127,8 @@ For everything in the kit:
 - [ ] `async` and `await`, in the [notes](#async).
 - [ ] Named arguments.
 - [ ] Labeled `break` and `continue`, and `do { ... } while`.
-- [ ] `switch` and `if` as expressions.
-- [ ] Tagged unions, enums with data: `Idle`, `Move(float x, float y)`, `Attack(int target)`.
+- [ ] `match` and `if` as expressions.
+- [ ] Tagged unions plus a full rename of dispatch: `switch`/`switch!` become `match`/`match!`. Proposed design and migration are in [Tagged unions and `match`](#tagged-unions-and-match).
 - [ ] Tuples / anonymous value structs (`(int, bool)` + destructuring), in the [notes](#tuples).
 - [ ] Perhaps: extension methods, so that `w.wander(0.1)` finds a free function with `Walker this` that is in no field. They got messy in C#: it is hard to see where a method comes from, and a method added to a class silently wins over them.
 - [ ] Doc comments (`///`), for hover text and generated API pages.
@@ -324,7 +324,7 @@ Done: `loki:vector` with its SVG reader, and `std:ui/vector_ui`. See [the page](
 
 ## Standard library modernization
 
-Audit of all 44 `std/` modules against Loki's newer core language features (`switch!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `switch`, and comprehensions). It is done but for two small things, and the examples and apps have had the same pass. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
+Audit of all 44 `std/` modules against Loki's newer core language features (`match!`, `type_of(Enum).values`, `Iter<T>`/`TryIter<T>`/`yield`, `signature`, value `struct`s + `with { ... }` + 8-byte inline POD map keys, `is T x`, `defer`, multi-case `match`, and comprehensions). It is done but for two small things, and the examples and apps have had the same pass. Nobody outside of this repository uses `std` yet, so a change may break an API if it updates every caller in `apps`, `examples`, `std` and `bench`.
 
 #### When the file is open anyway
 
@@ -353,6 +353,27 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`swi
 
 # Notes
 
+## PBR 3D materials
+
+Done (`sdl:g3d`, `std:art/shiny`, glTF 2.0 loading, `loki/sdl3/shaders/surface.frag`, `bench/tests/pbr.loki`, `examples/3d/pbr/pbr.loki`):
+
+- Opt-in `pbr` materials preserve every existing legacy and old-school `g3d.Material` default.
+- `mapped_pbr(albedo, orm, normal, ao, height, emissive)` exposes a modern GGX surface path.
+- The surface shader reads ORM (AO/roughness/metallic), normal, optional AO, height and emissive maps.
+- Direct sun/point-light GGX, IBL-style environment reflection, clearcoat, emissive and ACES tone mapping are available only to PBR materials.
+- glTF 2.0 base colour, metallic/roughness factors and textures, normal maps, occlusion maps and emissive maps feed PBR fields.
+- Legacy 2D textures, old-school 3D materials, nearest filtering and posterization remain unchanged.
+- Added nullable PBR companion maps to `loki:texture.Maps` and `sdl:textures.Maps`.
+- Added realistic/PBR recipe alternatives: `real_stone`, `real_bricks`, `real_wood`, `real_metal`, `real_fabric`, `real_soil`, `real_concrete`, `real_marble`, `real_plaster`, and `real_forest_floor`.
+- Added `P` mode switching and PBR map previews to `examples/2d/shiny/shiny.loki`.
+
+Next:
+
+- [ ] Generate physically distinct ORM, independent AO and height/emissive pixels from `loki:texture` recipe fields rather than companion-map fallbacks.
+- [ ] Add displacement/tessellation or view-space parallax for `height_map`.
+- [ ] Add PBR-specific IBL panorama prefiltering and split-sum environment mip levels.
+- [ ] Add SSAO/GTAO, TAA and optional subsurface/anisotropy/cloth/sheen extensions.
+
 ## `std:3d/rig`
 
 Done (`std/3d/rig.loki`, `g3d.draw_matrix` / `g3d.draw_model_matrix`, `bench/tests/rig.loki`, `examples/3d/rig/rig.loki`):
@@ -360,6 +381,127 @@ Done (`std/3d/rig.loki`, `g3d.draw_matrix` / `g3d.draw_model_matrix`, `bench/tes
 - `Quat`, column-major `Mat4` (`float[16]`), `Pose`, `Bone`, `Rig` with zero-alloc world matrix slices and `part_matrix` for stiff parts.
 - Analytical 2-bone IK (`solve_ik_2bone`, `plant_foot`), `look_at`/`look_at_chain`, volume-preserving `squash_stretch`, `breathe`, and `apply_recoil`.
 - Body-plan presets & procedural gaits: `humanoid`, `quadruped` (Walk/Trot/Gallop), `avian` (flap/glide), `serpent` (fish/snake wave), and `insect` (alternating tripod gait). Unblocks `std:life/fauna`.
+
+## Tagged unions and `match`
+
+This replaces ordinary dispatch and exhaustive enum dispatch with one keyword family. It does not add `match` as a second syntax parallel to `switch`; `switch` and `switch!` stop being Loki keywords and are renamed repository-wide.
+
+- Ordinary `match (value) { ... }`:
+
+```loki
+match (kind) {
+    case .Idle:
+        stop();
+    case .Move:
+        walk();
+    case .Attack:
+        strike();
+}
+```
+
+- Exhaustive `match! (value) { ... }`:
+
+```loki
+match! (action) {
+    case .Idle:
+        stop();
+    case .Move p:
+        move(p.x, p.y);
+    case .Attack p:
+        hit(p.target);
+}
+```
+
+`match!` is exhaustive for enums and tagged unions. Adding a variant is a compile-time failure until every exhaustive match is updated. Ordinary `match` may omit cases and may remain an expression or statement by the existing expression design.
+
+Enums keep their existing meaning and behavior: numeric member values, descriptions, and enum reflection such as `.values` remain unchanged. Use enums for named values; use unions for closed alternatives that may carry payloads. Union cases do not need enum-style descriptions or numeric values, and unions impose no built-in display-metadata scheme. A consumer that needs particular metadata defines an interface with the appropriate hooks; payload classes or structs can satisfy that interface as needed. Metadata is therefore chosen by the consumer and the payload types, not prescribed by the union.
+
+### Union syntax
+
+```loki
+union Action {
+    Idle,
+    Move(float x, float y),
+    Attack(int target),
+}
+```
+
+This is a tagged value type whose cases may be empty or carry typed payloads. It should remain a value type unless a payload is a heap-owned type, with variant and payload layout decided at compile time.
+
+Construction candidates:
+
+```loki
+Action.Move{.x = 3.0, .y = -1.0}
+Action.Attack{.target = 42}
+Action.Idle{}
+```
+
+Payload binding in `case` is proposed to use a named variant struct:
+
+```loki
+case .Move p:
+case .Attack p:
+```
+
+If a variant has no payload, `case .Idle:` remains enough. The syntax checker should reject payload binding for payload-free variants and missing bindings for payload-bearing variants in exhaustive `match!`.
+
+Payload names and variant names are never inferred by runtime reflection. A payload is only accessible after the compiler proves the current variant, not through an unchecked `Move.p` field access.
+
+### Representation
+
+- Add a tagged-union type in `loki/value.odin`, `loki/type.odin`/the compiler type table, reflection, serialization and runtime type information.
+- Store the variant tag first and a compact value payload in an inline POD layout where the payload fits, following existing struct packing rules.
+- Heap-owned payloads are reference-counted normally. Slices and strings inside variants remain slices with existing lifetime rules.
+- No union method dispatch or virtual table is implied.
+- A union can contain structs and may be recursive only through a class or an already-supported indirection, avoiding accidental infinite inline layouts.
+- `match!` should preserve definite value/type narrowing for payload access. Ordinary `match` uses the same narrowing within each case.
+- `is T x` remains useful for interfaces and can also test union variants if the existing design supports it.
+- `union` should have no implicit conversion to a payload or to `Any`. A caller must match it explicitly.
+
+### Runtime and backends
+
+- One union tag and a payload slot, rather than a heap `class` for every instance.
+- Numeric-only union cases remain JIT-compatible where the layout is fixed and the active payload is statically narrow.
+- Heap payload reference counts and deallocation are integrated with Loki's existing refcount/Cycle Collector.
+- `loki-tp` lowers unions to tagged Odin structs or generated discriminated structs; match arms lower to Odin `switch`.
+- `.lasm`, bytecode, reflection, JSON/MessagePack, `loki:vm`, debugger and disassembly expose the variant tag and typed payload.
+- Add `union`/`variant` information to hover, diagnostics and the language server once available.
+
+### Full `match`/`match!` rename
+
+The implementation is a rename, not an alias period:
+
+- Rename lexer and parser tokens for `switch` and `switch!` to `match` and `match!`.
+- Rename AST switch nodes to match nodes.
+- Rename compiler diagnostics, formatter internals and code folding to match terminology.
+- Rename all `switch`/`switch!` uses in Loki source, std, examples, apps, bench, docs, tools and tests.
+- Update syntax highlighting and snippets in `tools/vscode-loki`.
+- Remove `switch` and `switch!` from the grammar and reserved-keyword set. There is no compatibility alias unless a later migration mode is explicitly proposed.
+- Update `handover.md`, README language examples, API docs and `-format` tests.
+- Update every test that counts or disassembles switch opcodes/AST names.
+
+### Weapon-system migration
+
+The first migration target is [std/3d/shooter3d.loki](std/3d/shooter3d.loki) and [std/3d/weapons.loki](std/3d/weapons.loki):
+
+- Replace `VisualKind` enum dispatch with a tagged union for projectile visual payloads.
+- Replace `w.name` string checks in thrown-projectile rendering with a `ThrownKind` union:
+  `SlingStone`, `Spear`, `Javelin`, `ThrowingAxe`, `Boomerang`, `WarHammer`.
+- Replace `WeaponView` string/name/model inference with a tagged union:
+  `Primitive(Part[] parts)`, `SDF(SDFModel model)`, `CSG(CSGModel model)`, `Custom(CustomDraw draw)`.
+- Replace render switches for rocket, glob, shard, bolt, sphere, ring and thrown projectiles with exhaustive `match!`.
+- Preserve compatibility only through source migration and the public catalog API; do not add runtime `switch` aliases.
+
+### Tests
+
+- Parser/formatter tests for ordinary and exhaustive match.
+- Enum match and `match!` exhaustiveness tests, including preservation of existing enum values and descriptions.
+- Union construction, payload narrowing and payload binding tests.
+- Inline-layout, heap payload, nested union and recursive-layout rejection tests.
+- Reflection, JSON/MessagePack, disassembly and `loki-tp` round trips.
+- VS Code highlighting/snippet/format checks.
+- Repository-wide grep proving no `switch` or `switch!` syntax remains.
+- Shooter tests proving every projectile visual and every weapon view variant is exhaustive.
 
 ## Async
 

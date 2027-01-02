@@ -179,10 +179,10 @@
     ],
     "description": "Handle a T! result with catch (e)"
   },
-  "switch": {
-    "prefix": "switch",
+  "match": {
+    "prefix": "match",
     "body": [
-      "switch (${1:value}) {",
+      "match (${1:value}) {",
       "\tcase ${2:1}:",
       "\t\t$0",
       "\tdefault:",
@@ -191,32 +191,32 @@
     ],
     "description": "Switch (no fallthrough)"
   },
-  "switch-exhaustive": {
-    "prefix": "switch!",
+  "match-exhaustive": {
+    "prefix": "match!",
     "body": [
-      "switch! (${1:enum_value}) {",
+      "match! (${1:enum_value}) {",
       "\tcase .${2:First}:",
       "\t\t$0",
       "}"
     ],
-    "description": "Exhaustive enum switch"
+    "description": "Exhaustive enum match"
   },
-  "switch-type": {
+  "match-type": {
     "prefix": "typeswitch",
     "body": [
-      "switch (${1:value}) {",
+      "match (${1:value}) {",
       "\tcase ${2:Type} ${3:v}:",
       "\t\t$0",
       "\tdefault:",
       "\t\t",
       "}"
     ],
-    "description": "Type switch over an interface or Any"
+    "description": "Type match over an interface or Any"
   },
-  "switch-like": {
+  "match-like": {
     "prefix": "switchlike",
     "body": [
-      "switch (${1:line}) {",
+      "match (${1:line}) {",
       "\tcase \"${2:quit}\":",
       "\t\t$3",
       "\tcase like \"${4:go *}\" (${5:dir}):",
@@ -756,7 +756,7 @@
       "scene.Menu ${1:menu} = scene.menu(font.face(${2:26}));",
       "${1:menu}.add(\"play\", \"Play\");",
       "${1:menu}.range(\"music\", \"Music\", 8, 0, 10);",
-      "switch (${1:menu}.update(dt)) {",
+      "match (${1:menu}.update(dt)) {",
       "    case \"play\": $0",
       "}"
     ],

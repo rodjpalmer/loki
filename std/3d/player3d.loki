@@ -343,7 +343,7 @@ class Walker {
         look_at_water(dt);
         bool was_ground = on_ground;
         float height_before = pos.y;
-        switch! (gait) {
+        match! (gait) {
             case .Swim:    step_swim(keys, dt);
             case .Climb:   step_climb(dt);
             case .Dash, .Dodge: step_burst(dt);

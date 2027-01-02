@@ -87,7 +87,7 @@ enum Kind { Clear, Cloudy, Overcast, Foggy, Rain, Storm, Snow, Sandstorm, Ash }
 struct Mood { float clouds, dark, fog, rain, snow, dust, ash, wind, storm; }
 
 Mood mood_of(Kind k) {
-    switch! (k) {
+    match! (k) {
         case .Clear:     return Mood{.clouds = 0.14, .wind = 0.25};
         case .Cloudy:    return Mood{.clouds = 0.62, .dark = 0.2, .fog = 0.05, .wind = 0.4};
         case .Overcast:  return Mood{.clouds = 0.95, .dark = 0.45, .fog = 0.12, .wind = 0.4};

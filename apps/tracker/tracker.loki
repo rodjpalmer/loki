@@ -90,7 +90,7 @@ void audition_track(int tr, int midi_note) {
 
 // 2-octave classic tracker keyboard (returns semitone offset 0..23, or -1)
 int piano_offset(Key k) {
-    switch (k) {
+    match (k) {
         // Lower octave: Z S X D C V G B H N J M
         case .Z: return 0;  case .S: return 1;  case .X: return 2;  case .D: return 3;
         case .C: return 4;  case .V: return 5;  case .G: return 6;  case .B: return 7;
@@ -104,7 +104,7 @@ int piano_offset(Key k) {
 }
 
 int key_digit(Key k) {
-    switch (k) {
+    match (k) {
         case .Num0: return 0; case .Num1: return 1; case .Num2: return 2; case .Num3: return 3;
         case .Num4: return 4; case .Num5: return 5; case .Num6: return 6; case .Num7: return 7;
         case .Num8: return 8; case .Num9: return 9;
@@ -139,7 +139,7 @@ void tick() {
 void handle_drag(float mx) {
     // The sliders of a track in the Presets tab, x: INSP_X+96 .. INSP_X+366
     float t = clamp((mx - float(INSP_X + 96)) / 270.0, 0.0, 1.0);
-    switch! (drag_kind) {
+    match! (drag_kind) {
         case .None: ;
         case .Volume:   model.set_track_volume(cur_trk, t);
         case .Pan:      model.set_track_pan(cur_trk, t * 2.0 - 1.0);
@@ -396,13 +396,13 @@ void handle_key_down(Key k) {
     bool shift = key_down(.LShift) || key_down(.RShift);
 
     // The digits of a number are typed one after the other, and moving away forgets the first
-    switch (k) {
+    match (k) {
         case .Up, .Down, .Left, .Right, .PageUp, .PageDown, .Home, .End, .Delete, .Backspace: digit_hi = -1;
     }
     int bar = cur_row / model.ROWS_PER_BAR;
     int bar_row = bar * model.ROWS_PER_BAR;
 
-    switch (k) {
+    match (k) {
         case .Space:
             if (model.playing) model.stop_play(); else model.start_play(shift ? 0 : bar_row);
             return;
@@ -444,7 +444,7 @@ void handle_key_down(Key k) {
 
         // Clear cell or sub-column
         case .Delete, .Backspace:
-            switch! (cur_sub) {
+            match! (cur_sub) {
                 case .Note: cells()[here()] = model.empty();
                 case .Inst: cells()[here()].inst = -1;
                 case .Vol:  cells()[here()].vel = 0;
@@ -459,7 +459,7 @@ void handle_key_down(Key k) {
     if (edit_mode && cur_sub != .Note) {
         if (cur_sub == .Cmd) {
             model.Cmd cmd = .None;
-            switch (k) {
+            match (k) {
                 case .A: cmd = .Arp;
                 case .S: cmd = .Slide;
                 case .T: cmd = .Throttle;
@@ -473,7 +473,7 @@ void handle_key_down(Key k) {
             if (digit_hi < 0) { digit_hi = d; return; }
             int num = digit_hi * 10 + d;
             digit_hi = -1;
-            switch (cur_sub) {
+            match (cur_sub) {
                 case .Inst: cells()[here()].inst = fx_panel.clamp_int(num, 0, presets.preset_count() - 1);
                 case .Vol:  cells()[here()].vel = fx_panel.clamp_int(num, 1, 99);
                 case .Cmd:  cells()[here()].val = num;
@@ -522,7 +522,7 @@ void draw_slider(float x, float y, float w, float h, string name, float norm, st
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .KeyDown:
                 if (ev.key == .Escape) return false;

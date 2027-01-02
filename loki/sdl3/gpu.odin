@@ -145,18 +145,28 @@ Texture! chunk(texture.Recipe r, int cx, int cy, int size) {
     return t;
 }
 // For g3d.mapped(): the light and shadow come from the shaders. The same recipe as tile().
-class Maps { Texture color, normal, glow; }
+class Maps { Texture color, normal, glow, orm, ao, height, emissive; }
 Maps! maps(texture.Recipe r, int size) { return try maps_of(texture.tile_maps(r, size), true); }
+Maps! pbr_maps(texture.Recipe r, int size) { return try maps_of(texture.tile_maps(r, size), true); }
 // Pictures made before, perhaps by a worker. repeats: false for chunks.
 Maps! maps_of(texture.Maps m, bool repeats) {
-    Maps out = Maps{ .color = try of(m.color), .normal = try of(m.normal), .glow = try of(m.glow) };
-    for (Texture t : [out.color, out.normal, out.glow]) {
+    Maps out = Maps{
+        .color = try of(m.color), .normal = try of(m.normal), .glow = try of(m.glow),
+        .orm = m.orm == null ? null : try of(m.orm),
+        .ao = m.ao == null ? null : try of(m.ao),
+        .height = m.height == null ? null : try of(m.height),
+        .emissive = m.emissive == null ? null : try of(m.emissive),
+    };
+    for (Texture t : [out.color, out.normal, out.glow, out.orm, out.ao, out.height, out.emissive]) {
+        if (t == null) continue;
         repeat_texture(t, repeats);
         try mipmap_texture(t);
     }
     return out;
 }
-void free_maps(Maps m) { free_texture(m.color); free_texture(m.normal); free_texture(m.glow); }
+void free_maps(Maps m) {
+    for (Texture t : [m.color, m.normal, m.glow, m.orm, m.ao, m.height, m.emissive]) if (t != null) free_texture(t);
+}
 
 // A picture made before, perhaps by a worker.
 Texture! of(texture.Image i) { return try texture_from_bytes(i.rgba, i.w, i.h); }

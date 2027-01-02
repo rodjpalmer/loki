@@ -106,7 +106,7 @@ string grows(Species s) {
 // GBIF has no class for bony fish: these are their common orders, and that of all sharks and rays
 const string FISH = "taxonKey=1313&taxonKey=1153&taxonKey=587&taxonKey=772&taxonKey=588&taxonKey=1067&taxonKey=590&taxonKey=773&taxonKey=538&taxonKey=708&taxonKey=495&taxonKey=548&taxonKey=549&taxonKey=499&taxonKey=121";
 string moves(Species s) {
-    switch (s.classKey) {
+    match (s.classKey) {
         case 212: return "bird";
         case 359: return "mammal";
         case 131: return "amphibian";

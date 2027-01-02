@@ -26,7 +26,7 @@ LAYOUT_RULES :: Token_Rules{
 	keywords       = {
 		"class", "struct", "interface", "null", "extern", "if", "else", "catch", "while", "for", "return", "break",
 		"continue", "true", "false", "auto", "this", "is", "make", "enum", "map", "fn", "typedef", "spawn", "import",
-		"try", "const", "defer", "yield", "switch", "case", "default",
+		"try", "const", "defer", "yield", "match", "case", "default",
 	},
 	symbols        = {
 		"==", "!=", "<=", ">=", "<<", ">>", "&&", "||", "+=", "-=", "*=", "/=", "%=", "++", "--", "->", "=>", "|>",
@@ -241,7 +241,7 @@ find_roles :: proc(toks: []Piece) {
 		case "~":
 			t.role = .Prefix
 		case "!":
-			t.role = .Postfix if (value || p != nil && is_key(p, "switch")) && t.gap == 0 && !t.first else .Prefix
+			t.role = .Postfix if (value || p != nil && is_key(p, "match")) && t.gap == 0 && !t.first else .Prefix
 		case "++", "--":
 			t.role = .Postfix if value && t.gap == 0 && !t.first else .Prefix
 		case "<":
@@ -389,11 +389,11 @@ space_before :: proc(toks: []Piece, i: int) -> int {
 	}
 	if t.role == .Binary do return 1
 
-	if is_sign(p, "!") && i > 1 && is_key(&toks[i - 2], "switch") do return 1
+	if is_sign(p, "!") && i > 1 && is_key(&toks[i - 2], "match") do return 1
 	control := false // a word that a ( or a [ doesn't belong to
 	if p.kind == .Keyword {
 		switch p.text {
-		case "if", "while", "for", "switch", "return", "else", "case", "try", "defer", "yield", "catch", "is", "const": control = true
+		case "if", "while", "for", "match", "return", "else", "case", "try", "defer", "yield", "catch", "is", "const": control = true
 		}
 	}
 	if t.kind == .Symbol {
@@ -437,7 +437,7 @@ Level :: struct {
 	hangs:      bool, // nothing but a comment is behind it on its line
 	base, was:  int,  // the indent of its line: now, and as it was
 	stmt, sorg: int,  // the same of the line where the statement or element in it began
-	cases:      bool, // the { of a switch with cases
+	cases:      bool, // the { of a match with cases
 	case_was:   int,
 	case_now:   int,
 	case_body:  int,  // the column of what is behind the colon on its line, or -1

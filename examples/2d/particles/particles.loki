@@ -62,7 +62,7 @@ bool frame(float dt) {
             else fx.burst(particles2d.Kind(chosen), p);
         }
         if (ev.type != .KeyDown) continue;
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .Right:  choose(chosen + 1);
             case .Left:   choose(chosen - 1);

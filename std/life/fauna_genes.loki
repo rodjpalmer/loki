@@ -160,7 +160,7 @@ int resolve_plan_id(int raw_plan) {
 }
 
 fauna.BodyPlan plan_enum_from_id(int id) {
-    switch (resolve_plan_id(id)) {
+    match (resolve_plan_id(id)) {
         case 0: return fauna.BodyPlan.Quadruped;
         case 1: return fauna.BodyPlan.Avian;
         case 2: return fauna.BodyPlan.Aquatic;
@@ -172,7 +172,7 @@ fauna.BodyPlan plan_enum_from_id(int id) {
 }
 
 fauna.SurfaceKind default_surface_for_plan(int plan_id) {
-    switch (resolve_plan_id(plan_id)) {
+    match (resolve_plan_id(plan_id)) {
         case 0: return fauna.SurfaceKind.Fur;
         case 1: return fauna.SurfaceKind.Feathers;
         case 2: return fauna.SurfaceKind.FishScales;
@@ -186,7 +186,7 @@ fauna.SurfaceKind default_surface_for_plan(int plan_id) {
 int resolve_surface_id(int raw_surface, int plan_id) {
     if (raw_surface == 9 && resolve_plan_id(plan_id) == 0) return 9; // wool
     if (raw_surface >= 5 && raw_surface <= 9) {
-        switch (resolve_plan_id(plan_id)) {
+        match (resolve_plan_id(plan_id)) {
             case 0: return 0;
             case 1: return 1;
             case 2: return 2;
@@ -200,7 +200,7 @@ int resolve_surface_id(int raw_surface, int plan_id) {
 }
 
 fauna.SurfaceKind surface_kind_from_id(int id) {
-    switch (id) {
+    match (id) {
         case 0: return fauna.SurfaceKind.Fur;
         case 1: return fauna.SurfaceKind.Feathers;
         case 2: return fauna.SurfaceKind.FishScales;
@@ -271,7 +271,7 @@ fauna.Pattern pattern_from_gene(int raw) {
 }
 
 color.Color belly_from_gene(int tone, color.Color primary) {
-    switch (tone & 7) {
+    match (tone & 7) {
         case 0: return primary.scaled(0.72);
         case 1: return primary.mix(color.rgb(228, 224, 214), 0.35);
         case 2: return color.rgb(206, 184, 146);
@@ -315,7 +315,7 @@ int eye_to_gene(color.Color eye) {
 }
 
 int leg_pairs_from_gene(int raw) {
-    switch (raw & 3) {
+    match (raw & 3) {
         case 0: return 3;
         case 1: return 3;
         case 2: return 4;
@@ -331,7 +331,7 @@ int leg_pairs_to_gene(int pairs) {
 }
 
 int spine_segs_from_gene(int raw) {
-    switch (raw & 3) {
+    match (raw & 3) {
         case 0: return 6;
         case 1: return 8;
         case 2: return 10;
@@ -356,7 +356,7 @@ const float[] EFFECT_COVERS = [0.18, 0.32, 0.48, 0.68];
 fauna.Behavior behavior_from_gene(int raw, int plan_id) {
     int plan = resolve_plan_id(plan_id);
     if (plan == 2) return fauna.Behavior.Swim;
-    switch (raw) {
+    match (raw) {
         case 0: return fauna.Behavior.Graze;
         case 1: return fauna.Behavior.Wander;
         case 4: if (plan == 1) return fauna.Behavior.Perch;
@@ -516,7 +516,7 @@ fauna.Spec to_spec(Genome g, int lod = 0, string name = "") {
     spec.tail_len = m.tail * tl;
     spec.tail_radius = m.tail_radius * sc * tt;
     spec.leg_thickness = m.leg * sc * lt;
-    switch (plan_id) {
+    match (plan_id) {
         case 0: // Quadruped
             spec.neck_len = 1.00 * nr;
             spec.ears = ear_from_gene(b.ears);
@@ -585,7 +585,7 @@ Genome from_spec(fauna.Spec spec) {
     // Legs, or what a plan has in their place
     float limb = times(spec.height, m.height * sc);
     int asym = 3;
-    switch (plan_id) {
+    match (plan_id) {
         case 0, 3:
             float front = times(spec.front_leg_scale, 1.0);
             float hind = times(spec.hind_leg_scale, 1.0);
@@ -643,7 +643,7 @@ Genome from_spec(fauna.Spec spec) {
     genes.ColourGenes third = genes.colour_genes(spec.accent, 15);
 
     int surf_id = 0;
-    switch (spec.surface) {
+    match (spec.surface) {
         case fauna.SurfaceKind.Fur:         surf_id = 0;
         case fauna.SurfaceKind.Feathers:    surf_id = 1;
         case fauna.SurfaceKind.FishScales:  surf_id = 2;
@@ -739,7 +739,7 @@ Genome preset(string name) {
     string k = lower(name);
     Genome g = from_spec(fauna.spec_by_name(k, 1, 0));
     u64 bh = g.behavior;
-    switch (k) {
+    match (k) {
         case "wolf":      bh = make_beh(1, 11, 11, 12, 10, 13, 6, 12, 12, 11, 2, 3, 0, 2, 5, 2, 2, 1);
         case "deer":      bh = make_beh(0, 12, 12, 3, 6, 12, 7, 11, 14, 1, 0, 3, 0, 2, 5, 3, 4, 2);
         case "bear":      bh = make_beh(1, 8, 6, 14, 9, 3, 12, 10, 9, 13, 1, 1, 0, 2, 2, 2, 0, 3);
@@ -843,7 +843,7 @@ float bump_strength(Genome g) {
 }
 
 texture.Recipe base_surface_recipe(int surf_id, int seed, color.Color primary) {
-    switch (surf_id) {
+    match (surf_id) {
         case 0:  return shiny.fur(seed);
         case 1:  return shiny.feathers(seed);
         case 2:  return shiny.fish_scales(seed);

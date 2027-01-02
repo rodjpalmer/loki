@@ -4,7 +4,7 @@ interface Scaled { float area(); float times(float by = 2, int more = 0); }
 struct Circle { float r;    float area() { return 3.0 * r * r; } }
 class Rect    { float w, h; float area() { return w * h; } float times(float by = 100, int more = 100) { return w * h * by + more; } }
 string name(Any x) {
-    switch (x) {
+    match (x) {
         case Circle c: return "circle";
         case Rect r:   return "rect";
         default:       return "other";

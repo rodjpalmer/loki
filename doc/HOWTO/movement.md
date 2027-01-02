@@ -118,7 +118,7 @@ float health = 100;
 
 void react(player3d.Walker hero) {
     for (player3d.Event e : hero.events) {
-        switch (e.what) {
+        match (e.what) {
             case .Step: print("a footstep");
             case .Land: print("dust", e.force);
             case .Hurt: health -= e.force * 3;

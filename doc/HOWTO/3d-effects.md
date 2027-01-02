@@ -59,6 +59,40 @@ bool frame(float dt) {
 - `tile` paints light and shadow into the picture; `maps` leaves them to the lights of the scene.
 - `bump` on the material makes the bumps stronger or flatter, and `glow` the light.
 - A material with `glow` but no `glow_map` shines all over, in its own colour. That makes neon tubes.
+
+## Modern PBR Materials
+
+The default material and shader remain compatible with 2D and old-school 3D games.
+Modern models can opt in to GGX metal-roughness lighting:
+
+```c
+import "sdl:textures";
+import "sdl:g3d";
+
+textures.Maps albedo = try textures.maps(shiny.brushed_metal(), 512);
+Texture orm = try textures.of(texture.Image{ ... });
+g3d.Material metal = g3d.mapped_pbr(
+    albedo.color,
+    orm,
+    albedo.normal
+) with {
+    .roughness = 0.28,
+    .metallic = 0.95,
+};
+```
+
+For the PBR constructor:
+
+- `albedo` is the base colour texture.
+- `orm` stores ambient occlusion in R, roughness in G and metallic in B.
+- `normal`, `ao`, `height` and `emissive` are optional.
+- `roughness`, `metallic`, `ior`, `clearcoat` and `clearcoat_roughness`
+  override the material factors.
+
+Legacy materials continue to use the existing specular/shininess approximation.
+PBR materials use a GGX direct-light surface, environment reflections, AO,
+emissive maps and ACES filmic tone mapping. Pixel/nearest sampling and
+posterization remain albedo-style choices and do not change the legacy renderer.
 - Glow doesn't light other things. Put a `point_light` where the light should fall on them.
 - Pictures from files work too: `g3d.mapped(try load_texture("wall.png"), try load_texture("wall_normal.png"))`. Green has to point up, as in glTF.
 

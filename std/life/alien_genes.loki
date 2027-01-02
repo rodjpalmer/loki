@@ -137,7 +137,7 @@ int resolve_plan(int raw) {
 }
 
 string plan_name(int plan_id) {
-    switch (resolve_plan(plan_id)) {
+    match (resolve_plan(plan_id)) {
         case 0: return "grey";
         case 1: return "saurian";
         case 2: return "beast";
@@ -424,7 +424,7 @@ Genome preset(string name) {
     string k = lower(name);
     Genome g = from_spec(alien.spec_by_name(k, 1, 0));
     u64 bh = g.behavior;
-    switch (k) {
+    match (k) {
         case "grey":     bh = make_beh(1, 6, 7, 6, 7, 5, 7, 7, 8, 3, 6, 1, 3, 4, 6, 6, 3, 2);
         case "watcher":  bh = make_beh(3, 9, 9, 10, 9, 4, 6, 8, 10, 5, 6, 2, 3, 6, 6, 6, 5, 4);
         case "saurian":  bh = make_beh(3, 8, 8, 11, 7, 7, 6, 9, 8, 9, 1, 1, 4, 2, 2, 0, 2, 5);
@@ -515,7 +515,7 @@ string color_word(color.Color c) {
 }
 
 string temperament_name(Temper t) {
-    switch (t) {
+    match (t) {
         case .Docile: return "docile";
         case .Calm:   return "calm";
         case .Wary:   return "wary";
@@ -527,7 +527,7 @@ string temperament_name(Temper t) {
 }
 
 string role_name(Role r) {
-    switch (r) {
+    match (r) {
         case .Grazer:    return "grazer";
         case .Predator:  return "predator";
         case .Scavenger: return "scavenger";

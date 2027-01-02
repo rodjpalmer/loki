@@ -50,7 +50,7 @@ void flatten(string key, Any v, string topic, int ts) {
     if (v == null) { add(topic, ts, key, "null", "", "null"); return; }
 
     TypeKind kind = type_of(v).kind;
-    switch (kind) {
+    match (kind) {
         case .Map:
             Any[] keys = keys_of(v);
             for (int i, Any item : items_of(v)) flatten(key == "" ? string(keys[i]) : key + "." + string(keys[i]), item, topic, ts);
@@ -59,7 +59,7 @@ void flatten(string key, Any v, string topic, int ts) {
         default:
             string type = "other";
             float number = 0;
-            switch (kind) {
+            match (kind) {
                 case .Int, .Enum, .Rune: type = "int"; number = int(v);
                 case .Float:             type = "float"; number = float(v);
                 case .Bool:              type = "bool"; number = bool(v) ? 1 : 0;

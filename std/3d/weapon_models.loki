@@ -4,7 +4,7 @@
 // This registry gives callers and tests a stable, data-oriented model identity.
 
 string family_of(string name) {
-    switch (name) {
+    match (name) {
         case "bow": return "sdf_bow";
         case "crossbow": return "crossbow";
         case "sling": return "sling";

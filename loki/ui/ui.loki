@@ -479,7 +479,7 @@ class DrawBuffer {
 
     void replay(Renderer target) {
         for (DrawCmd cmd : this.cmds) {
-            switch (cmd.op) {
+            match (cmd.op) {
                 case .PushClip:           target.push_clip(cmd.r);
                 case .PopClip:            target.pop_clip();
                 case .FillRect:           target.fill_rect(cmd.r, cmd.col);
@@ -2292,7 +2292,7 @@ class Context {
                     this.changed = true;
                     continue;
                 }
-                switch (ev.key) {
+                match (ev.key) {
                     case .Left:
                         caret = imax(caret - 1, 0);
                         if (!this.shift_down) anchor = caret;
@@ -2624,7 +2624,7 @@ class Context {
         float q = v * (1.0 - f * s);
         float t = v * (1.0 - (1.0 - f) * s);
         float rr = v; float gg = t; float bb = p;
-        switch (sector) {
+        match (sector) {
             case 1: rr = q; gg = v; bb = p;
             case 2: rr = p; gg = v; bb = t;
             case 3: rr = p; gg = q; bb = v;
@@ -3202,7 +3202,7 @@ class Context {
                     this.changed = true;
                     continue;
                 }
-                switch (ev.key) {
+                match (ev.key) {
                     case .Return:
                         int total = char_count(out);
                         out = substr(out, 0, caret) + "\n" + substr(out, caret, total - caret);
@@ -3516,7 +3516,7 @@ class Context {
 
     // ANSI 16/256 color lookup for the interactive terminal widget
     Color _ansi16(int code) {
-        switch (code) {
+        match (code) {
             case 0:  return hex(0x101010);
             case 1:  return hex(0xCC3333);
             case 2:  return hex(0x33AA44);

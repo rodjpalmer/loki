@@ -93,7 +93,7 @@ struct TerrainConfig {
 bool dry() { return biomes.kit == null || biomes.kit.liquid == null; }
 
 float water_level(Theme theme) {
-    switch! (theme) {
+    match! (theme) {
         case .Natural:              return 3.5;
         case .Industrial:           return 4.2;
         case .Oldschool, .Cyberpunk: return -4.0;
@@ -144,7 +144,7 @@ bool is_wild(Theme theme) { return theme == .Natural || theme == .Random || them
 float metres(Theme theme) { return theme == .Real ? country.metres : theme == .Random ? biomes.METRES : 10.0; }
 
 string ground_label(Theme theme) {
-    switch! (theme) {
+    match! (theme) {
         case .Oldschool:  return "CHECKER FLOOR";
         case .Natural:    return "TERRAIN";
         case .Random:     return "TERRAIN";
@@ -160,7 +160,7 @@ string prop_name(PropCol p) { return (p.kind == .Prefab) ? prefabs.all[p.prefab]
 enum Solid { Box, Pillar, Cone }
 
 Solid solid(Prop kind) {
-    switch (kind) {
+    match (kind) {
         case .Pine, .Pyramid, .Crystal, .Geyser, .Needle: return .Cone;
         case .Boulder, .Cube, .Monolith, .Factory, .Skyscraper, .NeonTower, .Skyway, .House, .Church, .Tower: return .Box;
     }
@@ -571,7 +571,7 @@ class Pile {
 int slot_of(Theme theme, string material) {
     if (theme == .Natural) return (material == "bark") ? NAT_BARK : ((material == "leaves") ? NAT_LEAVES : NAT_ROCK);
     if (theme == .Oldschool) {
-        switch (material) {
+        match (material) {
             case "plasma": return OLD_PLASMA;
             case "xor":    return OLD_XOR;
             case "moire":  return OLD_MOIRE;
@@ -580,7 +580,7 @@ int slot_of(Theme theme, string material) {
         return OLD_BRICKS;
     }
     if (theme == .Industrial) {
-        switch (material) {
+        match (material) {
             case "roof":   return IND_ROOF;
             case "stack":  return IND_STACK;
             case "silo":   return IND_SILO;
@@ -590,7 +590,7 @@ int slot_of(Theme theme, string material) {
         }
         return IND_HALL;
     }
-    switch (material) {
+    match (material) {
         case "windows":         return CYB_WINDOWS;
         case "armor", "bricks": return CYB_ARMOR;
         case "solar", "moire":  return CYB_SOLAR;
@@ -661,7 +661,7 @@ Opening opening_near(float x, float z, float yaw, TerrainConfig cfg) {
 // The prefab of one cell, if it has one. Cells are half chunks, but lots in the city and
 // whole chunks on natural land.
 Place place_in(int cx, int cz, TerrainConfig cfg) {
-    switch! (cfg.theme) {
+    match! (cfg.theme) {
         case .Oldschool:  return old_place(cx, cz, cfg);
         case .Natural:    return wild_place(cx, cz, cfg);
         case .Industrial: return iron_place(cx, cz, cfg);
@@ -711,7 +711,7 @@ struct Habit {
 }
 
 Habit habit(Plant p) {
-    switch (p) {
+    match (p) {
         case .Pine:     return Habit{1.0, 0.36, 0.34};
         case .Woods:    return Habit{0.8, 0.30, 0.30};
         case .Cactus:   return Habit{0.4, 0.22, 0.0};
@@ -1044,7 +1044,7 @@ class Grove {
     void add(Plant plant, int hash, float x, float y, float z, float scale, float shade, float snow, bool plain) {
         this.hash = hash;
         this.shade = shade;
-        switch (plant) {
+        match (plant) {
             case .Pine:
                 add_pine(this.pile, x, y, z, scale, shade, snow, plain);
                 this.hit(.Pine, x, y, z, 1.35 * scale, 4.65 * scale);
@@ -1376,7 +1376,7 @@ Place city_place(int bx, int bz, TerrainConfig cfg) {
     float tall = 1.0;
     float size = 1.0;
     float turn = float((hash / 3) % 4) * PI / 2.0;
-    switch (city_lot(bx, bz, cfg)) {
+    match (city_lot(bx, bz, cfg)) {
         case .Avenue:
             // gates over it, but not where two cross, nor over the start
             bool along_z = wrapped(bx, 6) == 1;
@@ -1501,7 +1501,7 @@ class Builder {
         int slot = this.style();
         int shape = int(this.pick(7, 0.0, 6.99));
         float x = this.x; float z = this.z;
-        switch (shape) {
+        match (shape) {
             case 0, 1:                                  // one tier on the other, each smaller
                 this.pile.of(CYB_CARBON).add_box(x, 0.0, z, w + 1.0, 2.2, d + 1.0, 4.0, 4.0, 1.0, 1.0, 1.0);
                 this.house(slot, x, 0.0, z, w, h * 0.6, d);
@@ -1721,7 +1721,7 @@ ChunkData build_cyberpunk_chunk(int gx, int gz, int lod, int gen_id, TerrainConf
                 b.stand(p);
                 if (lot != .Avenue) continue;
             }
-            switch (lot) {
+            match (lot) {
                 case .Avenue: b.avenue(wrapped(bx, 6) == 1);
                 case .Skyway: b.skyway();
                 case .Tower:  b.tower(downtown(bx, bz, cfg));

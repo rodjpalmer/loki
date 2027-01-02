@@ -112,7 +112,7 @@ class Sentinel {
 const int CELLS = 1200;                                     // of 10 m, in a chunk
 const string[] COVER = ["unknown", "forest", "scrub", "grass", "crops", "urban", "bare", "ice", "water", "wetland", "mangrove", "moss"];
 int cover_of(int code) {
-    switch (code) {
+    match (code) {
         case 10: return 1;
         case 20: return 2;
         case 30: return 3;
@@ -149,7 +149,7 @@ Tiff! read_tiff(string url, binary b) {
         if (e + 12 > b.len) return error(.Invalid, "the head of a TIFF file is cut off: " + url);
         int count = _u32(b, e + 4);
         int v = _u16(b, e + 2) == 3 ? _u16(b, e + 8) : _u32(b, e + 8);
-        switch (_u16(b, e)) {
+        match (_u16(b, e)) {
             case 256: t.across = v;
             case 257: t.down = v;
             case 258: bits = v;

@@ -42,7 +42,7 @@ const float _BIG_DIST = 1000000.0;
 // ---------------------------------------------------------------------------
 
 enum FireMode   { Hitscan, Beam, Projectile }
-enum VisualKind { None, Bolt, Sphere, Rocket, Glob, Ring, Shard }
+enum VisualKind { None, Bolt, Sphere, Rocket, Glob, Ring, Shard, Thrown }
 enum TrailKind  { None, Line, Beam, Spiral, Lightning, Smoke, Droplets }
 enum SoundKind  { Silent, Bullet, Shotgun, Laser, BeamHum, Lightning, Rail, Rocket, Plasma, Goo }
 enum WeaponCategory { All, Ancient, Modern, SciFi "Sci-Fi", Fantasy }
@@ -1331,14 +1331,14 @@ Weapon gauss_cannon() {
 
 // Paired alt-fire weapon for weapons that have a classic secondary mode (right-click).
 bool has_alt_preset(string name) {
-    switch (name) {
+    match (name) {
         case "shock_rifle", "flak_cannon", "shotgun", "goo", "arcane_staff": return true;
         default: return false;
     }
 }
 
 Weapon alt_preset(string name) {
-    switch (name) {
+    match (name) {
         case "shock_rifle":  return shock_orb();
         case "flak_cannon":  return grenade_launcher() with { name = "flak_shell", bounces = 0, speed = 28.0 };
         case "shotgun":      return shotgun() with { name = "double_barrel", pellets = 18, spread_deg = 10.5, fire_rate = 0.75, recoil_kick = 0.085, camera_shake = 0.42 };
@@ -1374,7 +1374,7 @@ string[] preset_names(WeaponCategory category = .All, int variant = 0) {
 }
 
 string category_name(WeaponCategory category) {
-    switch (category) {
+    match (category) {
         case .Ancient: return "Ancient";
         case .Modern:  return "Modern";
         case .SciFi:   return "Sci-Fi";
@@ -1403,15 +1403,15 @@ Weapon preset(string name) {
 }
 
 Weapon! _try_preset_uncategorized(string name) {
-    switch (name) {
-        case "sling":            return crossbow() with { name = "sling", spread_deg = 3.0, speed = 28.0, gravity = 12.0, damage = 20.0 };
-        case "spear":            return nailgun() with { name = "spear", spread_deg = 0.0, speed = 38.0, gravity = 5.0, damage = 50.0, visual = .Bolt };
-        case "javelin":          return rocket() with { name = "javelin", speed = 34.0, gravity = 8.0, damage = 60.0, visual = .Bolt };
-        case "throwing_axe":     return goo() with { name = "throwing_axe", speed = 24.0, gravity = 14.0, damage = 70.0, visual = .Shard };
-        case "boomerang":        return laser_bolt() with { name = "boomerang", speed = 22.0, gravity = 0.0, bounces = 2, damage = 80.0 };
+    match (name) {
+        case "sling":            return crossbow() with { name = "sling", spread_deg = 3.0, speed = 28.0, gravity = 12.0, damage = 20.0, charge_time = 0.65, visual = .Thrown };
+        case "spear":            return nailgun() with { name = "spear", spread_deg = 0.0, speed = 38.0, gravity = 5.0, damage = 50.0, charge_time = 0.85, visual = .Thrown };
+        case "javelin":          return rocket() with { name = "javelin", speed = 34.0, gravity = 8.0, damage = 60.0, charge_time = 0.85, visual = .Thrown };
+        case "throwing_axe":     return goo() with { name = "throwing_axe", speed = 24.0, gravity = 14.0, damage = 70.0, charge_time = 0.75, visual = .Thrown };
+        case "boomerang":        return laser_bolt() with { name = "boomerang", speed = 22.0, gravity = 0.0, bounces = 2, damage = 80.0, charge_time = 0.70, visual = .Thrown };
         case "blowgun":          return bullet() with { name = "blowgun", spread_deg = 1.2, fire_rate = 4.0, damage = 90.0 };
         case "flintlock":        return shotgun() with { name = "flintlock", pellets = 4, spread_deg = 3.5, fire_rate = 0.8, damage = 100.0 };
-        case "war_hammer":       return rocket() with { name = "war_hammer", speed = 18.0, gravity = 16.0, damage = 200.0, splash_radius = 3.5, splash_damage = 140.0 };
+        case "war_hammer":       return rocket() with { name = "war_hammer", speed = 18.0, gravity = 16.0, damage = 200.0, splash_radius = 3.5, splash_damage = 140.0, charge_time = 1.10, visual = .Thrown };
         case "revolver":         return bullet() with { name = "revolver", fire_rate = 3.0, damage = 50.0, mag_size = 6 };
         case "pistol":           return bullet() with { name = "pistol", fire_rate = 5.0, damage = 90.0, mag_size = 12 };
         case "assault_rifle":    return bullet() with { name = "assault_rifle", fire_rate = 10.0, damage = 100.0, mag_size = 30 };
@@ -1624,7 +1624,7 @@ class System {
             _add_light(muzzle, w.color_outer, w.light_power * 0.75, w.light_range * 0.75, 0.07);
         }
 
-        switch! (w.mode) {
+        match! (w.mode) {
             case .Hitscan, .Beam:
                 for (int p = 0; p < count; p++) {
                     vec3.Vec3 d = _apply_spread(dir0, w.spread_deg, rng);
@@ -2042,7 +2042,8 @@ class Gun {
                 charge = 0.0;
                 charging = false;
                 bool bow = active.name == "bow";
-                if (c >= (bow ? 0.05 : 0.25)) {
+                bool thrown = active.visual == .Thrown;
+                if (c >= (bow || thrown ? 0.05 : 0.25)) {
                     if (bow) {
                         float power = 0.35 + 0.65 * c;
                         Weapon scaled_bow = active with {
@@ -2054,6 +2055,18 @@ class Gun {
                             trail_width   = active.trail_width * (0.75 + 0.25 * c),
                         };
                         return _commit_fire(sys, scaled_bow, muzzle, eye, aim_dir, false);
+                    }
+                    if (thrown) {
+                        float power = 0.35 + 0.65 * c;
+                        Weapon scaled_throw = active with {
+                            damage        = active.damage * power,
+                            splash_damage = active.splash_damage * power,
+                            speed         = active.speed * (0.55 + 0.45 * c),
+                            knockback     = active.knockback * (0.45 + 0.55 * c),
+                            recoil_kick   = active.recoil_kick * (0.55 + 0.45 * c),
+                            camera_shake  = active.camera_shake * (0.55 + 0.45 * c),
+                        };
+                        return _commit_fire(sys, scaled_throw, muzzle, eye, aim_dir, false);
                     }
                     Weapon scaled = active with {
                         damage        = active.damage * (0.35 + 0.65 * c),
@@ -2131,6 +2144,68 @@ class Renderer {
         ready = false;
     }
 
+    void draw_thrown(Projectile pr, float time) {
+        Weapon w = pr.weapon;
+        vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
+        float spin = pr.age * 520.0;
+
+        if (w.name == "sling") {
+            g3d.Material stone = g3d.material(112, 112, 108);
+            stone.specular = 0.25;
+            g3d.draw(sphere_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z, .scale = 0.045}, stone);
+            return;
+        }
+
+        if (w.name == "spear" || w.name == "javelin") {
+            float len = w.name == "spear" ? 0.82 : 0.68;
+            vec3.Vec3 back = pr.pos.along(dir, -len * 0.42);
+            vec3.Vec3 tip = pr.pos.along(dir, len * 0.42);
+            g3d.Material shaft = g3d.material(w.name == "spear" ? 122 : 112, w.name == "spear" ? 80 : 80, w.name == "spear" ? 48 : 55);
+            shaft.specular = 0.30;
+            g3d.draw(cyl_m, _segment_transform(back, tip, 0.018), shaft);
+            g3d.Material point = g3d.material(172, 184, 196);
+            point.specular = 0.82;
+            g3d.draw(cone_m, _segment_transform(tip, tip.along(dir, 0.18), 0.058), point);
+            return;
+        }
+
+        if (w.name == "boomerang") {
+            g3d.Material wood = g3d.material(168, 111, 59);
+            wood.specular = 0.28;
+            g3d.Transform tr1 = g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                .yaw = pr.age * 520.0, .pitch = 18.0, .sx = 0.38, .sy = 0.045, .sz = 0.035};
+            g3d.Transform tr2 = g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                .yaw = pr.age * 520.0 + 90.0, .pitch = 18.0, .sx = 0.38, .sy = 0.045, .sz = 0.035};
+            g3d.draw(cube_m, tr1, wood);
+            g3d.draw(cube_m, tr2, wood);
+            return;
+        }
+
+        if (w.name == "throwing_axe") {
+            g3d.Material handle = g3d.material(112, 69, 37);
+            handle.specular = 0.25;
+            g3d.draw(cyl_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                .yaw = spin, .pitch = 90.0, .sx = 0.025, .sy = 0.42, .sz = 0.025}, handle);
+            g3d.Material blade = g3d.material(168, 176, 184);
+            blade.specular = 0.78;
+            g3d.draw(cube_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                .yaw = spin, .pitch = 90.0, .sx = 0.20, .sy = 0.16, .sz = 0.050}, blade);
+            return;
+        }
+
+        if (w.name == "war_hammer") {
+            g3d.Material handle = g3d.material(92, 58, 36);
+            handle.specular = 0.30;
+            g3d.draw(cyl_m, g3d.Transform{.x = pr.pos.x, .y = pr.pos.y, .z = pr.pos.z,
+                .yaw = spin, .pitch = 90.0, .sx = 0.036, .sy = 0.58, .sz = 0.036}, handle);
+            g3d.Material head = g3d.material(112, 118, 126);
+            head.specular = 0.78;
+            g3d.draw(cube_m, g3d.Transform{.x = pr.pos.x + dir.x * 0.28,
+                .y = pr.pos.y + dir.y * 0.28, .z = pr.pos.z + dir.z * 0.28,
+                .yaw = spin, .pitch = 90.0, .sx = 0.22, .sy = 0.18, .sz = 0.16}, head);
+        }
+    }
+
     // Emit dynamic g3d point lights (budgeted so we never blow past g3d's 8-light cap).
     void draw_lights(System sys, int max_lights = 4) {
         int used = 0;
@@ -2160,7 +2235,9 @@ class Renderer {
         _ensure();
         for (int i, Projectile pr : sys.projectiles) {
             Weapon w = pr.weapon;
-            switch! (w.visual) {
+            match! (w.visual) {
+                case .Thrown:
+                    draw_thrown(pr, time);
                 case .Rocket:
                     vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
                     float r = w.size > 0.0 ? w.size : 0.12;
@@ -2219,7 +2296,7 @@ class Renderer {
         // 1. Glowing energy projectiles (Bolt, Sphere, Ring)
         for (int i, Projectile pr : sys.projectiles) {
             Weapon w = pr.weapon;
-            switch! (w.visual) {
+            match! (w.visual) {
                 case .Bolt:
                     vec3.Vec3 dir = pr.vel.length2() > 0.001 ? pr.vel.normalized() : vec3.forward();
                     float r = w.size > 0.0 ? w.size : 0.05;
@@ -2253,7 +2330,7 @@ class Renderer {
                     g3d.Material rm = g3d.material(color.red(w.color_outer), color.green(w.color_outer), color.blue(w.color_outer));
                     rm.unlit = true; rm.glow = w.glow;
                     g3d.draw(ring_m, tr, rm);
-                case .None, .Rocket, .Glob, .Shard: ;
+                case .None, .Rocket, .Glob, .Shard, .Thrown: ;
             }
         }
 
@@ -2262,7 +2339,7 @@ class Renderer {
             float fade = 1.0 - clamp(tr.age / tr.life, 0.0, 1.0);
             if (fade <= 0.01) continue;
 
-            switch! (tr.kind) {
+            match! (tr.kind) {
                 case .Line:
                     g3d.Material m = g3d.material(color.red(tr.color_core), color.green(tr.color_core), color.blue(tr.color_core));
                     m.unlit = true; m.glow = tr.glow * fade; m.a = int(220.0 * fade);
@@ -2381,7 +2458,7 @@ Renderer renderer() { return Renderer{}; }
 
 audio.Instrument _weapon_patch(SoundKind kind) {
     audio.Instrument ins;
-    switch! (kind) {
+    match! (kind) {
         case .Bullet:
             ins = audio.modal_snare();
             ins.modal_decay = 0.09;
@@ -2476,7 +2553,7 @@ class Audio {
         }
 
         int midi;
-        switch! (w.sound) {
+        match! (w.sound) {
             case .Silent:    return;
             case .Bullet:    midi = int(62.0 * pitch);
             case .Shotgun:   midi = int(44.0 * pitch);

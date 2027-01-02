@@ -126,12 +126,12 @@ void tick() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit:
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space:
                         groove_on = !groove_on;

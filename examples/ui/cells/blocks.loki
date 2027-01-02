@@ -79,7 +79,7 @@ class Blocks {
         for (string k : keys) {
             if (k == "Escape" || k == "q") return false;
             if (over) { if (k == "Space" || k == "Enter") start(int(time() * 1000) + 1); continue; }
-            switch (k) {
+            match (k) {
                 case "Left", "a": move(-1);
                 case "Right", "d": move(1);
                 case "Up", "w": turn();

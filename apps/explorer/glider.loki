@@ -143,7 +143,7 @@ void clear_trail() {
 }
 
 float pick_ring_altitude(float rx, float rz, terrain.TerrainConfig cfg) {
-    switch! (cfg.theme) {
+    match! (cfg.theme) {
         case .Cyberpunk:        // low over streets, parks and plazas, else over the roofs
             return terrain.open_lot(terrain.lot_at(rx, rz, cfg)) ? ring_rng.next_range(9.0, 24.0) : ring_rng.next_range(34.0, 44.0);
         case .Oldschool:
@@ -546,7 +546,7 @@ void draw_explosion() {
     for (Debris d : debris) {
         if (d.age >= d.max_age) continue;
         float rem = 1.0 - d.age / d.max_age;
-        switch! (d.kind) {
+        match! (d.kind) {
             case .Ember:
                 fire_mat.r = 255;
                 fire_mat.g = int(lerp(80.0, 235.0, rem));

@@ -33,7 +33,7 @@ ui.Theme from_palette(themes.Palette p) {
 // its palette. "Windows 95", "tokyo_night"
 ui.Theme! by_name(string name) {
     themes.Palette p = try themes.by_name(name);
-    switch (p.id) {
+    match (p.id) {
         case "adwaita_dark": return adwaita_dark();
         case "adwaita_light": return adwaita_light();
         case "nord": return nord();
@@ -62,7 +62,7 @@ ui.Theme! by_name(string name) {
 
 // The painter that goes with a palette
 ui.Painter painter_for(themes.Palette p) {
-    switch (p.id) {
+    match (p.id) {
         case "win31": return win31_painter();
         case "win95": return win95_painter();
         case "winxp": return winxp_painter();

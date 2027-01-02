@@ -415,7 +415,7 @@ void draw_metric_chart(ui.Rect r, float[] values, int mode) {
         return;
     }
     ctx.active_buf.push_clip(r.inset(2.0));
-    switch (mode) {
+    match (mode) {
         case 0: draw_line_chart(r, values, true);
         case 1: draw_line_chart(r, values, false);
         case 2: draw_bars(r, values);
@@ -490,7 +490,7 @@ bool frame(float dt) {
 
         active_tab = ctx.tabs("signal_tabs", TAB_NAMES, active_tab);
         ctx.spacer(6);
-        switch (active_tab) {
+        match (active_tab) {
             case 0: draw_traces();
             case 1: draw_metrics();
             case 2: draw_logs();

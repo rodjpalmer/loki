@@ -675,7 +675,7 @@ void key(Key k) {
         else strips[n].mute = !strips[n].mute;
         apply(n);
     }
-    switch (k) {
+    match (k) {
         case .Space: pause(!paused);
         case .Left:  bar(-1);
         case .Right: bar(1);
@@ -704,7 +704,7 @@ bool frame(float dt) {
     float middle = h - TOP - BOTTOM;
     bool pressed = false;
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .Dialog:
                 if (ev.id != dialog || ev.text == "") continue;

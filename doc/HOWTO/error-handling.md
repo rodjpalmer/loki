@@ -151,11 +151,11 @@ string load_name() {
 void main() { print(load_name()); }
 ```
 
-With many kinds, `switch` on it. `switch!` makes the compiler check that every kind has a case (or that there is a `default`):
+With many kinds, `match` on it. `match!` makes the compiler check that every kind has a case (or that there is a `default`):
 
 ```c
 string advice(Error e) {
-    switch! (e.kind) {
+    match! (e.kind) {
         case .NotFound:    return "check the name";
         case .Denied:      return "check the permissions";
         case .Timeout, .Unreachable: return "check the network, then try again";
@@ -398,7 +398,7 @@ A native function (in Odin) reports failure in the same two ways. Declare it `T!
 | handle and leave | `int x = f() catch (e) { print(e.message); return; };` |
 | skip in a loop | `int x = f() catch continue;` |
 | handle a `void!` | `g() catch (e) { print(e.message); };` |
-| react to the kind | `if (e.kind == .NotFound)`, `switch! (e.kind)` |
+| react to the kind | `if (e.kind == .NotFound)`, `match! (e.kind)` |
 | add context | `catch (e) { return error("saving", e); }` |
 | always clean up | `defer f.close();` |
 | stop on a bug | `assert(cond, "message");` |

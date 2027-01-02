@@ -15,7 +15,7 @@ import "core:mem"
 // the Type are read like fields, the others (and create) are called.
 
 REFLECT_PRELUDE :: `
-enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type, Array }
+enum TypeKind { Int, Float, Bool, String, Binary, Rune, Enum, Union, Slice, Map, Class, Struct, Interface, Function, Queue, Type, Array }
 
 class TypeField {
     string name;
@@ -26,6 +26,11 @@ class TypeField {
     Any replaced(Any obj, Any value) { return __field_replaced(obj, name, value); }     // a copy; also of a struct
     bool has_tag(string key) { return tags.has(key); }
     string tag(string key, string fallback = "") { return tags.get(key, fallback); }
+}
+
+class TypeVariant {
+    string name;
+    Type payload;
 }
 
 extern Type  find_type(string name);    // "Player", "enemies.Orc", "int[]"; null if there is none
@@ -39,6 +44,7 @@ extern int         __type_size(Type t);                // packed byte size for P
 extern int         __type_len(Type t);                 // fixed array length for T[N]; 0 otherwise
 extern TypeField[] __type_fields(Type t);              // structs/classes, and what interfaces require
 extern TypeField   __type_field(Type t, string name);  // null if there is none
+extern TypeVariant[] __type_variants(Type t);          // tagged-union cases and payload types
 extern string[]    __type_methods(Type t);
 extern Type        __type_elem(Type t);                // slices and map values; else null
 extern Type        __type_key(Type t);                 // maps; else null
@@ -57,7 +63,7 @@ extern Any         __field_replaced(Any obj, string name, Any value);
 
 // In the order of the script's TypeKind.
 @(private)
-Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Slice, Map, Class, Struct, Interface, Function, Queue, Type, Array }
+Script_Kind :: enum i64 { Int, Float, Bool, String, Binary, Rune, Enum, Union, Slice, Map, Class, Struct, Interface, Function, Queue, Type, Array }
 
 val_type :: proc(t: ^Type) -> (v: Value) {
 	if t == nil do return
@@ -340,6 +346,7 @@ register_reflect :: proc(vm: ^VM) {
 		case .Binary:    k = .Binary
 		case .Rune:      k = .Rune
 		case .Enum:      k = .Enum
+		case .Union:     k = .Union
 		case .Slice:     k = .Slice
 		case .Fixed_Array: k = .Array
 		case .Map:       k = .Map
@@ -368,7 +375,25 @@ register_reflect :: proc(vm: ^VM) {
 		if t == nil do return {}
 		out := new_array(vm.prog.type_by_name["TypeField"], 0)
 		arr := (^Array_Obj)(out.obj)
-		for f in t.fields do append(&arr.items, new_type_field(vm, f))
+		if t.kind != .Union {
+			for f in t.fields do append(&arr.items, new_type_field(vm, f))
+		}
+		out.len = i32(len(arr.items))
+		return out
+	})
+	vm_bind(vm, "__type_variants", proc(vm: ^VM, a: []Value) -> Value {
+		t := type_arg(vm, a[0]) or_else nil
+		if t == nil do return {}
+		out := new_array(vm.prog.type_by_name["TypeVariant"], 0)
+		arr := (^Array_Obj)(out.obj)
+		if t.kind == .Union {
+			for variant in t.union_variants {
+				v := vm_new_struct(vm, "TypeVariant")
+				struct_set(v, "name", make_string(variant.name))
+				struct_set(v, "payload", val_type(variant.payload))
+				append(&arr.items, v)
+			}
+		}
 		out.len = i32(len(arr.items))
 		return out
 	})

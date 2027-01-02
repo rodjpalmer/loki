@@ -437,7 +437,7 @@ void give(Ship s) {
 void fire(Ship s) {
     if (s.weapon == Weapon.None || s.fire_wait > 0 || !s.alive()) return;
     s.ammo--;
-    switch (s.weapon) {
+    match (s.weapon) {
         case .Bolts:
             s.fire_wait = 0.16;
             float wing = s.ammo % 2 == 0 ? 1.5 : -1.5;
@@ -492,7 +492,7 @@ void move_shots(float dt) {
         Shot b = shots[i];
         b.age += dt;
         float turn = track.turn_at(b.distance);
-        switch! (b.what) {
+        match! (b.what) {
             case .Missile:
                 float want = track.lane_at(b.distance);
                 if (b.target >= 0 && ships[b.target].alive()) {

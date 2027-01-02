@@ -30,7 +30,7 @@ void describe(Type t) {
 bool edit(Any obj, string field, string text) {
     TypeField f = type_of(obj).field(field);
     if (f == null) { print("no field", field); return false; }
-    switch (f.type.kind) {
+    match (f.type.kind) {
         case .Int:    f.set(obj, parse_int(text) catch return false);
         case .Float:  f.set(obj, parse_float(text) catch return false);
         case .Bool:   f.set(obj, text == "true");
@@ -47,7 +47,7 @@ bool edit(Any obj, string field, string text) {
 // --- saving: one line per value (so no line breaks in strings) ----------------------
 
 void! save(io.StringIO to, Type t, Any v) {
-    switch (t.kind) {
+    match (t.kind) {
         case .Slice:
             try to.write_line(string(items_of(v).len));
             for (Any x : items_of(v)) try save(to, t.elem, x);
@@ -68,7 +68,7 @@ void! save(io.StringIO to, Type t, Any v) {
 
 Any! load(io.StringIO from, Type t) {
     string line = try from.read_line();
-    switch (t.kind) {
+    match (t.kind) {
         case .Int:        return try parse_int(line);
         case .Enum:       // saved by its name
             for (int i, string m : t.members) if (m == line) return t.values[i];

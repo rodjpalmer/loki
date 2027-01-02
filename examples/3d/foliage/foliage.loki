@@ -135,7 +135,7 @@ void draw_scene_geometry(bool shadow_pass) {
 
     if (!shadow_pass) {
         g3d.Material gm = ground_grass;
-        switch (sp_name) {
+        match (sp_name) {
             case "palm", "coral": gm = ground_sand;
             case "cyber_tree", "lightning", "dead_tree": gm = ground_dark;
         }
@@ -220,7 +220,7 @@ bool frame(float dt) {
             orbit_dist = clamp(orbit_dist - ev.y * 0.8, 3.0, 28.0);
         }
         if (ev.type == .KeyDown && !ev.repeat) {
-            switch (ev.key) {
+            match (ev.key) {
                 case .Escape: return false;
                 case .Space: auto_orbit = !auto_orbit;
                 case .Left, .LeftBracket: choose(spec_idx - 1);

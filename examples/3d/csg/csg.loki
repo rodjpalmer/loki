@@ -47,7 +47,7 @@ string aim_info = "";
 g3d.Material resolve_material(string name) {
     texture.Recipe r = shiny.concrete();
     bool has_glow = false;
-    switch (name) {
+    match (name) {
         case "stone_floor": r = shiny.cobbles();
         case "stone_wall":  r = shiny.stone();
         case "brick_wall":  r = shiny.bricks();
@@ -86,7 +86,7 @@ csg.Solid build_monument() {
 
 // How the hero moves. The numbers of std:3d/player3d are for wide open places; this is a room.
 player3d.Walking moves(int which) {
-    switch (which) {
+    match (which) {
         case 1: return player3d.basic_walk();
         case 3: return player3d.third_person() with { speed = 5.5, step = 0.56 };
         case 4: return player3d.arena() with { speed = 7.5, hop = true };

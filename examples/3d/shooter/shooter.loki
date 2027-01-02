@@ -12,7 +12,7 @@
 //   Middle Click / Q      the other way that it fires, if it has one
 //   1..9, 0               the first ten presets of std:3d/shooter3d
 //   [ / ] or Wheel        cycle all of them; the last is a weapon of our own, made in 1 line via `with { ... }`
-//   H                     switch weapon orientation: Right -> Center -> Left
+//   H                     match weapon orientation: Right -> Center -> Left
 //   R                     reload (animated tilt + magazine drop + slide rack)
 //   Esc                   quit
 //
@@ -55,7 +55,7 @@ int                weapon_idx = 0;
 int   kills = 0;
 float clock = 0.0;
 bool  mouse_locked = false;
-string status_msg = "LMB/F fire | RMB/V zoom ADS | MMB/Q alt-fire switch | H hand | R reload | [ ] weapons | C category | G variant";
+string status_msg = "LMB/F fire | RMB/V zoom ADS | MMB/Q alt-fire match | H hand | R reload | [ ] weapons | C category | G variant";
 
 void cycle_category() {
     shooter3d.WeaponCategory[] all = shooter3d.category_names();
@@ -179,7 +179,7 @@ bool frame(float dt) {
         if (ev.type != .KeyDown || ev.repeat) continue;
         int digit = int(ev.key) - int(Key.Num1);        // 1 to 9, and then 0
         if (digit >= 0 && digit < 10) equip_index(digit);
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape:
                 if (!mouse_locked) return false;
                 lock_mouse(false);

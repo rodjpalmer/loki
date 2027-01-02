@@ -67,8 +67,8 @@ int x;
         }
     }
 }'
-layout "a switch" 'void f() {
-switch (x) {
+layout "a match" 'void f() {
+match (x) {
 // one
 case 1: a();
 case 2:
@@ -78,7 +78,7 @@ c();
 default: d();
 }
 }' 'void f() {
-    switch (x) {
+    match (x) {
         // one
         case 1: a();
         case 2:

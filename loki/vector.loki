@@ -268,7 +268,7 @@ class Node {
 
     // The steps of its shape, around its x, y
     float[] outline() {
-        switch! (kind) {
+        match! (kind) {
             case .Group: return [];
             case .Path: return shape == null ? [] : shape.data;
             case .Rect: return [5.0, 0, 0, w, h, round, round];
@@ -648,7 +648,7 @@ class Svg {
             s = s[end + 1:];
             if (n.len == 0) continue;
             float second = n.len > 1 ? n[1] : 0.0;
-            switch (name) {
+            match (name) {
                 case "translate": m = m.mul(moved(n[0], second));
                 case "scale": m = m.mul(scaled(n[0], n.len > 1 ? second : n[0]));
                 case "rotate":
@@ -667,7 +667,7 @@ class Svg {
     Style style(Tag t, Style s) {
         for (string key, string value : t.a) {
             if (value == "inherit") continue;
-            switch (key) {
+            match (key) {
                 case "color": { int c = color(value); if (c != NONE) s = s with { color = c }; }
                 case "fill": s = s with { fill = value };
                 case "stroke": s = s with { stroke = value };
@@ -773,7 +773,7 @@ class Svg {
     // The steps of a shape at its place, or null if it isn't one
     Path outline(Tag t) {
         Path p = Path{.data = []};
-        switch (t.name) {
+        match (t.name) {
             case "path": {
                 // As far as it is right
                 string d = t.get("d");
@@ -825,8 +825,8 @@ class Svg {
         s = style(t, s);
         Matrix m = matrix(t.get("transform"));
         Node n = null;
-        switch (t.name) {
-            case "g", "a", "svg", "switch", "symbol", "use": {
+        match (t.name) {
+            case "g", "a", "svg", "match", "symbol", "use": {
                 n = into.group();
                 if (t.name == "use") {
                     Tag of = linked(t.get("href"));

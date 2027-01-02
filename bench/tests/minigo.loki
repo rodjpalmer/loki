@@ -153,7 +153,7 @@ func main() {
     assert(strings.trim(out) == "3 2 2 2 1 42 true 0 false", format("unexpected output: '{}'", out));
 }
 
-test "Mini-Go const iota, if init, and switch" {
+test "Mini-Go const iota, if init, and match" {
     string src = `
 package main
 import "fmt"
@@ -165,7 +165,7 @@ const (
 )
 
 func classify(x int) string {
-    switch x {
+    match x {
     case Zero, One:
         return "small"
     case Two:
@@ -182,7 +182,7 @@ func main() {
         tag = "gt5"
     }
     res := ""
-    switch {
+    match {
     case k < 0:
         res = "neg"
     case k == 5:

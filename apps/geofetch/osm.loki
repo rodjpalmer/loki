@@ -48,14 +48,14 @@ string cover_kind(Item i) {
     string u = tag(i, "landuse");
     string l = tag(i, "leisure");
     if (n == "wood" || u == "forest") {
-        switch (tag(i, "leaf_type")) {
+        match (tag(i, "leaf_type")) {
             case "needleleaved": return "needle forest";
             case "broadleaved": return "leaf forest";
             case "mixed": return "mixed forest";
             default: return tag(i, "wood") == "coniferous" ? "needle forest" : tag(i, "wood") == "deciduous" ? "leaf forest" : "forest";
         }
     }
-    switch (n) {
+    match (n) {
         case "scrub", "heath", "shrubbery": return "scrub";
         case "grassland", "fell": return "grass";
         case "wetland": return tag(i, "wetland") == "mangrove" ? "mangrove" : "wetland";
@@ -65,7 +65,7 @@ string cover_kind(Item i) {
         case "glacier": return "ice";
         default: ;
     }
-    switch (u) {
+    match (u) {
         case "meadow", "grass", "village_green", "recreation_ground", "greenfield": return "grass";
         case "farmland": return "crops";
         case "orchard": return "orchard";
@@ -87,7 +87,7 @@ struct Road { string kind; float width; }
 Road road_of(Item i) {
     string h = tag(i, "highway");
     Road r = Road{"", 0};
-    switch (h) {
+    match (h) {
         case "motorway": r = Road{"motorway", 11};
         case "trunk": r = Road{"motorway", 9};
         case "motorway_link", "trunk_link": r = Road{"motorway", 5};

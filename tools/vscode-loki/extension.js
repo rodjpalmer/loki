@@ -176,7 +176,7 @@ const LASM_OPCODES = {
 
 const LOKI_KEYWORDS = [
   "class", "struct", "with", "interface", "enum", "const", "defer", "yield",
-  "try", "catch", "switch", "switch!", "case", "default", "if", "else",
+  "try", "catch", "match", "match!", "case", "default", "if", "else",
   "for", "in", "while", "break", "continue", "return", "import", "extern",
   "spawn", "signature", "alias", "test", "true", "false", "null", "is",
   "void", "int", "float", "bool", "string", "binary", "rune", "Any", "Type",

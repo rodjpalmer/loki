@@ -386,7 +386,7 @@ GpuRenderer gpu_renderer(gpu.Target target, PictureFont font = null, bool clear 
 // ---------------------------------------------------------------------------
 
 void feed_event(ui.Context ctx, Event ev) {
-    switch (ev.type) {
+    match (ev.type) {
         case .MouseMove:
             ctx.feed_mouse_move(ev.x, ev.y);
         case .MouseDown:
@@ -414,7 +414,7 @@ void feed_event(ui.Context ctx, Event ev) {
                 ctx.feed_key(ui.KeyCode.SelectAll, shift, ctrl);
             } else {
                 ui.KeyCode kc = ui.KeyCode.None;
-                switch (ev.key) {
+                match (ev.key) {
                     case .Backspace: kc = ui.KeyCode.Backspace;
                     case .Delete:    kc = ui.KeyCode.Delete;
                     case .Left:      kc = ui.KeyCode.Left;
@@ -452,7 +452,7 @@ class HostSync {
         }
         if (ctx.cursor != this.last_cursor) {
             this.last_cursor = ctx.cursor;
-            switch (ctx.cursor) {
+            match (ctx.cursor) {
                 case .Default:    input.set_cursor(input.Cursor.Default);
                 case .Pointer:    input.set_cursor(input.Cursor.Pointer);
                 case .Text:       input.set_cursor(input.Cursor.Text);

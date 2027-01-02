@@ -358,7 +358,7 @@ collect_type_names :: proc(m: ^Module, type_names, prelude_types: ^map[string]bo
 				if j := signature_name_at(toks, i); j > 0 do add(m, toks[j].text, type_names, prelude_types)
 			}
 		}
-		if (k == .K_Class || k == .K_Struct || k == .K_Interface || k == .K_Enum) && toks[i + 1].kind == .Ident {
+		if (k == .K_Class || k == .K_Struct || k == .K_Interface || k == .K_Enum || k == .K_Union) && toks[i + 1].kind == .Ident {
 			add(m, toks[i + 1].text, type_names, prelude_types)
 		}
 	}

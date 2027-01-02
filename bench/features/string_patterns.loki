@@ -1,6 +1,6 @@
-// Text and bytes: `switch` on strings, `like` with captures
+// Text and bytes: `match` on strings, `like` with captures
 string answer(string line) {
-    switch (line) {
+    match (line) {
         case "quit", "exit": return "bye";
         case ilike "go *" (dir): return dir;
         case like "give * to *" (item, who): return who + item;

@@ -425,12 +425,12 @@ bool! frame(float dt) {
     clock += dt;
     said -= dt;
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .MouseDown: input.set_relative_mouse(true);
             case .MouseMove: if (input.relative_mouse()) eye.turn(-ev.dx * 0.0025, -ev.dy * 0.0025);
             case .KeyDown:
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: if (!input.relative_mouse()) return false; input.set_relative_mouse(false);
                     case .Space:  try enter(biome.random(rng, strange));
                     case .M:      try enter(biome.mutate(kit.genome, rng, 0.25, 0.2));

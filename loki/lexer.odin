@@ -22,7 +22,7 @@ Tok :: enum u8 {
 	K_Class, K_Struct, K_Interface, K_Extern, K_Null,
 	K_If, K_Else, K_Catch, K_While, K_For, K_Return, K_Break, K_Continue,
 	K_True, K_False, K_Auto, K_This, K_Is, K_Make,
-	K_Enum, K_Switch, K_Case, K_Default, K_Map, K_Fn, K_Typedef, K_Spawn, K_Import, K_Try,
+	K_Enum, K_Union, K_Match, K_Case, K_Default, K_Map, K_Fn, K_Typedef, K_Spawn, K_Import, K_Try,
 	K_Const, K_Defer, K_Yield,
 }
 
@@ -58,6 +58,7 @@ keyword_kind :: proc(word: string) -> (Tok, bool) {
 	case "is":        return .K_Is, true
 	case "make":      return .K_Make, true
 	case "enum":      return .K_Enum, true
+	case "union":     return .K_Union, true
 	case "map":       return .K_Map, true
 	case "fn":        return .K_Fn, true
 	case "typedef":   return .K_Typedef, true
@@ -67,7 +68,7 @@ keyword_kind :: proc(word: string) -> (Tok, bool) {
 	case "const":     return .K_Const, true
 	case "defer":     return .K_Defer, true
 	case "yield":     return .K_Yield, true
-	case "switch":    return .K_Switch, true
+	case "match":      return .K_Match, true
 	case "case":      return .K_Case, true
 	case "default":   return .K_Default, true
 	}

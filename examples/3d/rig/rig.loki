@@ -45,7 +45,7 @@ g3d.Material mat_target;
 Texture[] surf_normals;
 
 int surface_index(fauna.SurfaceKind k) {
-    switch (k) {
+    match (k) {
         case fauna.SurfaceKind.Fur:         return 0;
         case fauna.SurfaceKind.Feathers:    return 1;
         case fauna.SurfaceKind.FishScales:  return 2;

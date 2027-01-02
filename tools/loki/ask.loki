@@ -25,7 +25,7 @@ forms.Form question(string file, string id, string why, string wants) {
         string host = strings.after(want, " ");
         string label = want;
         string help = "";
-        switch (what) {
+        match (what) {
             case "net": {
                 label = "Connect to " + (anywhere(host) ? "any computer" : from_the_end(host, 34));
                 help = anywhere(host) ? "It could send what it knows to anybody: " + host : from_the_end(host, 66);

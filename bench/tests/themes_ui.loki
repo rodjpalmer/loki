@@ -100,7 +100,7 @@ test "defaults, select, and pairing" {
     assert(sw.painter_id() == "win95");
 }
 
-test "dropdowns switch painter and theme" {
+test "dropdowns match painter and theme" {
     themes_ui.Switcher sw = themes_ui.switcher();
     Host h = make_host(sw);
     string win95_painter_name = ui_themes.win95_painter().name();

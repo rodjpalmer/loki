@@ -128,6 +128,16 @@ test "maps: colour without light, heights as directions" {
     assert(((top >> 8) & 255) > 136 && ((bottom >> 8) & 255) < 120);
     assert(m.glow.color(16, 16) == 0);
 }
+test "PBR maps are available alongside legacy color, normal and glow maps" {
+    texture.Maps m = texture.tile_maps(shiny.real_stone(7), 32);
+    assert(m.orm != null);
+    assert(m.ao != null);
+    assert(m.height != null);
+    assert(m.emissive != null);
+    assert(m.color.w == 32 && m.normal.w == 32);
+    assert(m.orm.w == 32 && m.orm.h == 32);
+}
+
 test "maps: what shines, and what doesn't reflect" {
     texture.Layer half = texture.Layer{ .pattern = .Checker, .across = 2, .invert = true };
     texture.Recipe r = texture.Recipe{ .layers = [

@@ -333,7 +333,7 @@ country.Mark[] shown;                   // the best of those that one sees from 
 float          wait = 0.0;
 
 float worth(country.Mark m) {
-    switch (m.kind) {
+    match (m.kind) {
         case "city":    return 6.0;
         case "town":    return 4.0;
         case "peak":    return 1.0 + country.altitude(m.y) / 1000.0;

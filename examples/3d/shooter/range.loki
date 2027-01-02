@@ -58,7 +58,7 @@ csg.Solid block(string material, float x, float z, float w, float h, float d) {
 
 g3d.Material look_of(string name) {
     texture.Recipe r = shiny.concrete();
-    switch (name) {
+    match (name) {
         case "floor":  r = shiny.cobbles();
         case "wall":   r = shiny.bricks();
         case "pillar": r = shiny.metal();

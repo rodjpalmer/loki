@@ -936,7 +936,7 @@ class Quadruped {
         float bob_amp = 0.025 * height * w;
         float spine_flex = 0.0;
 
-        switch (gait) {
+        match (gait) {
             case QuadGait.Walk:
                 p_bl = phase;
                 p_fl = phase + PI * 0.5;

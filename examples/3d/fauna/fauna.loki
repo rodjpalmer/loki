@@ -40,7 +40,7 @@ Texture[] surf_normals;
 bool use_normal_maps = true;
 
 int surface_index(fauna.SurfaceKind k) {
-    switch (k) {
+    match (k) {
         case fauna.SurfaceKind.Fur:         return 0;
         case fauna.SurfaceKind.Feathers:    return 1;
         case fauna.SurfaceKind.FishScales:  return 2;
@@ -52,7 +52,7 @@ int surface_index(fauna.SurfaceKind k) {
 }
 
 float surface_bump(fauna.SurfaceKind k) {
-    switch (k) {
+    match (k) {
         case fauna.SurfaceKind.Fur:         return 0.65;
         case fauna.SurfaceKind.Feathers:    return 0.72;
         case fauna.SurfaceKind.FishScales:  return 0.75;

@@ -38,7 +38,7 @@ vkind_of_type :: proc(t: ^Type) -> VKind {
 	switch t.kind {
 	case .Int, .Float, .Bool, .Enum, .Rune:
 		return .Scalar
-	case .Struct:
+	case .Struct, .Union:
 		if t.is_value && t.layout == .Inline do return .Pod_Inline
 		return .Ref
 	case .Fixed_Array:
@@ -102,7 +102,8 @@ verify_func_bounds :: proc(prog: ^Program, f: ^Func) -> string {
 		     .F2I, .F2U, .B2I, .Ret, .Ret_Void, .Missing_Ret, .To_Err, .From_Err,
 		     .Rune_Str, .To_Str, .To_Bin, .Type_Of, .Clone, .Collect, .Slice_Pop,
 		     .Slice_Clear, .Map_Get, .Map_Get_Or, .Map_Set, .Map_Has, .Map_Remove,
-		     .Map_Clear, .Spawn, .Queue_Send, .Queue_Pending, .Queue_Close, .Queue_Closed:
+		     .Map_Clear, .Spawn, .Queue_Send, .Queue_Pending, .Queue_Close, .Queue_Closed,
+		     .Union_Is, .Union_Payload:
 
 		case .Const, .Const_Val:
 			if int(ins.a) < 0 || int(ins.a) >= n_consts {
@@ -234,6 +235,13 @@ verify_func_bounds :: proc(prog: ^Program, f: ^Func) -> string {
 		case .Make_Struct:
 			if int(ins.a) < 0 || int(ins.a) >= n_types || prog.types[ins.a].kind != .Struct {
 				return verify_err(f, ip, fmt.tprintf("make_struct expects struct type index, got %d", ins.a))
+			}
+		case .Make_Union:
+			if int(ins.a) < 0 || int(ins.a) >= n_types || prog.types[ins.a].kind != .Union {
+				return verify_err(f, ip, fmt.tprintf("make_union expects union type index, got %d", ins.a))
+			}
+			if ins.b < 0 || int(ins.b) >= len(prog.types[ins.a].union_variants) {
+				return verify_err(f, ip, "make_union variant index out of range")
 			}
 
 		case .Make_Array:
@@ -679,6 +687,18 @@ verify_func_flow :: proc(prog: ^Program, f: ^Func) -> string {
 			t := prog.types[ins.a]
 			_, err = pop_k(f, ip, &s, len(t.fields))
 			if err == "" do err = push_k(f, ip, &s, vkind_of_type(t))
+
+		case .Make_Union:
+			_, err = pop_k(f, ip, &s, 1)
+			if err == "" do err = push_k(f, ip, &s, .Ref)
+
+		case .Union_Is:
+			_, err = pop_k(f, ip, &s, 1)
+			if err == "" do err = push_k(f, ip, &s, .Scalar)
+
+		case .Union_Payload:
+			_, err = pop_k(f, ip, &s, 1)
+			if err == "" do err = push_k(f, ip, &s, .Unknown)
 
 		case .Make_Array:
 			_, err = pop_k(f, ip, &s, int(ins.b))

@@ -93,7 +93,7 @@ audio.Instrument program(int number) {
     int n = int(clamp(number, 0, PROGRAMS - 1));
     int i = n % 8;
     audio.Instrument it;
-    switch! (Family(n / 8)) {
+    match! (Family(n / 8)) {
         case .Piano:      it = piano(i);
         case .Chromatic:  it = chromatic(i);
         case .Organ:      it = organ(i);
@@ -190,7 +190,7 @@ audio.Instrument strings_of(float[] tone, float detune) {
 }
 
 audio.Instrument piano(int i) {
-    switch (i) {
+    match (i) {
         case 0: return filter(env(strings_of(PIANO, 1.1), 0.002, 9.0, 0, 0.35), 900, 3600, 1.8, 0, 1.6);
         case 1: return filter(env(strings_of(WIRE, 1.4), 0.001, 8.0, 0, 0.3), 1500, 5200, 1.6, 0, 1.6);
         case 2: return filter(env(strings_of(WIRE, 3.0), 0.001, 6.5, 0, 0.3), 1100, 3600, 0.9, 0.1, 1.4);
@@ -211,7 +211,7 @@ audio.Instrument piano(int i) {
 }
 
 audio.Instrument chromatic(int i) {
-    switch (i) {
+    match (i) {
         case 0: return bell(2.6, 4.0, 0.14, 0.5);
         case 1: return wet(audio.modal_instrument(.Bar, 2.4, 0.95, 0.1) with { modal_release_damp = 0.0 }, 0.4);
         case 2: return bell(2.4, 5.4, 0.22, 0.25);
@@ -228,7 +228,7 @@ const float[] DRAWBARS = [0.8, 0.9, 0.7, 0.6, 0, 0.35, 0, 0.4, 0, 0, 0, 0, 0, 0,
 const float[] REEDS = [1.0, 0.7, 0.85, 0.5, 0.6, 0.35, 0.38, 0.2, 0.2, 0.12, 0.1, 0.06];
 
 audio.Instrument organ(int i) {
-    switch (i) {
+    match (i) {
         case 0: return vibrato(env(mix(harmonics(DRAWBARS, 0.9, -12)), 0.004, 0.1, 1, 0.05), 6.2, 0.06);
         case 1: return audio.fm_instrument(7) with {            // the third harmonic is a knock at the start
             op1 = audio.fm_op(0.5, 0.6, 0.003, 0.1, 1, 0.05), op2 = audio.fm_op(1, 0.7, 0.003, 0.1, 1, 0.05),
@@ -254,7 +254,7 @@ audio.Instrument amplified(float drive, float at, float pick, float body) {
 }
 
 audio.Instrument guitar(int i) {
-    switch (i) {
+    match (i) {
         case 0: return audio.ks_nylon();
         case 1: return audio.ks_guitar();
         case 2: return plucked(0.9965, 0.6, 0.38, 0.3, 0.7);
@@ -267,7 +267,7 @@ audio.Instrument guitar(int i) {
 }
 
 audio.Instrument bass(int i) {
-    switch (i) {
+    match (i) {
         case 0: return plucked(0.991, 0.62, 0.34, 0.36, 0.8);
         case 1: return audio.ks_bass() with { drive = 0.0 };
         case 2: return plucked(0.9962, 0.34, 0.75, 0.1, 0.85);
@@ -288,7 +288,7 @@ audio.Instrument bowed(float attack, float cutoff, float shake) {
 }
 
 audio.Instrument strings(int i) {
-    switch (i) {
+    match (i) {
         case 0: return bowed(0.07, 4200, 0.16);
         case 1: return bowed(0.08, 2900, 0.14);
         case 2: return bowed(0.08, 2000, 0.12);
@@ -301,7 +301,7 @@ audio.Instrument strings(int i) {
 }
 
 audio.Instrument ensemble(int i) {
-    switch (i) {
+    match (i) {
         case 0: return env(filter(section(.Analog, 0.85, 6, 13), 2700, 500, 0.4), 0.11, 0.3, 0.9, 0.35) with { reverb = 0.5 };
         case 1: return env(filter(section(.Analog, 0.8, 6, 15), 1900, 400, 0.6), 0.28, 0.4, 0.9, 0.6) with { reverb = 0.55 };
         case 2: return env(filter(section(.Analog, 0.9, 7, 20), 2600, 1200, 0.5, 0.15), 0.08, 0.5, 0.85, 0.45) with { reverb = 0.45 };
@@ -327,7 +327,7 @@ audio.Instrument brass_section(float attack, float cutoff, float sweep, float re
 }
 
 audio.Instrument brass(int i) {
-    switch (i) {
+    match (i) {
         case 0: return horn(0.03, 0.62, 0.35, 0.1);
         case 1: return horn(0.045, 0.5, 0.3, 0.07);
         case 2: return horn(0.05, 0.32, 0.15, 0.0);
@@ -348,7 +348,7 @@ audio.Instrument sax(float breath, float reed, float damping) {
 }
 
 audio.Instrument reed(int i) {
-    switch (i) {
+    match (i) {
         case 0: return sax(0.1, 0.5, 0.16);
         case 1: return sax(0.14, 0.42, 0.24);
         case 2: return sax(0.18, 0.4, 0.34);
@@ -361,7 +361,7 @@ audio.Instrument reed(int i) {
 }
 
 audio.Instrument pipe(int i) {
-    switch (i) {
+    match (i) {
         case 0: return audio.pipe_flute() with { pipe_breath = 0.12, attack = 0.05 };
         case 1: return audio.pipe_flute();
         case 2: return audio.pipe_ocarina() with { pipe_breath = 0.08, vibrato_depth = 0.03, attack = 0.03, reverb = 0.35 };
@@ -374,7 +374,7 @@ audio.Instrument pipe(int i) {
 }
 
 audio.Instrument lead(int i) {
-    switch (i) {
+    match (i) {
         case 0: return filter(env(mix(square(0.7), square(0.3, 0.5, 5)), 0.003, 0.2, 0.85, 0.06), 5200, 0, 1, 0, 0.8);
         case 1: return filter(env(mix(saw(0.7, -5), saw(0.7, 5)), 0.003, 0.2, 0.85, 0.08), 4800, 2000, 0.3, 0.1);
         case 2: return vibrato(env(mix(harmonics([1.0, 0.12, 0.2, 0.05]), harmonics([1.0, 0.2], 0.3, 12, 6), audio.osc(.Noise, 0.03, 24)), 0.03, 0.1, 0.95, 0.08), 5.0, 0.08);
@@ -394,7 +394,7 @@ audio.Instrument slow(audio.Instrument it, float attack, float release) {
 }
 
 audio.Instrument pad(int i) {
-    switch (i) {
+    match (i) {
         case 0: return audio.fm_instrument(4) with {            // a bell over a slow pad
             op1 = audio.fm_op(1, 0.7, 0.35, 1, 0.9, 1.2, -5), op2 = audio.fm_op(1, 0.22, 0.6, 1, 0.7, 1),
             op3 = audio.fm_op(2, 0.6, 0.002, 2.5, 0.1, 1.2, 5), op4 = audio.fm_op(7, 0.25, 0.001, 0.7, 0, 0.3),
@@ -411,7 +411,7 @@ audio.Instrument pad(int i) {
 }
 
 audio.Instrument effects(int i) {
-    switch (i) {
+    match (i) {
         case 0: return bell(2.2, 7.1, 0.35, 0.5) with { reverb = 0.7 };
         case 1: return slow(filter(mix(saw(0.6, -7), saw(0.6, 7, 7), saw(0.4, 0, -12)), 900, 1800, 2.0, 0.15), 0.3, 1.0);
         case 2: return bell(2.8, 4.0, 0.45, 1.0) with { reverb = 0.6 };
@@ -424,7 +424,7 @@ audio.Instrument effects(int i) {
 }
 
 audio.Instrument ethnic(int i) {
-    switch (i) {
+    match (i) {
         case 0: return plucked(0.9985, 0.05, 1.0, 0.05, 0.3) with { reverb = 0.35 };
         case 1: return plucked(0.986, 0.12, 0.95, 0.12, 0.6);
         case 2: return plucked(0.982, 0.24, 1.0, 0.07, 0.6);
@@ -437,7 +437,7 @@ audio.Instrument ethnic(int i) {
 }
 
 audio.Instrument percussive(int i) {
-    switch (i) {
+    match (i) {
         case 0: return bell(1.6, 6.7, 0.4, 0.8);
         case 1: return audio.modal_cowbell();
         case 2: return bell(1.3, 2.0, 0.45, 0.3) with { reverb = 0.35 };
@@ -455,7 +455,7 @@ audio.Instrument hiss(float decay, float release, float cutoff, audio.FilterMode
 }
 
 audio.Instrument sounds(int i) {
-    switch (i) {
+    match (i) {
         case 0: return hiss(0.12, 0.05, 2600, .BandPass, 0.6);
         case 1: return hiss(0.5, 0.2, 1800) with { attack = 0.08, sustain = 0.4 };
         case 2: return audio.air_surf();
@@ -486,7 +486,7 @@ Drum[] kit(int number) {
     int kick_pitch = 36;
     int snare_pitch = 52;
     float room = 0;
-    switch (number) {
+    match (number) {
         case 8: room = 0.3;
         case 16:
             kick = kick with { modal_decay = 0.45, drive = 0.3 };

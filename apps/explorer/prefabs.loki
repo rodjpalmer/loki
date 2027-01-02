@@ -674,7 +674,7 @@ csg.Solid torii(bool near) {
 }
 
 csg.Solid shape(string name, bool near) {
-    switch (name) {
+    match (name) {
         case "carved ball":   return carved_ball(near);
         case "hollow cube":   return hollow_cube(near);
         case "sponge":        return sponge(near);
@@ -707,7 +707,7 @@ csg.Solid shape(string name, bool near) {
 
 // Where it shines. The world has the colour.
 Glow[] lamps(string name) {
-    switch (name) {
+    match (name) {
         case "carved ball":   return [Glow{0, 8.5, 0, 24}];
         case "hollow cube":   return [Glow{0, 9.0, 0, 26}];
         case "sponge":        return [Glow{0, 9.0, 0, 22}];
@@ -737,7 +737,7 @@ Glow[] lamps(string name) {
 struct Tile { float u, v; }      // how much one picture covers
 
 Tile tile(string material) {
-    switch (material) {
+    match (material) {
         case "bricks":            return Tile{8.0, 8.0};
         case "moire":             return Tile{9.0, 9.0};
         case "plasma":            return Tile{14.0, 14.0};

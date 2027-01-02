@@ -11,7 +11,7 @@
 //   Q W E R T Y  play extra pitched/world percussion (Timpani, Conga, Marimba,
 //                Vibraphone, KS Tabla, Wind Chimes)
 //   A S D F G H  play a melodic Marimba / Vibraphone / Bell scale
-//   M            switch melodic keyboard between Marimba / Vibraphone / Modal Bell / Wind Chimes
+//   M            match melodic keyboard between Marimba / Vibraphone / Modal Bell / Wind Chimes
 //   Esc          quit
 
 import "loki:audio";
@@ -132,12 +132,12 @@ void tick() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit:
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space: groove_on = !groove_on;
                     case .M:
@@ -186,7 +186,7 @@ bool frame(float dt) {
         float y = 84 + float(ch) * 32;
         set_color(34, 38, 54, 255);
         fill_rect(235, y, 360, 20);
-        switch (ch) {
+        match (ch) {
             case 0, 1, 4, 8: set_color(240, 155, 95, 255);      // amber: modal
             case 5, 6:       set_color(115, 220, 165, 255);     // mint: PhISEM particles
             case 9:          set_color(185, 140, 250, 255);     // violet: KS drum blend

@@ -48,7 +48,7 @@ bool! init() {
 void make_it() {
     float v = sets[int(kind)];
     float t = time();
-    switch! (kind) {
+    match! (kind) {
         case .Rooms:
             level = procgen.rooms(W, H, seed, procgen.dungeon() with { loops = v, wide = wide });
             call = format("procgen.rooms({}, {}, {}, procgen.dungeon() with {{ loops = {:.2f}, wide = {} }})", W, H, seed, v, wide);
@@ -74,7 +74,7 @@ bool frame(float dt) {
         if (ev.type == .Quit) return false;
         if (ev.type != .KeyDown) continue;
         int k = int(kind);
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .Space, .Right: seed++;
             case .Left: seed--;

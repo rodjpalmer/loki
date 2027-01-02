@@ -162,7 +162,7 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 		// Only the value knows its type: a struct says its name.
 		t = type_of_value(e.prog, v)
 		if t == nil do return enc_fail(e, "a function can't be saved")
-		if t.kind == .Struct {
+		if t.kind == .Struct || t.kind == .Union {
 			tagged = true
 			if is_library_type(e.prog, t) do return enc_fail(e, "a '%s' belongs to a library and can't be saved through an interface", t.name)
 		}
@@ -186,6 +186,35 @@ enc_value :: proc(e: ^Encoder, v: Value, t: ^Type) -> bool {
 		} else {
 			enc_int(e, v.i)
 		}
+	case .Union:
+		so := (^Struct_Obj)(v.obj)
+		vi := int(so.fields[0].i)
+		if vi < 0 || vi >= len(t.union_variants) do return enc_fail(e, "invalid active variant for union '%s'", t.name)
+		variant := t.union_variants[vi]
+		n := 2 + (1 if tagged else 0)
+		enc_open(e, n, true)
+		i := 0
+		if tagged {
+			enc_item(e, i)
+			i += 1
+			enc_key(e, "$type")
+			enc_str(e, t.name)
+		}
+		enc_item(e, i)
+		enc_key(e, "$variant")
+		enc_str(e, variant.name)
+		i += 1
+		enc_item(e, i)
+		enc_key(e, "$payload")
+		payload := so.fields[1]
+		retain(payload)
+		ok := enc_value(e, payload, variant.payload)
+		release(payload)
+		if !ok {
+			e.path = fmt.tprintf(".%s%s", variant.name, e.path)
+			return false
+		}
+		enc_close(e, n, true)
 	case .Fixed_Array:
 		n := t.array_len
 		enc_open(e, n, false)
@@ -1010,6 +1039,35 @@ dec_value :: proc(d: ^Decoder, n: ^Data_Node, t: ^Type) -> (out: Value, ok: bool
 		if n.type == .Str {
 			if x, found := enum_value(t, n.s); found do return val_int(x), true
 			return {}, dec_fail(d, n.at, "'%s' has no member '%s'", t.name, n.s)
+		}
+	case .Union:
+		if n.type == .Map {
+			variant_name := ""
+			payload_node: ^Data_Node
+			for i := 0; i + 1 < len(n.items); i += 2 {
+				key := &n.items[i]
+				if key.type != .Str do continue
+				if key.s == "$variant" && n.items[i + 1].type == .Str do variant_name = n.items[i + 1].s
+				if key.s == "$payload" do payload_node = &n.items[i + 1]
+			}
+			vi := -1
+			for variant, i in t.union_variants {
+				if variant.name == variant_name {
+					vi = i
+					break
+				}
+			}
+			if vi < 0 do return {}, dec_fail(d, n.at, "union '%s' has no variant '%s'", t.name, variant_name)
+			if payload_node == nil do return {}, dec_fail(d, n.at, "union '%s.%s' is missing its payload", t.name, variant_name)
+			payload, good := dec_value(d, payload_node, t.union_variants[vi].payload)
+			if !good {
+				d.path = fmt.tprintf(".%s%s", variant_name, d.path)
+				return {}, false
+			}
+			so := new_struct(t)
+			so.fields[0] = val_int(i64(vi))
+			so.fields[1] = payload
+			return val_obj(.Struct, &so.hdr), true
 		}
 	case .Type:
 		if n.type == .Str {

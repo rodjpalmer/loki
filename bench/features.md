@@ -38,7 +38,7 @@ How many work:
 | generic functions on numbers | yes | compiled | yes | yes |
 | reading and writing globals, `const` | yes | yes | yes | yes |
 | `for`, `while`, ranges, `break`, `continue` | yes | compiled | yes | yes |
-| `switch` on numbers and enums, ranges | yes | compiled | yes | yes |
+| `match` on numbers and enums, ranges | yes | compiled | yes | yes |
 
 ## Text and bytes
 
@@ -47,7 +47,7 @@ How many work:
 | `binary` | yes | yes | yes | yes |
 | `format` | yes | yes | yes | yes |
 | `print` | yes | yes | yes | yes |
-| `switch` on strings, `like` with captures | yes | yes | yes | yes |
+| `match` on strings, `like` with captures | yes | yes | yes | yes |
 | strings: join, slice, compare, search | yes | yes | yes | yes |
 | characters: `char_count`, `for (string ch : s)` | yes | yes | yes | yes |
 

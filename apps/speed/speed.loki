@@ -161,7 +161,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "race":  stage.go(.Race);
         case "title": stage.go(.Title);
         case "back":  stage.close();
@@ -241,7 +241,7 @@ void draw_flat(float dt) {
     float h = float(window_height());
     float k = clamp(h / 720, 0.7, 2.5);
     if (stage.shows(.Race) && stage.now != .Results) hud.draw_race(dt);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             hud.draw_menu();
             if (kept.lap > 0) hud.text(format("BEST LAP {}     BEST RACE {}", hud.time_text(kept.lap), hud.time_text(kept.race)), w / 2, h * 0.38, 2.2 * k, hud.GOLD, .Middle);
@@ -279,7 +279,7 @@ void react() {
             if (e.what == race.Happening.Go) hud.say("GO!", 1.2);
             continue;
         }
-        switch (e.what) {
+        match (e.what) {
             case .Lap:
                 if (me.lap == race.LAPS) hud.say("FINAL LAP", 2.2);
                 else hud.say("LAP " + string(me.lap), 1.6);

@@ -28,11 +28,11 @@
 | `a.length`, `a.size()`, `a.append(x)` | `a.len`, `a.push(x)`, `a.pop()`, `a.remove(i)`, `a.clear()` |
 | `void add(int[] xs, int x) { xs.push(x); }` | Slice headers pass by value — **return it**: `int[] add(int[] xs, int x) { xs.push(x); return xs; }` |
 | `try { f(); } catch (e) {}` or `throw err;` | `auto v = try f();` or `auto v = f() catch fallback;` or `return error(.Invalid, "msg");` |
-| `switch` or `string[] NAMES` to turn an enum into words | `e.name`, `e.description`: write the words in the enum |
+| `match` or `string[] NAMES` to turn an enum into words | `e.name`, `e.description`: write the words in the enum |
 | Calling `T!` function without `try`/`catch` | Must handle every `T!` return with `try` or `catch` |
 | `struct Node { Node next; }` or `my_struct == null` | `struct` is a non-null value type; use `class` for references, `null`, or recursion |
 | `this.x = 5;` inside a `struct` method | `this` is read-only in `struct` methods: return `this with { x = 5 };` (use `class` to mutate) |
-| `switch (x) { case 1: a(); break; }` | `switch` **never falls through** (no `break` needed; multi-match: `case 1, 2:`) |
+| `match (x) { case 1: a(); break; }` | `match` **never falls through** (no `break` needed; multi-match: `case 1, 2:`) |
 | `#include <stdio.h>` or `import fs;` | `import "loki:fs";` (double-quoted string + `;`; prefix is the last path segment: `fs.`) |
 | `import "std:physics2d";`, `import "std:font";` | Subfolder modules need the full path: `import "std:2d/physics2d";`, `import "std:art/font";` (still accessed as `physics2d.`, `font.`) |
 | `fs.read_file("a.txt")` | `string s = try app.state.read_text("a.txt");` (`import "loki:app";`), or for any path: `auto p = try fs.local("a.txt"); auto f = try p.open("r"); defer f.close(); string s = try io.text(f).read_all();` |
@@ -221,16 +221,16 @@ for (int n : evens()) { if (n > 10) break; print(n); }
 // Fallible generator returns `TryIter<T>` (NOT `Iter<T>!`), looped with: for (string l : try lines(p)) { ... }
 
 // Switch (NO fallthrough; multi-value, ranges, globs, type cases)
-switch! (st) {                            // `switch!` enforces exhaustive enum cases
+match! (st) {                            // `match!` enforces exhaustive enum cases
     case .Idle, .Run: print("ground");
     case .Jump:       print("air");
 }
-switch (line) {
+match (line) {
     case like "give * to *" (item, who): print(who, item); // glob (`ilike` ignores case)
     case "quit": return;
     default: print("unknown");
 }
-switch (any_or_iface) {
+match (any_or_iface) {
     case Player p if p.health > 0: print(p.health);
     default: print("other");
 }
@@ -677,7 +677,7 @@ bool frame(float dt) {
     while (poll_event(ev)) {
         if (ev.type == .Quit) return false;
         if (ev.type != .KeyDown) continue;
-        switch (ev.key) {
+        match (ev.key) {
             case .Escape: return false;
             case .R:      game = rules.Game{};
         }

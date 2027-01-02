@@ -75,7 +75,7 @@ float clock = 0;
 // --- the players -------------------------------------------------------------------------
 
 void settings() {
-    switch (model) {
+    match (model) {
         case 1: hero.can = [player3d.basic_walk(), player3d.first_person(), player3d.arena() with { hop = true }][kind];
         case 2: hero.can = [player3d.basic_walk(), player3d.third_person(), player3d.third_person() with { bunny = 22 }][kind];
         case 3: plane.can = [player3d.basic_flight(), player3d.full_flight(), player3d.stunt_flight()][kind];
@@ -144,7 +144,7 @@ void tell(string what, bool often = false) {
 }
 
 camera3d.Shot shot() {
-    switch (model) {
+    match (model) {
         case 2: return camera3d.third_person(hero.place(), hero.yaw, hero.pitch) with { fov = 66 };
         case 3:
             if (plane.can.loops) return camera3d.chase(plane.place(), plane.forward, plane.up, 8, 2);
@@ -241,7 +241,7 @@ void hud() {
     fill_rect(12, 12, 800, 80);
     letters.draw(MODELS[model] + ": " + settings_name(), 24, 18);
     string how = "";
-    switch (model) {
+    match (model) {
         case 3: how = format("{:.0f} m/s, {:.0f} m high{}{}", plane.speed, plane.pos.y, plane.stalling ? ", stalling" : "", plane.hovering ? ", hovering" : "");
             bar("boost", 24, plane.energy, 255, 190, 80);
             bar("throttle", 220, plane.throttle, 120, 200, 255);
@@ -271,7 +271,7 @@ bool frame(float dt) {
         if (ev.type != .KeyDown || ev.repeat) continue;
         int digit = int(ev.key) - int(Key.Num1) + 1;
         if (digit >= 1 && digit <= 4) { model = digit; settings(); rig.glide_over(0.8); }
-        switch (ev.key) {
+        match (ev.key) {
             case .B: kind = (kind + 1) % 3; settings(); tell(settings_name());
             case .R: restart();
             case .V: grown = !grown;

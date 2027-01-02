@@ -212,7 +212,7 @@ void tick() {
 
 // What is on the stage is new, and all is dark
 void enter() {
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             took = 0; got = 0; of_all = 0; g.deaths = 0;
             begin(0);
@@ -255,7 +255,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "play":  next_level = menu.value("level"); whole = next_level == 0; stage.go(.Game);
         case "again": took += g.clock; next_level = g.level; stage.go(.Game);
         case "title": stage.go(.Title);
@@ -305,7 +305,7 @@ void run(float dt) {
 }
 
 void show(play.News n) {
-    switch (n.what) {
+    match (n.what) {
         case .Jumped:     sfx.play(.Jump);
         case .Landed:     sfx.play(.Land);
         case .Shot:       sfx.play(.Laser, 0.5);
@@ -321,7 +321,7 @@ void show(play.News n) {
         case .Checkpoint: sfx.play(.PowerUp);
         case .Won:        sfx.play(.Win); tunes.stop(0.4);
     }
-    switch (n.what) {
+    match (n.what) {
         case .Jumped:     squash.kick(0.3);
         case .Landed:     squash.kick(-0.35);
         case .Coin:       pops.tally("coins", 1, n.at, 0xffe26e); purse.kick(0.3);
@@ -338,7 +338,7 @@ void show(play.News n) {
             store.save("settings", kept);
             if (old > 0) pops.add("New best time", vec2.of(n.at.x, n.at.y - 20), 0xffe26e);
     }
-    switch (n.what) {
+    match (n.what) {
         case .Jumped:     fx.burst(.Dust, vec2.of(n.at.x, n.at.y + 7));
         case .Landed:     fx.burst(.Dust, n.at, 1.5);
         case .Shot:       fx.spray(.Sparks, n.at, vec2.of(g.hero.face, 0), 0.3);
@@ -442,7 +442,7 @@ void draw_tiles() {
         if (c == 0 || c == ' ') continue;
         float sx = x * play.SIZE;
         float sy = y * play.SIZE;
-        switch (c) {
+        match (c) {
             case '#':
                 color(l.ground);
                 put(sx, sy, 16, 16);
@@ -515,7 +515,7 @@ void draw_things(float a) {
 void draw_enemy(play.Enemy e, vec2.Vec2 p) {
     int i = FOES + g.level * 6 + int(e.kind) * 2 + (e.flash > 0 ? 1 : 0);
     float foot = p.y + e.body.box.h / 2;
-    switch (e.kind) {
+    match (e.kind) {
         case .Walker: picture(i, p.x, foot, false, 1, 1 + sin(clock * 10 + e.home.x) * 0.06);
         case .Flyer:  picture(i, p.x, foot + 3, false, 1 - sin(clock * 18) * 0.08, 1 + sin(clock * 18) * 0.12);
         case .Turret: picture(i, p.x, foot, false, 1, e.reload < 0.3 ? 0.85 : 1.0);     // ducks before it spits
@@ -558,7 +558,7 @@ void draw_menu() {
     if (stage.now == .Game) return;
     set_color(16, 18, 40, stage.now == .Pause ? 150 : 90);
     fill_rect(0, 0, w, h);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             large.center("Platformer", mid, h * 0.2 + sin(clock * 1.5) * 6 - 22, 0xffe26e);
             float best = kept.best[menu.value("level")];

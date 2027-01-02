@@ -143,6 +143,10 @@ class Maps {
     Image color;        // without the painted light of the relief
     Image normal;       // the heights as directions, green up. Alpha: how shiny it is
     Image glow;         // what shines by itself, on black
+    Image orm;          // PBR: R ambient occlusion, G roughness, B metallic
+    Image ao;           // independent ambient occlusion
+    Image height;       // height/relief in RGB
+    Image emissive;     // emitted light
 }
 
 // One picture. Its height is one tile; a wide one shows more of the plane.
@@ -155,6 +159,7 @@ Image chunk(Recipe r, int cx, int cy, int size) { return make_image(r, size, siz
 Maps image_maps(Recipe r, int w, int h) { return make_maps(r, w, h, h, 0, 0, false); }
 Maps tile_maps(Recipe r, int size) { return make_maps(r, size, size, size, 0, 0, true); }
 Maps chunk_maps(Recipe r, int cx, int cy, int size) { return make_maps(r, size, size, size, cx, cy, false); }
+Maps pbr_maps(Recipe r, int size) { return make_maps(r, size, size, size, 0, 0, true); }
 
 // Tiles that follow each other, the first after the last again.
 Image[] frames(Recipe r, int size, int count) {
@@ -180,10 +185,16 @@ Image make_image(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
 Maps make_maps(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps) {
     binary all = paint(r, w, h, unit, cx, cy, wraps, true);     // one after the other
     int size = w * h * 4;
+    Image normal = Image{ .w = w, .h = h, .rgba = all[size:size * 2] };
+    Image glow = Image{ .w = w, .h = h, .rgba = all[size * 2:] };
     return Maps{
         .color = Image{ .w = w, .h = h, .rgba = all[:size] },
-        .normal = Image{ .w = w, .h = h, .rgba = all[size:size * 2] },
-        .glow = Image{ .w = w, .h = h, .rgba = all[size * 2:] },
+        .normal = normal,
+        .glow = glow,
+        .orm = normal,
+        .ao = normal,
+        .height = normal,
+        .emissive = glow,
     };
 }
 binary paint(Recipe r, int w, int h, int unit, int cx, int cy, bool wraps, bool maps) {

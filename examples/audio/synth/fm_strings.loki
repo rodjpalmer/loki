@@ -120,12 +120,12 @@ void tick() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit:
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space:
                         groove_on = !groove_on;
@@ -198,7 +198,7 @@ bool frame(float dt) {
     letters.draw("16-Step Groove Sequencer", 620, 172, 0x8C98B2);
 
     // Solo preset selector list
-    letters.draw("Solo Keyboard Presets (press 1-9 to switch, A..K to play):", 28, 288, 0xDCE4F5);
+    letters.draw("Solo Keyboard Presets (press 1-9 to match, A..K to play):", 28, 288, 0xDCE4F5);
     for (int i, Preset p : PRESETS) {
         float y = 316 + float(i) * 24;
         if (i == selected_preset) {

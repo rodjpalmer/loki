@@ -43,7 +43,7 @@ void wear(int set) {
     if (!diving) w.above.now.climate = land;
 }
 weather.Climate climate_of(blocks.Set s) {
-    switch (s.name) {
+    match (s.name) {
         case "snowy":                              return weather.nordic();
         case "desert", "scrubland", "canyon":      return weather.desert();
         case "jungle", "swamp", "coast":           return weather.tropical();

@@ -240,7 +240,7 @@ void volumes() {
 
 void enter() {
     menu = scene.menu(small);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             playing = false;
             g = rules.game(rand_int(1, 999999));        // something to look at
@@ -286,7 +286,7 @@ void choose(float dt) {
     if (menu.moved) sfx.play(.Blip);
     if (what == "" || what == "back" && stage.now != .Pause) return;
     sfx.play(.Confirm);
-    switch (what) {
+    match (what) {
         case "new":
             g = rules.game(seed_wanted > 0 ? seed_wanted : rand_int(1, 999999));
             seed_wanted = 0;
@@ -394,7 +394,7 @@ void show(rules.News n) {
     say(n.text);
     vec2.Vec2 at = middle(n.at);
     vec2.Vec2 above = vec2.of(at.x, at.y - 9);
-    switch (n.what) {
+    match (n.what) {
         case .Stepped: sfx.play(.Footstep, 0.5);
         case .Struck:
             sfx.play_at(.Hit, at, v);
@@ -498,7 +498,7 @@ void draw_floor(bool all) {
             int n = (x * 7919 + y * 104729) % 97;
             int c = g.level.cell(x, y);
             int i = FLOOR + (n < 60 ? 0 : n % 4);
-            switch (c) {
+            match (c) {
                 case procgen.WALL:    i = g.level.open(x, y + 1) ? FRONT + n % 2 : ROCK;
                 case procgen.DOOR:    i = CLOSED;
                 case rules.OPEN_DOOR: i = OPEN;
@@ -617,7 +617,7 @@ void draw_menu() {
     float mid = w / 2;
     set_color(12, 8, 22, stage.now == .Title ? 130 : 185);
     fill_rect(0, 0, w, h);
-    switch (stage.now) {
+    match (stage.now) {
         case .Title:
             large.center("The Crown Below", mid, h * 0.16 + sin(clock * 1.4) * 5 - 22, 0xffe26e);
             icon(int(rules.Thing.Crown), mid, h * 0.11, 5);

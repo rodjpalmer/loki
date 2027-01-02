@@ -2,7 +2,7 @@
 //
 //   loki examples/audio/synth/filters.loki
 //
-//   1 .. 8         switch filter mode live (LowPass24..LadderHot)
+//   1 .. 8         match filter mode live (LowPass24..LadderHot)
 //   Up / Down      cutoff frequency
 //   Left / Right   resonance
 //   Q / W          filter_drive (pre-filter input saturation)

@@ -71,7 +71,7 @@ string written(Place p, int digits = 4) {
     return _digits(abs(p.lat), digits) + (p.lat < 0 ? "° S, " : "° N, ") + _digits(abs(p.lon), digits) + (p.lon < 0 ? "° W" : "° E");
 }
 string _digits(float x, int digits) {
-    switch (digits) {
+    match (digits) {
         case 0: return format("{:.0f}", x);
         case 1: return format("{:.1f}", x);
         case 2: return format("{:.2f}", x);

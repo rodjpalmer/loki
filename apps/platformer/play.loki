@@ -81,7 +81,7 @@ class Game {
         for (int y = 0; y < t.h; y++) for (int x = 0; x < t.w; x++) {
             vec2.Vec2 floor_at = vec2.of((x + 0.5) * SIZE, (y + 1) * SIZE);
             int c = t.cell(x, y);
-            switch (c) {
+            match (c) {
                 case 'o': all_coins++;
                 case 'P': start = floor_at;
                 case 'E': exit = floor_at;
@@ -212,7 +212,7 @@ class Game {
             e.flash -= dt;
             float far = vec2.distance(prey, e.was);
             bool sees = !dead && !won && far < 170 && land.tiles.sees(e.was, prey);
-            switch (e.kind) {
+            match (e.kind) {
                 case .Walker:
                     // turns at walls, and before the edge
                     float ahead = e.face > 0 ? b.box.right() + 1 : b.box.x - 1;

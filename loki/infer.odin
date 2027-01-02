@@ -841,6 +841,27 @@ tp_step :: proc(
 		tp_mark_type(tp, t)
 		append(cur, t)
 
+	case .Make_Union:
+		if sp < 1 do return "stack underflow on Make_Union"
+		pop(cur)
+		t := prog.types[ins.a]
+		tp_mark_type(tp, t)
+		append(cur, t)
+
+	case .Union_Is:
+		if sp < 1 do return "stack underflow on Union_Is"
+		t := cur[len(cur) - 1]
+		if t.kind != .Union || int(ins.a) >= len(t.union_variants) do return "Union_Is variant does not belong to subject union"
+		cur[len(cur) - 1] = prog.t_bool
+
+	case .Union_Payload:
+		if sp < 1 do return "stack underflow on Union_Payload"
+		t := cur[len(cur) - 1]
+		if t.kind != .Union || int(ins.a) < 0 || int(ins.a) >= len(t.union_variants) do return "Union_Payload variant does not belong to subject union"
+		payload := t.union_variants[ins.a].payload
+		tp_mark_type(tp, payload)
+		cur[len(cur) - 1] = payload
+
 	case .Make_Array:
 		t := prog.types[ins.a]
 		cnt := int(ins.b)

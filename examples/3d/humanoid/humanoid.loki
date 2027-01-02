@@ -153,7 +153,7 @@ void frame_view() {
 }
 
 bool! press(Key key) {
-    switch (key) {
+    match (key) {
         case Key.M:
             village = !village;
             frame_view();
@@ -186,7 +186,7 @@ void draw_bones(humanoid.Human h) {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .MouseDown: dragging = true;
             case .MouseUp: dragging = false;

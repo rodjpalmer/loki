@@ -195,7 +195,7 @@ bool! frame(float dt) {
     work();
     Site at = under(mouse_x(), mouse_y());
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit: return false;
             case .MouseWheel: away = clamp(away * (1.0 - ev.y * 0.06), 6.0, 220.0);
             case .MouseDown: moved = 0.0;
@@ -208,7 +208,7 @@ bool! frame(float dt) {
             case .MouseUp:
                 if (moved < 6.0 && at != null && !town) at.parent = !at.parent;
             case .KeyDown:
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space:  fresh();
                     case .Return: breed();

@@ -34,7 +34,7 @@ bool! init() {
     set_tick_rate(60);
 
     // Instruments 0..5. Each channel plays one at a time, and a song row can
-    // switch it: channel 3 here plays kick, snare and hat.
+    // match it: channel 3 here plays kick, snare and hat.
     audio.Instrument lead = audio.instrument(.Square) with {
         duty = 0.25, decay = 0.2, sustain = 0.5, release = 0.25, vibrato_rate = 5.5, vibrato_depth = 0.15,
         reverb = 0.35, volume = 0.55,
@@ -82,7 +82,7 @@ void! add_bar(int id, string[] lead, string chord, string arp, string bass) {
         string c = r == 0 ? chord + " 1 40 " + arp : ".";       // held, arpeggiated each tick
         string b = r % 2 == 0 ? bass + " 2" : "off";
         string d = ".";
-        switch (r % 8) {
+        match (r % 8) {
             case 0:    d = "C-2 3";                             // kick
             case 4:    d = "D-3 4";                             // snare: noise, pitched
             case 2, 6: d = "A-6 5";                             // hat
@@ -109,12 +109,12 @@ void tick() {
 
 bool frame(float dt) {
     while (poll_event(ev)) {
-        switch (ev.type) {
+        match (ev.type) {
             case .Quit:
                 return false;
             case .KeyDown:
                 if (ev.repeat) continue;
-                switch (ev.key) {
+                match (ev.key) {
                     case .Escape: return false;
                     case .Space:
                         if (audio.song_playing()) audio.stop_song(); else start_song();

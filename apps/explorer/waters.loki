@@ -25,7 +25,7 @@ g3d.Water kind(string name) {
         biome.Pool p = biomes.kit.liquid;
         return g3d.Water{ .deep = p.deep, .shallow = p.shallow, .clear = p.clear, .waves = p.waves * 0.6, .length = 14.0 + p.waves * 20.0, .speed = 1, .ripples = 0.5, .foam = p.waves, .reflect = p.kind == .Milk ? 0.5 : 0.9 };
     }
-    switch (name) {
+    match (name) {
         case "coast":  return water.sea() with { waves = 0.6, length = 34.0, clear = 7.0, foam = 1.6 };
         case "jungle": return water.lake() with { waves = 0.1, length = 18.0, clear = 2.5, foam = 0.4 };
     }
@@ -90,7 +90,7 @@ void on_land() {
         if (line < country.here.top) g3d.coat(g3d.snow(0.85) with { from = (line - country.here.base) / country.metres, over = 60.0 });
         return;
     }
-    switch (look.worn.name) {
+    match (look.worn.name) {
         case "desert", "canyon":   g3d.coat(g3d.sand(0.4));
         case "jungle":             g3d.coat(g3d.moss(0.35));
         case "volcanic", "heavy":  g3d.coat(g3d.ash(0.5));

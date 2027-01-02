@@ -8,7 +8,7 @@ import "core:fmt"
 // Static types (owned by a Program's arena)
 // ---------------------------------------------------------------------------
 
-Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Fixed_Array, Struct, Interface, Enum, Map, Func, Queue, Rune, Binary, Type, Result, Table }
+Type_Kind :: enum u8 { Void, Null, Int, Float, Bool, String, Slice, Fixed_Array, Struct, Interface, Enum, Union, Map, Func, Queue, Rune, Binary, Type, Result, Table }
 
 Scalar_Kind :: enum u8 {
 	None,
@@ -23,6 +23,12 @@ Struct_Layout :: enum u8 {
 	Heap,   // `struct` with ref fields (string, slice, class, ...): CoW Struct_Obj with []Value
 	Inline, // Pure-POD `struct` <= 8 bytes: stored 100% inline in Value (zero heap alloc!)
 	Pod,    // Pure-POD `struct` > 8 bytes: flat CoW Pod_Obj with []u8
+}
+
+Union_Variant :: struct {
+	name:    string,
+	payload: ^Type,
+	line:    int,
 }
 
 Type :: struct {
@@ -45,6 +51,9 @@ Type :: struct {
 	fields:     [dynamic]Field,  // struct fields, or fields an interface requires
 	methods:    [dynamic]Method, // struct methods, or methods an interface requires
 	index:      int,             // index into Program.types (used by bytecode operands)
+	union_variants: [dynamic]Union_Variant,
+	union_owner: ^Type,          // generated payload struct for a union variant
+	union_variant: int,
 
 	// generics (monomorphized instantiations & generic methods)
 	origin_decl:     ^Struct_Decl,       // template Struct_Decl for instantiated generic struct/class
@@ -154,7 +163,7 @@ is_value_struct :: #force_inline proc(t: ^Type) -> bool {
 }
 
 is_value_agg :: #force_inline proc(t: ^Type) -> bool {
-	return t != nil && ((t.kind == .Struct && t.is_value) || t.kind == .Fixed_Array)
+	return t != nil && ((t.kind == .Struct && t.is_value) || t.kind == .Union || t.kind == .Fixed_Array)
 }
 
 is_unsigned_scalar :: #force_inline proc(s: Scalar_Kind) -> bool {
@@ -1114,6 +1123,13 @@ zero_value :: proc(t: ^Type) -> (v: Value) {
 				v = val_obj(.Struct, &so.hdr)
 			}
 		}
+	case .Union:
+		if len(t.union_variants) > 0 {
+			so := new_struct(t)
+			so.fields[0] = val_int(0)
+			so.fields[1] = zero_value(t.union_variants[0].payload)
+			v = val_obj(.Struct, &so.hdr)
+		}
 	}
 	return
 }
@@ -1297,7 +1313,15 @@ format_value :: proc(b: ^strings.Builder, v: Value, quote_strings := false, dept
 		}
 	case .Struct:
 		so := (^Struct_Obj)(v.obj)
-		if so.type.kind == .Fixed_Array {
+		if so.type.kind == .Union {
+			vi := int(so.fields[0].i)
+			if vi < 0 || vi >= len(so.type.union_variants) {
+				strings.write_string(b, "<invalid union>")
+			} else {
+				payload := so.fields[1]
+				format_value(b, payload, true, depth + 1)
+			}
+		} else if so.type.kind == .Fixed_Array {
 			strings.write_byte(b, '[')
 			for f, i in so.fields {
 				if i > 0 do strings.write_string(b, ", ")
@@ -1380,6 +1404,8 @@ dyn_is :: proc(v: Value, t: ^Type) -> bool {
 		if v.kind == .Packed do return packed_type(v) == t
 		if v.kind == .Pod    do return (^Pod_Obj)(v.obj).type == t
 		return false
+	case .Union:
+		return v.kind == .Struct && (^Struct_Obj)(v.obj).type == t
 	case .Table:
 		return v.kind == .Struct && (^Struct_Obj)(v.obj).type == t.key
 	case .Func:
@@ -1592,7 +1618,7 @@ type_sig_equal :: proc(a, b: ^Type) -> bool {
 		return true
 	case .Int, .Float: return a.scalar == b.scalar
 	case .Struct: return a.name == b.name && a.is_value == b.is_value && a.layout == b.layout && a.byte_size == b.byte_size
-	case .Interface, .Enum: return a.name == b.name
+	case .Interface, .Enum, .Union: return a.name == b.name
 	}
 	return true
 }

@@ -87,7 +87,7 @@ class Spec {
 
 // How long a garment is when the spec says nothing: 0 to the hips, 1 to the ground
 float default_coverage(Garment g) {
-    switch (g) {
+    match (g) {
         case .Wrap:       return 0.25;
         case .Rags:       return 0.45;
         case .Tunic:      return 0.40;
@@ -113,7 +113,7 @@ class Part {
 // Light and relief of what a part is made of, nearly white: the corners have the colour. For textures.maps(..., 256)
 // and g3d.mapped(maps.color, maps.normal). People of the same `fabric` can share them: see surface_key()
 texture.Recipe surface(Part p, Spec s) {
-    switch (p.stuff) {
+    match (p.stuff) {
         case .Skin, .Eyes: return texture.Recipe{ .relief = 0.25, .layers = [
             texture.Layer{ .colors = [0xFFFFFF], .dull = 0.55 },
             texture.Layer{ .pattern = .Noise, .across = 6, .octaves = 3, .colors = [0xF4E8E4, 0xFFFFFF], .blend = .Multiply, .amount = 0.6 },
@@ -146,7 +146,7 @@ texture.Recipe surface(Part p, Spec s) {
     // Threads, which every cloth but felt and silk has, over its pattern
     texture.Layer[] all = [texture.Layer{ .colors = [0xFFFFFF], .dull = s.fabric == .Silk ? 0.35 : 0.92 }];
     texture.Layer band = texture.Layer{ .pattern = .Stripes, .across = 4, .width = 0.42, .soft = 0.04, .colors = [0x8E8A88], .blend = .Multiply, .amount = 0.7 };
-    switch (s.fabric) {
+    match (s.fabric) {
         case .Striped: all.push(band);
         case .Checked: all.push(band with { amount = 0.5 }); all.push(band with { across = 0, down = 4, amount = 0.5 });
         case .Quilted:
@@ -502,7 +502,7 @@ class Sculptor {
 
     void add(string name, Stuff stuff, fauna.MeshData m, int bone) {
         float shine = 0.08; float tight = 12.0;
-        switch (stuff) {
+        match (stuff) {
             case .Skin:    shine = 0.16; tight = 18.0;
             case .Cloth:   shine = spec.fabric == .Silk ? 0.38 : 0.04; tight = spec.fabric == .Silk ? 26.0 : 8.0;
             case .Leather: shine = 0.20; tight = 22.0;
@@ -656,7 +656,7 @@ class Sculptor {
                 c = c.mix(color.rgb(38, 52, 66), line * 0.85);
             }
             // the painted face
-            switch (front ? spec.makeup : Makeup.None) {
+            match (front ? spec.makeup : Makeup.None) {
                 case .None, .Lips: break;
                 case .Kohl:     c = c.mix(color.rgb(26, 22, 26), 0.85 * smooth(er * 1.75, er * 1.25, dist3(ax - e.x - 0.002, (y - e.y) * 1.5, 0.0)));
                 case .Stripe:   c = c.mix(paint, 0.9 * smooth(0.0150, 0.0125, abs(y - 0.071)));
@@ -774,7 +774,7 @@ class Sculptor {
         sdf.Field f = scalp(spec.hair == .Short || spec.hair == .Swept ? 0.0065 : 0.0095);
         float low = 0.02; float out = 0.030; float high = 0.030;     // how far it goes: down to, to the sides, over the top
         float back = 0.030;
-        switch (spec.hair) {
+        match (spec.hair) {
             case .Bald, .Shaved: break;
             case .Short:
                 if (!simple) f = locks(f, 17, 0.011, 0.0170, 0.0075, 38, 7, 6);
@@ -941,7 +941,7 @@ class Sculptor {
         float k = or_one(spec.horn_size);
         vec3.Vec3[] p = [on_skull(38, 38, -0.006)];
         float r = 0.016;
-        switch (spec.horns) {
+        match (spec.horns) {
             case .None: break;
             case .Nub:    p.push(p[0].add(vec3.of(0.012 * k * hd, 0.034 * k * hd, -0.012 * k * hd))); r = 0.015;
             case .Curved:
@@ -1304,7 +1304,7 @@ class Sculptor {
     }
 
     void make_trim(sdf.Field both, sdf.Field all, sdf.Field collar, float hem) {
-        switch (spec.trim) {
+        match (spec.trim) {
             case .None, .Hem, .Border, .Sash: break;
             case .Buttons:
                 if (spec.lod > 1 || spec.garment == .Wrap || spec.garment == .Armour) return;
@@ -1352,7 +1352,7 @@ class Sculptor {
     }
 
     void make_accessory(sdf.Field both, sdf.Field collar) {
-        switch (spec.accessory) {
+        match (spec.accessory) {
             case .None: break;
             case .Hat:
                 if (spec.garment == .Armour) { make_helmet(); return; }
@@ -1516,7 +1516,7 @@ Human build(Spec spec) {
 // How a person stands: animate() moves them from here
 void pose(rig.Rig sk, rig.Humanoid hum, Spec spec) {
     float bend = 0.0; float neck = 0.0; float out = 0.20; float elbow = 0.22;
-    switch (spec.stance) {
+    match (spec.stance) {
         case .Upright: break;
         case .Relaxed: bend = -0.05; elbow = 0.30;
         case .Hunched: bend = -0.17; neck = 0.24; elbow = 0.42;
@@ -1659,7 +1659,7 @@ const string[] PRESETS = ["villager", "farmer", "guard", "nomad", "merchant", "b
 string[] preset_names() { return PRESETS; }
 
 Spec spec_by_name(string name, int seed = 1, int lod = 0) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "villager": return villager_spec(seed, lod);
         case "farmer":   return farmer_spec(seed, lod);
         case "guard":    return guard_spec(seed, lod);

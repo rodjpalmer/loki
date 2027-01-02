@@ -68,7 +68,7 @@ func main() {
     }
     fmt.Println("range sum =", sum)
 
-    switch ModeRun {
+    match ModeRun {
     case ModeIdle:
         fmt.Println("mode = idle")
     case ModeRun:

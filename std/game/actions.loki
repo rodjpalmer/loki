@@ -84,7 +84,7 @@ class Map {
     void event(Event ev) {
         Kind kind = .Key;
         int code = 0;
-        switch (ev.type) {
+        match (ev.type) {
             case .KeyDown:     if (ev.repeat) return; code = int(ev.key);
             case .MouseDown:   kind = .Mouse; code = ev.button;
             case .GamepadDown: if (ev.id != pad) return; kind = .Button; code = ev.control;
@@ -112,7 +112,7 @@ class Map {
         }
     }
     float strength(Input i) {
-        switch! (i.kind) {
+        match! (i.kind) {
             case .Key:    return key(Key(i.code)) ? 1.0 : 0.0;
             case .Mouse:  return mouse(i.code) ? 1.0 : 0.0;
             case .Button: return held_button(pad, gamepad.Button(i.code)) ? 1.0 : 0.0;
@@ -145,7 +145,7 @@ class Map {
     string label(string name) {
         for (int round = 0; round < 2; round++) for (Input i : of(name).inputs) {
             if (on_pad(i) != with_pad && round == 0) continue;
-            switch! (i.kind) {
+            match! (i.kind) {
                 case .Key:    return Key(i.code).description;
                 case .Mouse:  return i.code == 1 ? "Left click" : i.code == 3 ? "Right click" : "Middle click";
                 case .Button: return gamepad.Button(i.code).description;

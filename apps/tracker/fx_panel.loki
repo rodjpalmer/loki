@@ -184,7 +184,7 @@ audio.BodyKind body_kind_of(int k) {
 }
 
 audio.Fx build_fx(FxSlot sl) {
-    switch (sl.kind) {
+    match (sl.kind) {
         case 0:  return audio.fx_drive(sl.p0, drive_mode_of(int(sl.p1 + 0.5)), sl.p2, sl.p3);
         case 1:  return audio.fx_eq(sl.p0, sl.p1, sl.p2, 120.0, sl.p3, 6000.0, 1.0);
         case 2:  return audio.fx_comp(sl.p0, sl.p1, 0.005, 0.16, sl.p2, int(round(sl.p3)), 1.0);
@@ -229,7 +229,7 @@ float slot_param(FxSlot sl, int pi) { return [sl.p0, sl.p1, sl.p2, sl.p3][pi]; }
 void slot_set_param(FxSlot sl, int pi, float v) {
     FxMeta m = FX_META[sl.kind];
     float cv = clamp(v, m.p_min[pi], m.p_max[pi]);
-    switch (pi) {
+    match (pi) {
         case 0: sl.p0 = cv;
         case 1: sl.p1 = cv;
         case 2: sl.p2 = cv;

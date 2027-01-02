@@ -108,6 +108,77 @@ texture.Recipe tinted(texture.Recipe r, int color, float amount = 0.35) {
     return r.plus(texture.Layer{ .colors = [color], .blend = .Multiply, .amount = clamp(amount, 0.0, 1.0) });
 }
 
+// --- Real/PBR alternatives ---
+// More realistic surface detail, exported by texture.pbr_maps/maps and rendered with g3d.mapped_pbr.
+// These stay beside the old-school recipes: retro games can continue using stone(), brick(), wood(), etc.
+
+texture.Recipe real_stone(int seed = 0) {
+    return stone(seed)
+        |> weathered(0.65, seed + 11)
+        |> wet(0.16, seed + 12);
+}
+
+texture.Recipe real_bricks(int seed = 0, int across = 4) {
+    return bricks(seed, across)
+        |> weathered(0.58, seed + 21)
+        |> mossy(0.22, seed + 23)
+        |> wet(0.12, seed + 25);
+}
+
+texture.Recipe real_wood(int seed = 0) {
+    texture.Recipe r = wood(seed)
+        |> weathered(0.42, seed + 31)
+        |> wet(0.08, seed + 33);
+    return r.plus(speckled(256, 0.10));
+}
+
+texture.Recipe real_metal(int seed = 0, int color = 0x9AA0A8) {
+    texture.Recipe r = metal(seed, color)
+        |> rusted(0.38, seed + 41)
+        |> weathered(0.28, seed + 43);
+    return r.plus(speckled(256, 0.06));
+}
+
+texture.Recipe real_fabric(int seed = 0, int color = 0x3C5678) {
+    texture.Recipe r = fabric(seed, color)
+        |> weathered(0.22, seed + 51);
+    return r.plus(speckled(256, 0.18)).plus(patches(10, 0.16, seed + 53));
+}
+
+texture.Recipe real_soil(int seed = 0) {
+    texture.Recipe r = dirt(seed)
+        |> weathered(0.38, seed + 61)
+        |> wet(0.10, seed + 65);
+    return r.plus(speckled(256, 0.24)).plus(patches(7, 0.22, seed + 63));
+}
+
+texture.Recipe real_concrete(int seed = 0) {
+    texture.Recipe r = concrete(seed)
+        |> weathered(0.50, seed + 71)
+        |> mossy(0.10, seed + 73)
+        |> wet(0.14, seed + 75);
+    return r.plus(cracked(2, 0x3A3A36, 0.72));
+}
+
+texture.Recipe real_marble(int seed = 0, int vein = 0x4A5060) {
+    texture.Recipe r = marble(seed, vein)
+        |> wet(0.20, seed + 81);
+    return r.plus(speckled(256, 0.05));
+}
+
+texture.Recipe real_plaster(int seed = 0, int color = 0xE2D8C4) {
+    texture.Recipe r = plaster(seed, color)
+        |> weathered(0.46, seed + 91);
+    return r.plus(cracked(4, 0x6B6658, 0.55)).plus(patches(8, 0.18, seed + 93));
+}
+
+texture.Recipe real_forest_floor(int seed = 0) {
+    texture.Recipe r = forest_floor(seed)
+        |> mossy(0.42, seed + 101)
+        |> wet(0.12, seed + 103);
+    return r.plus(speckled(256, 0.20));
+}
+
 // Quantizes every painted layer in the recipe to a limited palette (16-bit / PS1 feel)
 texture.Recipe posterize(texture.Recipe r, int steps = 6, bool dither = true) {
     texture.Layer[] out;
@@ -1598,7 +1669,7 @@ string[] categories() {
 }
 
 string[] subcategories(string main_cat) {
-    switch (lower(main_cat)) {
+    match (lower(main_cat)) {
         case "oldschool", "old", "retro": return ["demoscene", "pixel", "vector", "arcade"];
         case "natural", "nature": return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
                 "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
@@ -1616,7 +1687,7 @@ string[] biomes() {
 }
 
 BiomeSet biome(string name, int seed = 0) {
-    switch (lower(name)) {
+    match (lower(name)) {
         case "snowy", "tundra", "alpine":
             return BiomeSet{ .name = "snowy", .ground = packed_snow(seed), .cliff = alpine_rock(seed), .detail = tundra(seed), .liquid = glacier(seed) };
         case "desert", "badlands":
@@ -1669,7 +1740,7 @@ Named[] append_unique(Named[] dst, Named[] items) {
 
 Named[] category(string name, int seed = 0) {
     string k = lower(name);
-    switch (k) {
+    match (k) {
         // --- Old School sub-categories ---
         case "demoscene": return [
             Named{"xor", xor()}, Named{"plasma", plasma()}, Named{"moire", moire()},
