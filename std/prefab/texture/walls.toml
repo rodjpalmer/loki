@@ -18,7 +18,7 @@ blend = "Mix"
 dull = 0.8
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks"
 across = 4
 down = 8
 width = 0.14
@@ -29,7 +29,7 @@ blend = "Mix"
 mask = true
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks"
 across = 4
 down = 8
 width = 0.14
@@ -40,7 +40,7 @@ colors = [8008226, 10241584, 11557436, 9058860]
 blend = "Mix"
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks"
 across = 4
 down = 8
 width = 0.14
@@ -361,6 +361,20 @@ across = 160
 blend = "Overlay"
 amount = 0.2
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 50
+down = 8
+width = 0.16
+soft = 0.08
+jitter = 0.9
+warp = 0.15
+warp_across = 6
+seed = 43
+colors = [13943172]
+amount = 0.3
+height = 0.025
+
 [[materials]]
 name = "tiles"
 
@@ -599,7 +613,7 @@ blend = "Mix"
 dull = 0.8
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks"
 across = 4
 down = 8
 width = 0.14
@@ -610,7 +624,7 @@ blend = "Mix"
 mask = true
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks"
 across = 4
 down = 8
 width = 0.14
@@ -621,7 +635,7 @@ colors = [8008226, 10241584, 11557436, 9058860]
 blend = "Mix"
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks"
 across = 4
 down = 8
 width = 0.14

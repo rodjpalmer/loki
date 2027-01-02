@@ -1356,12 +1356,27 @@ texture.Recipe heat_sink(int seed = 0) {
 }
 
 texture.Recipe control_panel(int seed = 0) {
+    texture.Layer dial = texture.Layer{ .pattern = .Dots, .across = 2, .down = 2, .shift_x = 0.2, .shift_y = 0.1 };
+    texture.Layer lamp = texture.Layer{ .pattern = .Dots, .across = 12, .down = 12 };
+    texture.Layer lamp_column = texture.Layer{ .pattern = .Stripes, .across = 2, .width = 0.34, .shift_x = -0.31, .mask = true };
+    texture.Layer lamp_rows = texture.Layer{ .pattern = .Stripes, .down = 2, .width = 0.52, .shift_y = -0.06, .mask = true };
     return texture.Recipe{ .seed = seed, .relief = 0.9, .layers = [
-        clouded(4, [0x2A3038, 0x38404A]) with { dull = 0.5 },
-        texture.Layer{ .pattern = .Tiles, .across = 2, .down = 2, .width = 0.04, .invert = true, .colors = [0x14181E], .height = -0.18 },
-        texture.Layer{ .pattern = .Rings, .across = 2, .octaves = 2, .width = 0.20, .colors = [0x98A2AE], .amount = 0.85, .height = 0.16 },
-        texture.Layer{ .pattern = .Dots, .across = 8, .width = 0.32, .per_cell = true, .low = 0.72, .high = 0.74, .mask = true, .churn = 1 },
-        texture.Layer{ .pattern = .Dots, .across = 8, .width = 0.32, .per_cell = true, .seed = 7, .colors = [0x30FF68, 0xFF3828, 0xFFB820], .glow = 1.0 },
+        clouded(4, [0x29343A, 0x414D52]) with { dull = 0.7 },
+        texture.Layer{ .pattern = .Tiles, .across = 2, .down = 2, .width = 0.06, .invert = true, .colors = [0x11191D], .height = -0.12 },
+        dial with { width = 0.6, soft = 0.04, colors = [0x131C20], height = 0.06 },
+        dial with { width = 0.52, soft = 0.04, colors = [0x9AA9A7], height = 0.04, dull = -0.2 },
+        dial with { width = 0.43, soft = 0.04, colors = [0x172D30], height = -0.03 },
+        dial with { width = 0.43, soft = 0.04, mask = true },
+        texture.Layer{ .pattern = .Rings, .across = 2, .down = 2, .octaves = 2, .width = 0.08, .soft = 0.04, .shift_x = 0.2, .shift_y = 0.1, .colors = [0x7EA4A0], .amount = 0.5 },
+        dial with { width = 0.36, soft = 0.04, mask = true },
+        texture.Layer{ .pattern = .Stripes, .across = 2, .down = -2, .width = 0.025, .shift_x = 0.6, .colors = [0xD3DFCF], .height = 0.025 },
+        dial with { width = 0.055, soft = 0.04, colors = [0xCFD8CF], height = 0.04 },
+        lamp_column, lamp_rows,
+        lamp with { width = 0.58, soft = 0.06, colors = [0x10191B], height = -0.04 },
+        lamp_column, lamp_rows,
+        lamp with { per_cell = true, low = 0.42, high = 0.5, mask = true, churn = 1 },
+        lamp with { width = 0.38, soft = 0.06, mask = true },
+        lamp with { per_cell = true, seed = 7, colors = [0x43A67F, 0xDBA94E, 0xC95A4A], height = 0.04, glow = 0.85 },
     ] };
 }
 

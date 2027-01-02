@@ -5,62 +5,68 @@ usage = "paving"
 name = "cobbles"
 
 [materials.recipe]
-relief = 1.2
+relief = 1.0
 
 [[materials.recipe.layers]]
-pattern = "Noise"
-across = 16
-octaves = 5
-low = 0.2
-high = 0.8
-colors = [2893858, 4867128]
-blend = "Mix"
+pattern = "ValueNoise"
+across = 17
+colors = [3683888, 6907487]
+height = 0.025
+dull = 0.9
 
 [[materials.recipe.layers]]
-pattern = "Cracks"
-across = 6
-width = 0.12
-soft = 0.22
-jitter = 0.75
-invert = true
-blend = "Mix"
+pattern = "VoronoiGap"
+across = 7
+jitter = 0.9
+seed = 12
+low = 0.025
+high = 0.16
 mask = true
 
 [[materials.recipe.layers]]
-pattern = "Cells"
-across = 6
-jitter = 0.75
+pattern = "VoronoiF1"
+across = 7
+jitter = 0.9
+seed = 12
 per_cell = true
-colors = [7105128, 9341056, 8025714, 10721932]
-blend = "Mix"
+colors = [6907487, 9012602, 10591374, 7630693]
 
 [[materials.recipe.layers]]
-pattern = "Cracks"
-across = 6
-width = 0.12
-soft = 0.35
-jitter = 0.75
-invert = true
-blend = "Mix"
-height = 0.35
+pattern = "VoronoiGap"
+across = 7
+jitter = 0.9
+seed = 12
+low = 0.015
+high = 0.4
+height = 0.14
 bare = true
 
 [[materials.recipe.layers]]
-pattern = "Noise"
-across = 12
-octaves = 5
-low = 0.2
-high = 0.8
-colors = [3158064, 13684944]
-blend = "Overlay"
-amount = 0.35
-height = 0.05
+pattern = "ValueNoise"
+across = 39
+seed = 13
+colors = [10064779, 16777215]
+blend = "Multiply"
+amount = 0.18
+height = 0.012
 
 [[materials.recipe.layers]]
 pattern = "Grain"
 across = 128
+seed = 14
 blend = "Overlay"
-amount = 0.15
+amount = 0.12
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 7
+jitter = 0.9
+seed = 12
+low = 0.05
+high = 0.75
+invert = true
+height = 0.07
+bare = true
 
 [[materials]]
 name = "asphalt"
@@ -116,6 +122,17 @@ high = 0.65
 colors = [4866104, 16777215]
 blend = "Multiply"
 amount = 0.25
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 85
+jitter = 1.0
+seed = 81
+low = 0.15
+high = 0.55
+colors = [6578780]
+amount = 0.14
+height = 0.012
 
 [[materials]]
 name = "road_stripes"
@@ -187,6 +204,17 @@ colors = [15251492]
 blend = "Mix"
 amount = 0.9
 dull = 0.7
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 85
+jitter = 1.0
+seed = 81
+low = 0.15
+high = 0.55
+colors = [6578780]
+amount = 0.14
+height = 0.012
 
 [[materials]]
 name = "sidewalk"
@@ -276,7 +304,7 @@ blend = "Mix"
 dull = 0.9
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks2"
 across = 8
 down = 16
 width = 0.1
@@ -284,7 +312,7 @@ blend = "Mix"
 mask = true
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks2"
 across = 8
 down = 16
 width = 0.1
@@ -293,7 +321,7 @@ colors = [7886412, 9333854, 7237234, 9994866]
 blend = "Mix"
 
 [[materials.recipe.layers]]
-pattern = "Bricks"
+pattern = "UnevenBricks2"
 across = 8
 down = 16
 width = 0.1
@@ -485,6 +513,17 @@ colors = [16722104, 2681087]
 blend = "Screen"
 amount = 0.22
 glow = 0.35
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 85
+jitter = 1.0
+seed = 81
+low = 0.15
+high = 0.55
+colors = [6578780]
+amount = 0.14
+height = 0.012
 
 [[materials]]
 name = "arc_pavement"

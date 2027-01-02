@@ -89,9 +89,9 @@ prefab.Collection! walls() {
 }
 ```
 
-Layer fields use `texture.Layer` names; `pattern` and `blend` are enum names. `Custom` and `CustomTiles` require code callbacks and cannot be serialized. The existing factory recipes were captured at seed zero; `.vary(seed)` changes the recipe seed but does not reproduce factory-specific layer seeding for every nonzero seed.
+Layer fields use `texture.Layer` names; `pattern` and `blend` are enum names. `Custom` and `CustomTiles` require code callbacks and cannot be serialized. The modern prefabs have their own recipes and can differ from the `shiny` factory functions. The oldschool collection preserves the original factory pictures. `.vary(seed)` changes the recipe seed but does not reproduce factory-specific layer seeding for every nonzero seed.
 
-The Shiny app bundles its own copies in `examples/2d/shiny/assets/materials/`. After editing the canonical TOML, copy the changed files there too; `loki -test bench/tests/prefab_texture.loki` checks the copies match and compares the captured pictures and maps to the original factories at seed zero.
+The Shiny app bundles its own copies in `examples/2d/shiny/assets/materials/`. After editing the canonical TOML, copy the changed files there too; `loki -test bench/tests/prefab_texture.loki` checks the copies match and compares the oldschool pictures and maps to the original factories at seed zero.
 
 ## Which Kind
 

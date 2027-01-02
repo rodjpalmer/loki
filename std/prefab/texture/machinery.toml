@@ -236,24 +236,26 @@ relief = 0.8
 
 [[materials.recipe.layers]]
 pattern = "Solid"
-colors = [8949912]
-blend = "Mix"
+colors = [9148062]
+dull = -0.1
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
+pattern = "DiagonalWeave"
 across = 12
 down = 12
-width = 0.16
+width = 0.12
+soft = 0.035
 blend = "Alpha"
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
+pattern = "DiagonalWeave"
 across = 12
-down = -12
-width = 0.16
-colors = [10792116]
-blend = "Mix"
-height = 0.2
+down = 12
+width = 0.12
+soft = 0.035
+colors = [13752536]
+amount = 0.55
+height = 0.08
 
 [[materials]]
 name = "heat_sink"
@@ -308,50 +310,168 @@ across = 4
 octaves = 5
 low = 0.2
 high = 0.8
-colors = [2764856, 3686474]
-blend = "Mix"
-dull = 0.5
+colors = [0x29343A, 0x414D52]
+dull = 0.7
 
 [[materials.recipe.layers]]
 pattern = "Tiles"
 across = 2
 down = 2
-width = 0.04
+width = 0.06
 invert = true
-colors = [1316894]
-blend = "Mix"
-height = -0.18
+colors = [0x11191D]
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 2
+down = 2
+width = 0.6
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+colors = [0x131C20]
+height = 0.06
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 2
+down = 2
+width = 0.52
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+colors = [0x9AA9A7]
+height = 0.04
+dull = -0.2
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 2
+down = 2
+width = 0.43
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+colors = [0x172D30]
+height = -0.03
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 2
+down = 2
+width = 0.43
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+mask = true
 
 [[materials.recipe.layers]]
 pattern = "Rings"
 across = 2
+down = 2
 octaves = 2
-width = 0.2
-colors = [10003118]
-blend = "Mix"
-amount = 0.85
-height = 0.16
+width = 0.08
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+colors = [0x7EA4A0]
+amount = 0.5
 
 [[materials.recipe.layers]]
 pattern = "Dots"
-across = 8
-width = 0.32
+across = 2
+down = 2
+width = 0.36
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 2
+down = -2
+width = 0.025
+shift_x = 0.6
+colors = [0xD3DFCF]
+height = 0.025
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 2
+down = 2
+width = 0.055
+soft = 0.04
+shift_x = 0.2
+shift_y = 0.1
+colors = [0xCFD8CF]
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 2
+width = 0.34
+shift_x = -0.31
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+down = 2
+width = 0.52
+shift_y = -0.06
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 12
+down = 12
+width = 0.58
+soft = 0.06
+colors = [0x10191B]
+height = -0.04
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 2
+width = 0.34
+shift_x = -0.31
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+down = 2
+width = 0.52
+shift_y = -0.06
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 12
+down = 12
 per_cell = true
-low = 0.72
-high = 0.74
-blend = "Mix"
+low = 0.42
+high = 0.5
 mask = true
 churn = 1.0
 
 [[materials.recipe.layers]]
 pattern = "Dots"
-across = 8
-width = 0.32
+across = 12
+down = 12
+width = 0.38
+soft = 0.06
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 12
+down = 12
 seed = 7
 per_cell = true
-colors = [3211112, 16726056, 16758816]
-blend = "Mix"
-glow = 1.0
+colors = [0x43A67F, 0xDBA94E, 0xC95A4A]
+height = 0.04
+glow = 0.85
 
 [[materials]]
 name = "neon_grid"

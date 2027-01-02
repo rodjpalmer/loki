@@ -301,7 +301,6 @@ test "a loop ends where it starts" {
 }
 test "tiles that move have no seam at any time" {
     for (shiny.Named n : biomes.moving("all", 3)) for (float t : [0.21, 0.5, 0.83]) {
-        if (n.name == "control_panel") continue;    // square lamps, side by side: some have an edge there
         texture.Image i = texture.tile(n.recipe.at(t), 48);
         for (bool rows : [false, true]) assert(jumps(n.name, rows) || seamless(i, rows), format("{} at {}", n.name, t));
     }

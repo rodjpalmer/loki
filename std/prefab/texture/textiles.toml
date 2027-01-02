@@ -5,44 +5,44 @@ usage = "textiles"
 name = "fabric"
 
 [materials.recipe]
-relief = 0.6
+relief = 0.7
 
 [[materials.recipe.layers]]
 pattern = "Solid"
-colors = [3954296]
-blend = "Mix"
+colors = [3755880]
 dull = 0.92
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
-across = 32
-width = 0.45
-colors = [13421772, 16777215]
-blend = "Multiply"
-amount = 0.45
-height = 0.04
+pattern = "Weave"
+across = 30
+down = 30
+width = 0.52
+soft = 0.1
+seed = 4
+colors = [8491682]
+amount = 0.46
+height = 0.055
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
-down = 32
-width = 0.45
-colors = [13421772, 16777215]
-blend = "Multiply"
-amount = 0.45
-height = 0.04
-
-[[materials.recipe.layers]]
-pattern = "Checker"
-across = 32
-colors = [13948116, 16777215]
-blend = "Multiply"
-amount = 0.28
-
-[[materials.recipe.layers]]
-pattern = "Grain"
-across = 192
+pattern = "Fibers"
+across = 78
+down = 16
+width = 0.1
+soft = 0.08
+jitter = 0.9
+seed = 6
+colors = [8491682]
 blend = "Overlay"
-amount = 0.12
+amount = 0.18
+height = 0.012
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 11
+seed = 8
+colors = [11184544, 16777215]
+blend = "Multiply"
+amount = 0.13
 
 [[materials]]
 name = "carpet"
@@ -78,130 +78,89 @@ height = 0.08
 name = "carbon_fiber"
 
 [materials.recipe]
-relief = 0.5
+relief = 0.6
 
 [[materials.recipe.layers]]
 pattern = "Solid"
-colors = [1447966]
-blend = "Mix"
-dull = -0.35
+colors = [1580066]
+dull = -0.3
 
 [[materials.recipe.layers]]
-pattern = "Checker"
-across = 16
-colors = [1316380, 2764344]
-blend = "Mix"
-height = 0.05
+pattern = "DiagonalWeave"
+across = 22
+down = 22
+width = 0.43
+soft = 0.09
+colors = [5726571]
+amount = 0.45
+height = 0.055
+dull = -0.15
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
-across = 16
-down = 16
-width = 0.45
-colors = [1843240, 4080722]
-blend = "Overlay"
-amount = 0.55
-height = 0.04
-
-[[materials.recipe.layers]]
-pattern = "Stripes"
-across = 16
-down = -16
-width = 0.35
-colors = [1053208, 3422276]
-blend = "Overlay"
-amount = 0.35
+pattern = "ValueNoise"
+across = 8
+seed = 9
+colors = [10197915, 16777215]
+blend = "Multiply"
+amount = 0.1
 
 [[materials]]
 name = "real_fabric"
 
 [materials.recipe]
-relief = 0.6
+relief = 0.7
 
 [[materials.recipe.layers]]
 pattern = "Solid"
-colors = [3954296]
-blend = "Mix"
+colors = [3755880]
 dull = 0.92
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
-across = 32
-width = 0.45
-colors = [13421772, 16777215]
-blend = "Multiply"
-amount = 0.45
-height = 0.04
+pattern = "Weave"
+across = 30
+down = 30
+width = 0.52
+soft = 0.1
+seed = 4
+colors = [8491682]
+amount = 0.46
+height = 0.055
 
 [[materials.recipe.layers]]
-pattern = "Stripes"
-down = 32
-width = 0.45
-colors = [13421772, 16777215]
-blend = "Multiply"
-amount = 0.45
-height = 0.04
-
-[[materials.recipe.layers]]
-pattern = "Checker"
-across = 32
-colors = [13948116, 16777215]
-blend = "Multiply"
-amount = 0.28
-
-[[materials.recipe.layers]]
-pattern = "Grain"
-across = 192
-blend = "Overlay"
-amount = 0.12
-
-[[materials.recipe.layers]]
-pattern = "Noise"
-across = 4
-octaves = 5
-seed = 152
-low = 0.3
-high = 0.65
-colors = [4866104, 16777215]
-blend = "Multiply"
-amount = 0.12100000000000001
-dull = 0.077
-
-[[materials.recipe.layers]]
-pattern = "Cracks"
-across = 3
-width = 0.025
-soft = 0.03
-warp = 0.35
-seed = 158
-colors = [2499616]
-blend = "Mix"
-amount = 0.14300000000000002
-height = -0.12
-
-[[materials.recipe.layers]]
-pattern = "Grain"
-across = 128
-seed = 160
-blend = "Overlay"
-amount = 0.0484
-
-[[materials.recipe.layers]]
-pattern = "Grain"
-across = 256
+pattern = "Fibers"
+across = 78
+down = 16
+width = 0.1
+soft = 0.08
+jitter = 0.9
+seed = 6
+colors = [8491682]
 blend = "Overlay"
 amount = 0.18
+height = 0.012
 
 [[materials.recipe.layers]]
-pattern = "Noise"
-across = 10
-octaves = 5
-gain = 0.6
-seed = 124
-low = 0.62
-high = 0.7200000000000001
-blend = "Mix"
-mask = true
+pattern = "ValueNoise"
+across = 11
+seed = 8
+colors = [11184544, 16777215]
+blend = "Multiply"
+amount = 0.13
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 7
+seed = 21
+colors = [10394513, 16777215]
+blend = "Multiply"
+amount = 0.22
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+seed = 22
+blend = "Overlay"
+amount = 0.08
 
 [[materials]]
 name = "plain_weave"
@@ -219,12 +178,13 @@ dull = 0.65
 pattern = "Weave"
 across = 24
 down = 24
-width = 0.3
-soft = 0.08
+width = 0.48
+soft = 0.1
 jitter = 0.75
-colors = [3424854, 7637408, 12240075]
+colors = [10664115]
 blend = "Mix"
-height = 0.12
+amount = 0.5
+height = 0.07
 
 [[materials.recipe.layers]]
 pattern = "ValueNoise"
@@ -249,12 +209,13 @@ dull = 0.65
 pattern = "DiagonalWeave"
 across = 24
 down = 24
-width = 0.3
-soft = 0.08
+width = 0.48
+soft = 0.1
 jitter = 0.75
-colors = [3947061, 9338983, 12431768]
+colors = [12431768]
 blend = "Mix"
-height = 0.12
+amount = 0.5
+height = 0.07
 
 [[materials.recipe.layers]]
 pattern = "ValueNoise"
@@ -279,12 +240,13 @@ dull = 0.65
 pattern = "RandomWeave"
 across = 20
 down = 20
-width = 0.3
-soft = 0.08
+width = 0.48
+soft = 0.1
 jitter = 0.75
-colors = [5654067, 11048042, 14404257]
+colors = [14404257]
 blend = "Mix"
-height = 0.14
+amount = 0.5
+height = 0.08
 
 [[materials.recipe.layers]]
 pattern = "ValueNoise"

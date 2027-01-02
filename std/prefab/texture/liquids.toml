@@ -40,6 +40,22 @@ blend = "Screen"
 amount = 0.35
 churn = -1.0
 
+[[materials.recipe.layers]]
+pattern = "VoronoiGap"
+across = 9
+jitter = 1.0
+warp = 0.55
+warp_across = 4
+seed = 101
+low = 0.04
+high = 0.2
+invert = true
+colors = [11987432]
+blend = "Screen"
+amount = 0.16
+height = 0.012
+churn = 1.0
+
 [[materials]]
 name = "sea_foam"
 
@@ -158,6 +174,22 @@ colors = [8974560]
 blend = "Screen"
 amount = 0.5
 churn = -1.0
+
+[[materials.recipe.layers]]
+pattern = "VoronoiGap"
+across = 9
+jitter = 1.0
+warp = 0.55
+warp_across = 4
+seed = 101
+low = 0.04
+high = 0.2
+invert = true
+colors = [11987432]
+blend = "Screen"
+amount = 0.16
+height = 0.012
+churn = 1.0
 
 [[materials]]
 name = "glow_pool"

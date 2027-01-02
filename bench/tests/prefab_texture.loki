@@ -46,21 +46,14 @@ test "stock is grouped by usage and copied into viewer assets" {
         assert(usages.has(usage), "missing usage " + usage);
 }
 
-test "prefabs retain existing recipe pictures and maps" {
+test "oldschool prefabs retain their original pictures and maps" {
     map[string]texture.Recipe stock = {};
-    for (prefab.Collection c : try collections())
+    for (prefab.Collection c : try collections()) if (c.usage == "oldschool")
         for (prefab.Material m : c.materials) stock[m.name] = m.recipe;
-    shiny.Named[] originals = biomes.all();
-    for (shiny.Named n : [
-        shiny.Named{"fur", shiny.fur()}, shiny.Named{"wool", shiny.wool()},
-        shiny.Named{"feathers", shiny.feathers()}, shiny.Named{"fish_scales", shiny.fish_scales()},
-        shiny.Named{"reptile_skin", shiny.reptile_skin()}, shiny.Named{"chitin", shiny.chitin()},
-        shiny.Named{"real_stone", shiny.real_stone()}, shiny.Named{"real_bricks", shiny.real_bricks()},
-        shiny.Named{"real_wood", shiny.real_wood()}, shiny.Named{"real_metal", shiny.real_metal()},
-        shiny.Named{"real_fabric", shiny.real_fabric()}, shiny.Named{"real_soil", shiny.real_soil()},
-        shiny.Named{"real_concrete", shiny.real_concrete()}, shiny.Named{"real_marble", shiny.real_marble()},
-        shiny.Named{"real_plaster", shiny.real_plaster()}, shiny.Named{"real_forest_floor", shiny.real_forest_floor()},
-    ]) originals.push(n);
+    shiny.Named[] originals;
+    for (string category : ["demoscene", "pixel", "vector", "arcade"])
+        for (shiny.Named n : biomes.category(category)) originals.push(n);
+    assert(stock.len == originals.len);
     for (shiny.Named n : originals) {
         assert(stock.has(n.name), "missing " + n.name);
         texture.Maps expected = texture.tile_maps(n.recipe, 24);
@@ -70,6 +63,96 @@ test "prefabs retain existing recipe pictures and maps" {
         assert(expected.glow.rgba == actual.glow.rgba, n.name + ": glow");
         assert(n.recipe.moves() == stock[n.name].moves(), n.name + ": animation");
     }
+}
+
+test "updated materials retain variation, relief, animation and transparency" {
+    map[string]texture.Pattern updated = {
+        "gravel": .VoronoiGap, "pebble_beach": .VoronoiF1, "cobbles": .VoronoiGap,
+        "fabric": .Weave, "real_fabric": .Weave, "carbon_fiber": .DiagonalWeave,
+        "fur": .Fibers, "bricks": .UnevenBricks, "real_bricks": .UnevenBricks,
+        "pavers": .UnevenBricks2, "metal": .Scratches, "water": .VoronoiGap,
+        "mesh_fence": .DiagonalWeave,
+    };
+    int found = 0;
+    for (prefab.Collection c : try collections()) for (prefab.Material m : c.materials) {
+        if (!updated.has(m.name)) continue;
+        bool uses = false;
+        bool relief = false;
+        for (texture.Layer layer : m.recipe.layers) {
+            if (layer.pattern == updated[m.name]) uses = true;
+            if (layer.height != 0) relief = true;
+        }
+        assert(uses && relief, m.name);
+        texture.Image first = texture.tile(m.recipe, 64);
+        assert(first.rgba != texture.tile(m.recipe.vary(7), 64).rgba || m.name == "mesh_fence", m.name);
+        if (m.name == "mesh_fence") {
+            int holes = 0;
+            int wires = 0;
+            for (int y = 0; y < first.h; y++) for (int x = 0; x < first.w; x++) {
+                if (first.alpha(x, y) < 64) holes++;
+                if (first.alpha(x, y) > 192) wires++;
+            }
+            assert(holes > 0 && wires > 0, "fence needs both holes and wires");
+        }
+        if (m.name == "water") {
+            assert(m.recipe.moves());
+            assert(first.rgba == texture.tile(m.recipe.at(1), 64).rgba);
+            assert(first.rgba != texture.tile(m.recipe.at(0.37), 64).rgba);
+        }
+        found++;
+    }
+    assert(found == updated.len);
+}
+
+test "updated materials continue across chunks" {
+    string[] samples = ["gravel", "pebble_beach", "cobbles", "wood", "planks", "fabric", "fur", "bricks", "mesh_fence"];
+    int found = 0;
+    for (prefab.Collection c : try collections()) for (prefab.Material m : c.materials) {
+        bool selected = false;
+        for (string name : samples) if (name == m.name) selected = true;
+        if (!selected) continue;
+        texture.Image wide = texture.image(m.recipe, 64, 32);
+        texture.Image left = texture.chunk(m.recipe, 0, 0, 32);
+        texture.Image right = texture.chunk(m.recipe, 1, 0, 32);
+        int different = 0;
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) {
+            for (int k = 0; k < 4; k++) {
+                int at = (y * 32 + x) * 4 + k;
+                int across = (y * 64 + x) * 4 + k;
+                if (iabs(int(wide.rgba[across]) - int(left.rgba[at])) > 3) different++;
+                if (iabs(int(wide.rgba[across + 32 * 4]) - int(right.rgba[at])) > 3) different++;
+            }
+        }
+        assert(different < 32, m.name + ": chunks do not fit the plane");
+        found++;
+    }
+    assert(found == samples.len);
+}
+
+test "control panel has bounded, animated indicator lights" {
+    texture.Recipe panel;
+    for (prefab.Collection c : try collections()) for (prefab.Material m : c.materials)
+        if (m.name == "control_panel") panel = m.recipe;
+    assert(panel.layers.len > 0 && panel.moves());
+    for (int seed : [0, 7]) for (float time : [0.0, 0.37]) {
+        texture.Maps from_prefab = texture.tile_maps(panel.vary(seed).at(time), 128);
+        texture.Maps from_factory = texture.tile_maps(shiny.control_panel(seed).at(time), 128);
+        assert(from_prefab.color.rgba == from_factory.color.rgba);
+        assert(from_prefab.normal.rgba == from_factory.normal.rgba);
+        assert(from_prefab.glow.rgba == from_factory.glow.rgba);
+        int lit = 0;
+        for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
+            if (from_prefab.glow.color(x, y) == 0) continue;
+            assert(x % 64 >= 37 && x % 64 <= 62 && y % 64 >= 18 && y % 64 <= 58);
+            float cell_x = (float(x) + 0.5) * 12.0 / 128.0;
+            float cell_y = (float(y) + 0.5) * 12.0 / 128.0;
+            assert(abs(cell_x - floor(cell_x) - 0.5) < 0.33 && abs(cell_y - floor(cell_y) - 0.5) < 0.33);
+            lit++;
+        }
+        assert(lit > 0 && lit < 650, "indicators should be small lights, not filled cells");
+    }
+    assert(texture.tile(panel, 64).rgba == texture.tile(panel.at(1), 64).rgba);
+    assert(texture.tile(panel, 64).rgba != texture.tile(panel.at(0.37), 64).rgba);
 }
 
 test "new standards use their intended patterns" {

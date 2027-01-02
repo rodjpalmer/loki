@@ -68,6 +68,20 @@ colors = [15261840]
 blend = "Mix"
 amount = 0.35
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 72
+down = 14
+width = 0.12
+soft = 0.08
+jitter = 0.95
+warp = 0.25
+warp_across = 9
+seed = 41
+colors = [11978872]
+amount = 0.28
+height = 0.02
+
 [[materials]]
 name = "dirt"
 
@@ -189,6 +203,20 @@ pattern = "Grain"
 across = 192
 blend = "Overlay"
 amount = 0.26
+
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 65
+down = 22
+width = 0.16
+soft = 0.12
+jitter = 1.0
+warp = 0.4
+warp_across = 12
+seed = 44
+colors = [9547117]
+amount = 0.15
+height = 0.018
 
 [[materials]]
 name = "autumn_leaves"
@@ -674,44 +702,86 @@ colors = [7624754, 9465924]
 blend = "Mix"
 height = -0.02
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 64
+down = 12
+width = 0.13
+soft = 0.08
+jitter = 0.95
+warp = 0.28
+warp_across = 7
+seed = 42
+colors = [14138742]
+amount = 0.3
+height = 0.025
+
 [[materials]]
 name = "gravel"
 
 [materials.recipe]
-relief = 1.3
+relief = 0.8
 
 [[materials.recipe.layers]]
-pattern = "Noise"
-across = 8
-octaves = 5
-low = 0.2
-high = 0.8
-colors = [4736578, 6315608]
-blend = "Mix"
-dull = 0.85
+pattern = "ValueNoise"
+across = 17
+colors = [3420976, 7433316]
+height = 0.025
+dull = 0.9
 
 [[materials.recipe.layers]]
-pattern = "Cells"
-across = 16
-jitter = 0.95
+pattern = "VoronoiGap"
+across = 27
+jitter = 0.9
+seed = 21
+low = 0.025
+high = 0.16
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 27
+jitter = 0.9
+seed = 21
 per_cell = true
-colors = [5789266, 7894126, 9735812, 11248792, 6841440]
-blend = "Mix"
-amount = 0.9
+colors = [7433316, 9604224, 11840153, 6183767]
 
 [[materials.recipe.layers]]
-pattern = "Cells"
-across = 16
-jitter = 0.95
-blend = "Mix"
-height = 0.24
+pattern = "VoronoiGap"
+across = 27
+jitter = 0.9
+seed = 21
+low = 0.015
+high = 0.4
+height = 0.14
 bare = true
 
 [[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 39
+seed = 22
+colors = [10064779, 16777215]
+blend = "Multiply"
+amount = 0.18
+height = 0.012
+
+[[materials.recipe.layers]]
 pattern = "Grain"
-across = 192
+across = 128
+seed = 23
 blend = "Overlay"
-amount = 0.26
+amount = 0.12
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 27
+jitter = 0.9
+seed = 21
+low = 0.05
+high = 0.75
+invert = true
+height = 0.07
+bare = true
 
 [[materials]]
 name = "steppe_earth"
@@ -896,6 +966,20 @@ blend = "Mix"
 amount = 0.45
 height = 0.06
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 50
+down = 8
+width = 0.16
+soft = 0.08
+jitter = 0.9
+warp = 0.15
+warp_across = 6
+seed = 43
+colors = [13943172]
+amount = 0.3
+height = 0.025
+
 [[materials]]
 name = "jungle_floor"
 
@@ -983,46 +1067,68 @@ amount = 0.18
 name = "pebble_beach"
 
 [materials.recipe]
-relief = 1.2
+relief = 0.9
 
 [[materials.recipe.layers]]
-pattern = "Noise"
-across = 6
-octaves = 5
-low = 0.2
-high = 0.8
-colors = [5918788, 8023646]
-blend = "Mix"
-dull = -0.2
+pattern = "ValueNoise"
+across = 17
+colors = [4868420, 7433060]
+height = 0.025
+dull = 0.9
 
 [[materials.recipe.layers]]
-pattern = "Cells"
-across = 10
+pattern = "VoronoiGap"
+across = 14
 jitter = 0.9
+seed = 33
+low = 0.025
+high = 0.16
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 14
+jitter = 0.9
+seed = 33
 per_cell = true
-colors = [6974576, 9997438, 5396576, 12102814, 8284250]
-blend = "Mix"
-amount = 0.92
+colors = [7433060, 10918539, 12760482, 8159360, 13944240]
 
 [[materials.recipe.layers]]
-pattern = "Cells"
-across = 10
+pattern = "VoronoiGap"
+across = 14
 jitter = 0.9
-blend = "Mix"
-height = 0.28
+seed = 33
+low = 0.015
+high = 0.4
+height = 0.14
 bare = true
-dull = -0.45
 
 [[materials.recipe.layers]]
-pattern = "Cracks"
-across = 10
-width = 0.06
-soft = 0.08
+pattern = "ValueNoise"
+across = 39
+seed = 34
+colors = [10064779, 16777215]
+blend = "Multiply"
+amount = 0.18
+height = 0.012
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+seed = 35
+blend = "Overlay"
+amount = 0.12
+
+[[materials.recipe.layers]]
+pattern = "VoronoiF1"
+across = 14
 jitter = 0.9
-colors = [3682860]
-blend = "Mix"
-amount = 0.65
-height = -0.18
+seed = 33
+low = 0.05
+high = 0.75
+invert = true
+height = 0.07
+bare = true
 
 [[materials]]
 name = "ash"
@@ -1354,6 +1460,20 @@ blend = "Mix"
 amount = 0.9
 glow = 1.0
 pulse = 0.4
+
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 65
+down = 22
+width = 0.16
+soft = 0.12
+jitter = 1.0
+warp = 0.4
+warp_across = 12
+seed = 44
+colors = [9547117]
+amount = 0.15
+height = 0.018
 
 [[materials]]
 name = "slag"

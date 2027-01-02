@@ -437,6 +437,20 @@ across = 128
 blend = "Overlay"
 amount = 0.16
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 58
+down = 8
+width = 0.1
+soft = 0.1
+jitter = 0.95
+warp = 0.2
+warp_across = 8
+seed = 38
+colors = [16379621]
+amount = 0.16
+height = 0.015
+
 [[materials]]
 name = "wool"
 
@@ -480,6 +494,20 @@ seed = 5
 blend = "Overlay"
 amount = 0.35
 height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 85
+down = 30
+width = 0.12
+soft = 0.1
+jitter = 1.0
+warp = 0.4
+warp_across = 12
+seed = 91
+colors = [16577766]
+amount = 0.2
+height = 0.015
 
 [[materials]]
 name = "feathers"

@@ -51,6 +51,20 @@ across = 128
 blend = "Overlay"
 amount = 0.22
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 38
+down = 7
+width = 0.11
+soft = 0.08
+jitter = 0.9
+warp = 0.4
+warp_across = 5
+seed = 51
+colors = [2365970]
+amount = 0.35
+height = -0.035
+
 [[materials]]
 name = "birch_bark"
 
@@ -134,6 +148,17 @@ colors = [3809808]
 blend = "Mix"
 amount = 0.7
 height = -0.03
+
+[[materials.recipe.layers]]
+pattern = "Scratches"
+across = 12
+down = 48
+width = 0.055
+soft = 0.07
+seed = 52
+colors = [5058587]
+amount = 0.22
+height = -0.02
 
 [[materials]]
 name = "bamboo"
@@ -219,6 +244,20 @@ across = 128
 blend = "Overlay"
 amount = 0.22
 
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 38
+down = 7
+width = 0.11
+soft = 0.08
+jitter = 0.9
+warp = 0.4
+warp_across = 5
+seed = 51
+colors = [2365970]
+amount = 0.35
+height = -0.035
+
 [[materials]]
 name = "planks"
 
@@ -275,6 +314,17 @@ invert = true
 colors = [1839112]
 blend = "Mix"
 height = -0.3
+
+[[materials.recipe.layers]]
+pattern = "Scratches"
+across = 12
+down = 48
+width = 0.055
+soft = 0.07
+seed = 52
+colors = [5058587]
+amount = 0.22
+height = -0.02
 
 [[materials]]
 name = "parquet"
@@ -414,3 +464,14 @@ pattern = "Grain"
 across = 256
 blend = "Overlay"
 amount = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Scratches"
+across = 12
+down = 48
+width = 0.055
+soft = 0.07
+seed = 52
+colors = [5058587]
+amount = 0.22
+height = -0.02

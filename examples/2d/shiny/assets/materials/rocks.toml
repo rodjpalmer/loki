@@ -188,6 +188,17 @@ colors = [16777215]
 blend = "Mix"
 amount = 0.85
 
+[[materials.recipe.layers]]
+pattern = "VoronoiFacet"
+across = 13
+jitter = 0.95
+warp = 0.18
+seed = 71
+colors = [9079171, 16777215]
+blend = "Multiply"
+amount = 0.16
+height = 0.025
+
 [[materials]]
 name = "sandstone"
 
@@ -230,6 +241,16 @@ pattern = "Grain"
 across = 160
 blend = "Overlay"
 amount = 0.22
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 8
+down = 38
+seed = 72
+colors = [10851968, 16777215]
+blend = "Multiply"
+amount = 0.16
+height = 0.018
 
 [[materials]]
 name = "basalt"
@@ -361,6 +382,17 @@ pattern = "Grain"
 across = 128
 blend = "Overlay"
 amount = 0.18
+
+[[materials.recipe.layers]]
+pattern = "VoronoiFacet"
+across = 13
+jitter = 0.95
+warp = 0.18
+seed = 71
+colors = [9079171, 16777215]
+blend = "Multiply"
+amount = 0.16
+height = 0.025
 
 [[materials]]
 name = "reef_rock"
@@ -590,6 +622,16 @@ across = 160
 blend = "Overlay"
 amount = 0.2
 
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 8
+down = 38
+seed = 72
+colors = [10851968, 16777215]
+blend = "Multiply"
+amount = 0.16
+height = 0.018
+
 [[materials]]
 name = "travertine"
 
@@ -810,6 +852,17 @@ blend = "Multiply"
 amount = 0.42
 height = -0.02
 dull = -0.85
+
+[[materials.recipe.layers]]
+pattern = "VoronoiFacet"
+across = 13
+jitter = 0.95
+warp = 0.18
+seed = 71
+colors = [9079171, 16777215]
+blend = "Multiply"
+amount = 0.16
+height = 0.025
 
 [[materials]]
 name = "real_marble"
