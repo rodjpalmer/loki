@@ -29,6 +29,8 @@ Not yet confirmed by eye or ear: glTF loading on a real GPU, the sound of `apps/
 
 ## With every new feature
 
+Never use worktrees - if its a large change, ask to work on a branch and switch to that branch
+
 Begin with a branch of its own from `main`, named after the feature, and commit there. When the user approves it, merge the branch into `main` and push `main`. Several agents work in this repository, so never commit to `main` directly, and look at the branch and `git status` before each commit.
 
 Also check the docs and features that are there already, and improve them.
