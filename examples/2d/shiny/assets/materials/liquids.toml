@@ -1,0 +1,434 @@
+version = 1
+usage = "liquids"
+
+[[materials]]
+name = "water"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [803952, 1338004, 2134188]
+blend = "Mix"
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 6
+width = 0.02
+soft = 0.34
+warp = 0.9
+power = 3.0
+colors = [12121332]
+blend = "Screen"
+amount = 0.7
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 9
+width = 0.02
+soft = 0.34
+warp = 0.9
+power = 3.0
+colors = [8444136]
+blend = "Screen"
+amount = 0.35
+churn = -1.0
+
+[[materials]]
+name = "sea_foam"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1205384, 2397876]
+blend = "Mix"
+dull = -0.5
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 7
+width = 0.08
+soft = 0.18
+warp = 0.8
+colors = [15006463]
+blend = "Screen"
+amount = 0.85
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 10
+octaves = 4
+low = 0.55
+high = 0.95
+colors = [16777215]
+blend = "Mix"
+amount = 0.7
+churn = 1.0
+
+[[materials]]
+name = "lava"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [13641728, 16742928, 16767040]
+blend = "Mix"
+glow = 0.9
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 5
+width = 0.1
+soft = 0.16
+warp = 0.5
+invert = true
+blend = "Mix"
+mask = true
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1313288, 2758676, 4204574]
+blend = "Mix"
+height = 0.15
+dull = 0.6
+churn = 1.0
+
+[[materials]]
+name = "caustic_water"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [678008, 1344672, 2402484]
+blend = "Mix"
+dull = -0.4
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 5
+width = 0.03
+soft = 0.3
+warp = 0.7
+power = 2.2
+colors = [14221296]
+blend = "Screen"
+amount = 0.9
+glow = 0.35
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 8
+width = 0.02
+soft = 0.3
+warp = 0.7
+power = 3.0
+colors = [8974560]
+blend = "Screen"
+amount = 0.5
+churn = -1.0
+
+[[materials]]
+name = "glow_pool"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [400440, 803944, 1605792]
+blend = "Mix"
+glow = 0.5
+dull = -0.7
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Rings"
+across = 3
+octaves = 3
+width = 0.18
+soft = 0.12
+jitter = 0.9
+colors = [5304575]
+blend = "Screen"
+amount = 0.55
+glow = 0.6
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 12
+width = 0.14
+soft = 0.06
+jitter = 1.0
+colors = [14221311]
+blend = "Mix"
+glow = 1.0
+churn = 1.0
+
+[[materials]]
+name = "spore_slime"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [6040692, 9455776, 13663424]
+blend = "Mix"
+glow = 0.25
+dull = -0.7
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 7
+width = 0.6
+soft = 0.2
+jitter = 0.9
+colors = [15771868]
+blend = "Mix"
+amount = 0.5
+height = 0.2
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 16
+width = 0.16
+jitter = 1.0
+seed = 5
+colors = [16773296]
+blend = "Mix"
+glow = 0.9
+churn = 1.0
+pulse = 0.5
+
+[[materials]]
+name = "muddy_river"
+
+[materials.recipe]
+relief = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [7095336, 9724988, 12092500]
+blend = "Mix"
+dull = -0.5
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 2
+down = 7
+octaves = 3
+warp = 0.6
+low = 0.4
+high = 1.0
+colors = [14991504]
+blend = "Mix"
+amount = 0.5
+height = 0.06
+churn = 1.0
+
+[[materials]]
+name = "hot_spring"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 2
+jitter = 0.6
+warp = 0.18
+warp_across = 5
+low = 0.3
+high = 0.95
+colors = [11028504, 15241264, 15784016, 5816464, 2138312, 1073328]
+blend = "Mix"
+dull = -0.7
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 9
+width = 0.02
+soft = 0.3
+warp = 0.8
+power = 3.0
+colors = [16777215]
+blend = "Screen"
+amount = 0.35
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 14
+width = 0.18
+soft = 0.06
+jitter = 1.0
+colors = [15794175]
+blend = "Mix"
+amount = 0.6
+churn = 1.0
+
+[[materials]]
+name = "luminous_water"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [266268, 536648, 809064]
+blend = "Mix"
+glow = 0.25
+dull = -0.7
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 3
+octaves = 4
+warp = 0.7
+low = 0.6
+high = 1.0
+colors = [4253912]
+blend = "Screen"
+amount = 0.8
+glow = 0.9
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 16
+width = 0.15
+soft = 0.05
+jitter = 1.0
+colors = [13697008]
+blend = "Mix"
+glow = 1.0
+churn = 1.0
+
+[[materials]]
+name = "oil_slick"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [790036, 1448482]
+blend = "Mix"
+dull = -0.9
+
+[[materials.recipe.layers]]
+pattern = "Plasma"
+across = 2
+warp = 0.45
+warp_across = 3
+colors = [2103360, 2123936, 2148496, 13672480, 12595344, 2103360]
+blend = "Screen"
+amount = 0.42
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 4
+low = 0.35
+high = 0.75
+colors = [526862]
+blend = "Mix"
+amount = 0.45
+churn = 1.0
+
+[[materials]]
+name = "toxic_sludge"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1325066, 3835924, 10285088]
+blend = "Mix"
+glow = 0.85
+dull = -0.5
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 10
+width = 0.42
+soft = 0.18
+jitter = 0.9
+colors = [13958992]
+blend = "Mix"
+amount = 0.7
+height = 0.22
+glow = 1.0
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 6
+width = 0.04
+soft = 0.14
+warp = 0.7
+colors = [795144]
+blend = "Mix"
+amount = 0.55
+churn = 1.0

@@ -17,6 +17,7 @@ import "std:art/color";
 import "std:game/weather";
 import "skies";
 import "std:art/shiny";
+import "std:demo/biomes";
 import "country";
 import "horizon";
 
@@ -437,7 +438,7 @@ void draw_textures(float age, int seed) {
     if (look.chosen < 0 || age > 6.0) return;
     string title = format("{} / {}   {} of {}", look.worn.main, look.worn.name, look.chosen + 1, sets.table().len);
     string names = "";
-    for (shiny.Named n : shiny.category(look.worn.name, seed)) names += ((names == "") ? "" : ", ") + n.name;
+    for (shiny.Named n : biomes.category(look.worn.name, seed)) names += ((names == "") ? "" : ", ") + n.name;
     float cx = float(window_width()) * 0.5;
     float w = max(wide(names), wide(title)) + 28.0;
     int a = int(clamp((6.0 - age) * 2.0, 0.0, 1.0) * 175.0);
@@ -487,13 +488,13 @@ void draw_tuning_drawer(float dt, TuningState st) {
 
             // Its own textures, or those of a sub-category of std:art/shiny
             string[] mains = ["(the world's own)"];
-            for (string c : shiny.categories()) mains.push(c);
+            for (string c : biomes.categories()) mains.push(c);
             int main_now = 0;
             for (int i = 1; i < mains.len; i++) if (look.chosen >= 0 && mains[i] == look.worn.main) main_now = i;
             int main_new = ui_ctx.dropdown("tex_dd", mains, main_now);
-            if (main_new != main_now) st.want_set = (main_new == 0) ? -1 : sets.find(shiny.subcategories(mains[main_new])[0]);
+            if (main_new != main_now) st.want_set = (main_new == 0) ? -1 : sets.find(biomes.subcategories(mains[main_new])[0]);
             else if (main_now > 0) {
-                string[] subs = shiny.subcategories(mains[main_now]);
+                string[] subs = biomes.subcategories(mains[main_now]);
                 int first = sets.find(subs[0]);
                 int sub_new = ui_ctx.dropdown("sub_dd", subs, look.chosen - first);
                 if (first + sub_new != look.chosen) st.want_set = first + sub_new;

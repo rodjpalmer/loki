@@ -19,9 +19,11 @@ import "std:art/shiny";
 
 Recipes and pipeable combinators for [`loki:texture`](../media/texture.md). How to use them: [HOWTO — generated textures](../../HOWTO/generated-textures.md). Each returns a `texture.Recipe` that works as a picture, a tile or chunks of an endless plane. Colours are `0xRRGGBB`. `examples/2d/shiny` shows them all. In [maps](../sdl/sdl3.md#generated-textures) for 3D, `lava`, `stained_glass`, `circuits`, `neon_grid`, `windows`, `hologram`, `hex_armor`, `data_rain`, `starfield`, `nebula`, and `retro_grid` emit self-lit glow.
 
-Nearly forty of them move when they are shown with [`textures.animate`](../sdl/sdl3.md#generated-textures) or `texture.frames`: water, lava, sludge and foam, `plasma` and its friends, neon, `circuits`, `hologram`, `data_rain`, screens and lamps, `starfield`, `nebula`, `warp_core`. `moving()` lists them. As still pictures they look as always.
+Nearly forty of them move when they are shown with [`textures.animate`](../sdl/sdl3.md#generated-textures) or `texture.frames`: water, lava, sludge and foam, `plasma` and its friends, neon, `circuits`, `hologram`, `data_rain`, screens and lamps, `starfield`, `nebula`, `warp_core`. `biomes.moving()` lists the legacy selection. As still pictures they look as always.
 
-### Ready-Made Recipes (6 Main Categories, 33 Sub-Categories)
+### Ready-Made Recipes
+
+The following legacy groupings are provided by optional `std:demo/biomes`, not by `std:art/shiny`; the recipes themselves remain callable in `shiny`. Usage-grouped TOML collections are described in the [generated textures HOWTO](../../HOWTO/generated-textures.md).
 
 | Category | Sub-Categories & Recipes |
 |---|---|
@@ -48,6 +50,8 @@ Pipe any recipe through combinators with `|>`: `shiny.bricks(4) |> shiny.mossy(0
 | `posterize(Recipe r, int steps = 6, bool dither = true)` | quantizes all color layers for a crisp retro palette |
 
 ### Catalogs, Sub-Categories & `BiomeSet` Kits
+
+Import `std:demo/biomes` for these legacy world catalogs and kits. `Named` is `shiny.Named`.
 
 | Signature | Notes |
 |---|---|

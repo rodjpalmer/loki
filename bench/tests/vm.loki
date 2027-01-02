@@ -82,6 +82,13 @@ test "isolated UI uses shared art colors" {
     assert(int(try vm.exec(source, isolated())) == 1);
 }
 
+test "isolated VM can decode a texture prefab" {
+    string source = "import p \"std:prefab/texture\"; int! main() { " +
+        "p.Collection c = try p.read(\"version = 1\\nusage = 'test'\\n[[materials]]\\nname = 'a'\\n[materials.recipe]\\n[[materials.recipe.layers]]\\npattern = 'Checker'\\n\", \"test.toml\"); " +
+        "return c.materials.len; }";
+    assert(int(try vm.exec(source, isolated())) == 1);
+}
+
 // Every file below std/ is built into the program, or a new folder is missing in STD_FOLDERS of loki/modules/vm.odin
 string[]! modules_in(string folder, string name) {
     string[] found = [];

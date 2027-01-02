@@ -1,6 +1,7 @@
 // Modules: `loki:texture` and `std:art/shiny`
 import "loki:texture";
 import "std:art/shiny";
+import "std:demo/biomes";
 int probe() {
     texture.Recipe r = texture.Recipe{ .layers = [
         texture.Layer{ .pattern = .Checker, .across = 2, .colors = [0x000000, 0xFF8000] },
@@ -16,7 +17,7 @@ int probe() {
     texture.Maps m = texture.tile_maps(texture.Recipe{ .relief = 1, .layers = [texture.Layer{ .pattern = .Checker, .across = 2, .colors = [0x40FF80], .glow = 1, .height = 1, .dull = 1 }] }, 8);
     if (m.color.color(1, 1) != 0x40FF80 || m.glow.color(1, 1) != 0x40FF80 || m.glow.color(6, 1) != 0) return 5;
     if (m.normal.color(1, 1) != 0x8080FF || m.normal.alpha(1, 1) != 0 || m.normal.color(3, 1) == 0x8080FF) return 6;
-    return shiny.all().len > 20 ? 0 : 4;
+    return biomes.all().len > 20 ? 0 : 4;
 }
 
 int main() { return probe(); }

@@ -1,0 +1,642 @@
+version = 1
+usage = "metals"
+
+[[materials]]
+name = "metal"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [10133672]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+octaves = 2
+low = 0.2
+high = 0.8
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 128
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.5
+
+[[materials]]
+name = "brushed_brass"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [13147716]
+blend = "Mix"
+dull = -0.35
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+octaves = 2
+colors = [9332770, 15781492]
+blend = "Overlay"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 160
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.45
+
+[[materials]]
+name = "galvanized"
+
+[materials.recipe]
+relief = 0.4
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [10397358]
+blend = "Mix"
+dull = -0.2
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 10
+jitter = 0.9
+per_cell = true
+colors = [8160396, 10528944, 12371148, 9344670]
+blend = "Mix"
+amount = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 96
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.25
+
+[[materials]]
+name = "rust"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [5007984]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 64
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.4
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 71
+low = 0.425
+high = 0.525
+blend = "Mix"
+mask = true
+height = -0.08
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3938828, 8140308, 11819036, 13664312]
+blend = "Mix"
+height = 0.1
+dull = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 71
+low = 0.5249999999999999
+high = 0.625
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 20
+octaves = 4
+colors = [2625544, 5908496]
+blend = "Mix"
+amount = 0.7
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.2
+
+[[materials]]
+name = "corrugated"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [8028812]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 12
+colors = [5265504, 11844804]
+blend = "Overlay"
+amount = 0.65
+height = 0.35
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 96
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.25
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.35
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 132
+low = 0.575
+high = 0.675
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+octaves = 5
+seed = 67
+low = 0.2
+high = 0.8
+colors = [3938828, 8140308, 11819036, 13664312]
+blend = "Mix"
+height = 0.08
+dull = 0.95
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 132
+low = 0.6187499999999999
+high = 0.71875
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 22
+octaves = 3
+seed = 73
+colors = [2625544, 5908496]
+blend = "Mix"
+amount = 0.6
+height = 0.04
+
+[[materials]]
+name = "diamond_plate"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [7765640]
+blend = "Mix"
+dull = 0.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 96
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.25
+
+[[materials.recipe.layers]]
+pattern = "Checker"
+across = 8
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 8
+down = 8
+width = 0.22
+soft = 0.08
+colors = [13160664]
+blend = "Mix"
+amount = 0.55
+height = 0.28
+dull = -0.45
+
+[[materials.recipe.layers]]
+pattern = "Checker"
+across = 8
+invert = true
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 8
+down = -8
+width = 0.22
+soft = 0.08
+colors = [13160664]
+blend = "Mix"
+amount = 0.55
+height = 0.28
+dull = -0.45
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.35
+
+[[materials]]
+name = "riveted_hull"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [5134436]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+octaves = 2
+low = 0.2
+high = 0.8
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 128
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 3
+width = 0.03
+per_cell = true
+colors = [11842740, 16777215]
+blend = "Multiply"
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 3
+width = 0.03
+soft = 0.02
+invert = true
+colors = [1316378]
+blend = "Mix"
+height = -0.2
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 3
+width = 0.28
+invert = true
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 24
+width = 0.42
+soft = 0.12
+colors = [11186360]
+blend = "Mix"
+amount = 0.7
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 141
+low = 0.59
+high = 0.6900000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+octaves = 5
+seed = 76
+low = 0.2
+high = 0.8
+colors = [3938828, 8140308, 11819036, 13664312]
+blend = "Mix"
+height = 0.08
+dull = 0.95
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 141
+low = 0.6285
+high = 0.7285
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 22
+octaves = 3
+seed = 82
+colors = [2625544, 5908496]
+blend = "Mix"
+amount = 0.6
+height = 0.04
+
+[[materials]]
+name = "chrome_hull"
+
+[materials.recipe]
+relief = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [11056324, 14476526, 16054524]
+blend = "Mix"
+dull = -0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 128
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 3
+down = 6
+width = 0.025
+per_cell = true
+colors = [13950182, 16777215]
+blend = "Multiply"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 3
+down = 6
+width = 0.025
+invert = true
+colors = [3554890]
+blend = "Mix"
+height = -0.18
+
+[[materials]]
+name = "real_metal"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [10133672]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+octaves = 2
+low = 0.2
+high = 0.8
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 128
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 173
+low = 0.51
+high = 0.6100000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+octaves = 5
+seed = 108
+low = 0.2
+high = 0.8
+colors = [3938828, 8140308, 11819036, 13664312]
+blend = "Mix"
+height = 0.08
+dull = 0.95
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 173
+low = 0.5764999999999999
+high = 0.6765
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 22
+octaves = 3
+seed = 114
+colors = [2625544, 5908496]
+blend = "Mix"
+amount = 0.6
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 144
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.15400000000000003
+dull = 0.098
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 3
+width = 0.025
+soft = 0.03
+warp = 0.35
+seed = 150
+colors = [2499616]
+blend = "Mix"
+amount = 0.18200000000000002
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+seed = 152
+blend = "Overlay"
+amount = 0.06160000000000001
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 256
+blend = "Overlay"
+amount = 0.06
+
+[[materials]]
+name = "scratched_steel"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [5594470]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Scratches"
+across = 28
+down = 12
+width = 0.1
+soft = 0.08
+jitter = 0.75
+colors = [5594470, 10660529, 14870248]
+blend = "Mix"
+height = -0.06
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25

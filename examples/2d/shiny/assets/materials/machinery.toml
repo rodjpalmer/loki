@@ -1,0 +1,935 @@
+version = 1
+usage = "machinery"
+
+[[materials]]
+name = "panels"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [6976124]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+octaves = 2
+low = 0.2
+high = 0.8
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 128
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+width = 0.03
+per_cell = true
+colors = [11842740, 16777215]
+blend = "Multiply"
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+width = 0.03
+soft = 0.02
+invert = true
+colors = [1316378]
+blend = "Mix"
+height = -0.2
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+width = 0.28
+invert = true
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 16
+width = 0.42
+soft = 0.12
+colors = [11186360]
+blend = "Mix"
+amount = 0.7
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.5
+
+[[materials]]
+name = "hazard"
+
+[materials.recipe]
+relief = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 4
+down = 4
+colors = [1710620, 15775768]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 7
+octaves = 6
+gain = 0.6
+seed = 71
+low = 0.59
+high = 0.6900000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 10
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [5921888, 9079952]
+blend = "Mix"
+height = -0.05
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.12
+
+[[materials]]
+name = "pipes"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1316894, 2238512]
+blend = "Mix"
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Truchet"
+across = 4
+width = 0.38
+soft = 0.14
+colors = [6977664]
+blend = "Mix"
+height = 0.36
+dull = -0.25
+
+[[materials.recipe.layers]]
+pattern = "Truchet"
+across = 4
+width = 0.14
+soft = 0.12
+colors = [14476524]
+blend = "Screen"
+amount = 0.35
+height = 0.12
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.4
+
+[[materials]]
+name = "vent_grate"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [6055022]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 64
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.35
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.4
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 12
+down = 6
+width = 0.24
+invert = true
+blend = "Alpha"
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 12
+down = 6
+width = 0.24
+invert = true
+blend = "Mix"
+height = 0.2
+bare = true
+
+[[materials]]
+name = "mesh_fence"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [8949912]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 12
+down = 12
+width = 0.16
+blend = "Alpha"
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 12
+down = -12
+width = 0.16
+colors = [10792116]
+blend = "Mix"
+height = 0.2
+
+[[materials]]
+name = "heat_sink"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [2237998]
+blend = "Mix"
+dull = 0.15
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 20
+width = 0.45
+colors = [4080720]
+blend = "Mix"
+height = 0.32
+dull = -0.3
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+down = 2
+width = 0.12
+colors = [1447966]
+blend = "Mix"
+amount = 0.85
+height = -0.18
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 128
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.25
+
+[[materials]]
+name = "control_panel"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2764856, 3686474]
+blend = "Mix"
+dull = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+down = 2
+width = 0.04
+invert = true
+colors = [1316894]
+blend = "Mix"
+height = -0.18
+
+[[materials.recipe.layers]]
+pattern = "Rings"
+across = 2
+octaves = 2
+width = 0.2
+colors = [10003118]
+blend = "Mix"
+amount = 0.85
+height = 0.16
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 8
+width = 0.32
+per_cell = true
+low = 0.72
+high = 0.74
+blend = "Mix"
+mask = true
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 8
+width = 0.32
+seed = 7
+per_cell = true
+colors = [3211112, 16726056, 16758816]
+blend = "Mix"
+glow = 1.0
+
+[[materials]]
+name = "neon_grid"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [788000]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+width = 0.02
+soft = 0.4
+power = 0.4
+invert = true
+colors = [16724176]
+blend = "Add"
+amount = 0.7
+glow = 0.6
+pulse = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+width = 0.05
+invert = true
+colors = [16724176]
+blend = "Mix"
+glow = 1.0
+pulse = 0.3
+
+[[materials]]
+name = "windows"
+
+[materials.recipe]
+relief = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1053212, 1711660]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+down = 16
+width = 0.42
+colors = [329228]
+blend = "Mix"
+height = -0.1
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+down = 16
+width = 0.42
+per_cell = true
+low = 0.55
+high = 0.56
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+down = 16
+width = 0.42
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+down = 16
+width = 0.42
+seed = 9
+per_cell = true
+colors = [16758880, 16769184, 7395583, 16740552, 5916720]
+blend = "Mix"
+glow = 1.0
+
+[[materials]]
+name = "data_rain"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [265224]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 28
+down = 6
+low = 0.45
+high = 1.0
+colors = [538654, 2424712]
+blend = "Mix"
+glow = 0.85
+move_y = -6.0
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 28
+width = 0.22
+invert = true
+colors = [133126]
+blend = "Mix"
+amount = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+down = 48
+low = 0.15
+high = 1.0
+colors = [266250, 16777215]
+blend = "Multiply"
+amount = 0.55
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 28
+down = 28
+seed = 7
+low = 0.94
+high = 1.0
+colors = [15007728]
+blend = "Mix"
+glow = 1.0
+move_y = -28.0
+
+[[materials]]
+name = "billboard"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Ramp"
+down = 1
+colors = [1181226, 3673176, 1054778]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+down = 8
+width = 0.35
+per_cell = true
+colors = [16722088, 2683135, 16769080]
+blend = "Mix"
+amount = 0.82
+glow = 0.95
+move_y = 8.0
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+down = 48
+low = 0.2
+high = 1.0
+colors = [525330, 16777215]
+blend = "Multiply"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 1
+width = 0.06
+invert = true
+colors = [4255999]
+blend = "Mix"
+glow = 1.0
+
+[[materials]]
+name = "circuits"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [266254, 664608]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Circuit"
+across = 28
+width = 0.14
+jitter = 0.5
+colors = [1328700]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Circuit"
+across = 14
+width = 0.5
+soft = 0.25
+jitter = 0.45
+seed = 1
+colors = [3207360]
+blend = "Add"
+amount = 0.22
+glow = 1.0
+pulse = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Circuit"
+across = 14
+width = 0.12
+jitter = 0.45
+seed = 1
+colors = [3207360]
+blend = "Mix"
+glow = 1.0
+pulse = 0.5
+
+[[materials]]
+name = "hologram"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [4249855]
+blend = "Mix"
+glow = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 7
+down = 8
+width = 0.06
+invert = true
+colors = [16777215]
+blend = "Mix"
+amount = 0.7
+glow = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+down = 48
+low = -0.6
+high = 1.0
+blend = "Alpha"
+move_y = 4.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 1
+down = 12
+octaves = 3
+low = 0.6
+high = 0.8
+colors = [16777215]
+blend = "Mix"
+amount = 0.5
+move_y = -12.0
+
+[[materials]]
+name = "solar_panel"
+
+[materials.recipe]
+relief = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [795224, 1456256]
+blend = "Mix"
+dull = -0.65
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 8
+down = 16
+width = 0.05
+invert = true
+colors = [12109532]
+blend = "Mix"
+height = 0.08
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 32
+width = 0.08
+colors = [9479876]
+blend = "Mix"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+down = 4
+width = 0.04
+invert = true
+colors = [2370102]
+blend = "Mix"
+height = 0.14
+dull = 0.5
+
+[[materials]]
+name = "server_rack"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [1185052]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+down = 12
+width = 0.16
+colors = [395276]
+blend = "Mix"
+height = -0.18
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 4
+down = 12
+width = 0.1
+colors = [2238516]
+blend = "Mix"
+height = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 24
+down = 12
+width = 0.34
+per_cell = true
+low = 0.72
+high = 0.74
+blend = "Mix"
+mask = true
+churn = 2.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 24
+down = 12
+width = 0.34
+seed = 11
+per_cell = true
+colors = [2686832, 2676991, 16756768]
+blend = "Mix"
+glow = 1.0
+
+[[materials]]
+name = "motherboard"
+
+[materials.recipe]
+relief = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [668706, 1068082]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Circuit"
+across = 22
+width = 0.1
+jitter = 0.55
+colors = [13938756]
+blend = "Mix"
+height = 0.08
+dull = -0.4
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 4
+width = 0.32
+per_cell = true
+low = 0.65
+high = 0.66
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 4
+width = 0.32
+colors = [1579552]
+blend = "Mix"
+height = 0.22
+dull = 0.5
+
+[[materials]]
+name = "hex_armor"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [3205375]
+blend = "Mix"
+glow = 0.95
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 6
+down = 6
+width = 0.07
+soft = 0.03
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1711656, 2764862]
+blend = "Mix"
+height = 0.24
+dull = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 6
+down = 6
+width = 0.07
+per_cell = true
+colors = [12107980, 16777215]
+blend = "Multiply"
+amount = 0.35
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+down = 64
+octaves = 3
+gain = 0.8
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.2
+
+[[materials]]
+name = "energy_shield"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [3728639]
+blend = "Mix"
+glow = 0.7
+pulse = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 8
+down = 8
+width = 0.09
+invert = true
+colors = [16777215]
+blend = "Mix"
+glow = 1.0
+pulse = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 8
+down = 8
+width = 0.09
+low = -0.35
+high = 1.0
+invert = true
+blend = "Alpha"
+
+[[materials]]
+name = "warp_core"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [397352]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Plasma"
+across = 2
+colors = [530504, 1601768, 4780287, 16777215]
+blend = "Mix"
+glow = 0.9
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Rings"
+across = 1
+octaves = 5
+width = 0.22
+soft = 0.06
+colors = [1054756]
+blend = "Mix"
+amount = 0.65
+churn = 1.0
+
+[[materials]]
+name = "wire_mesh"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [2370352]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Mesh"
+across = 18
+down = 18
+width = 0.18
+soft = 0.08
+jitter = 0.75
+colors = [2370352, 9214109, 13949917]
+blend = "Mix"
+height = 0.18
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25
+
+[[materials]]
+name = "honeycomb"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [2238251]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Beehive"
+across = 10
+down = 10
+width = 0.1
+soft = 0.08
+jitter = 0.75
+colors = [2238251, 7897996, 11583172]
+blend = "Mix"
+height = 0.2
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25

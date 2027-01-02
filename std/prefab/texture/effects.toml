@@ -1,0 +1,435 @@
+version = 1
+usage = "effects"
+
+[[materials]]
+name = "clouds"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 6
+low = 0.2
+high = 0.8
+colors = [12109016, 16777215]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 6
+warp = 0.3
+seed = 5
+low = 0.495
+high = 0.745
+blend = "Alpha"
+
+[[materials]]
+name = "starfield"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 2
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [263440, 658978]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 96
+low = 0.965
+high = 1.0
+colors = [9484543]
+blend = "Mix"
+glow = 0.85
+pulse = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+seed = 3
+low = 0.985
+high = 1.0
+colors = [16777215]
+blend = "Mix"
+glow = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 18
+width = 0.14
+soft = 0.1
+jitter = 0.95
+seed = 9
+colors = [16771256]
+blend = "Mix"
+amount = 0.8
+glow = 1.0
+
+[[materials]]
+name = "nebula"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [328722]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 3
+octaves = 5
+warp = 0.55
+warp_across = 2
+colors = [525340, 5773448, 15216784]
+blend = "Mix"
+amount = 0.85
+glow = 0.6
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 4
+octaves = 4
+warp = 0.5
+seed = 5
+low = 0.45
+high = 1.0
+colors = [2144496, 11071743]
+blend = "Screen"
+amount = 0.55
+glow = 0.85
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+low = 0.98
+high = 1.0
+colors = [16777215]
+blend = "Mix"
+glow = 1.0
+
+[[materials]]
+name = "scorch_mark"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [920588, 2498590]
+blend = "Mix"
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+warp = 0.18
+warp_across = 5
+low = 0.18
+high = 0.85
+power = 1.4
+blend = "Alpha"
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+low = 0.55
+high = 0.98
+colors = [16736280]
+blend = "Add"
+amount = 0.5
+glow = 0.9
+
+[[materials]]
+name = "crater"
+
+[materials.recipe]
+relief = 1.4
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3420720, 5788752]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Rings"
+across = 1
+octaves = 1
+width = 0.35
+soft = 0.25
+warp = 0.12
+warp_across = 5
+blend = "Mix"
+height = 0.35
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+low = 0.45
+high = 0.95
+blend = "Mix"
+height = -0.4
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+warp = 0.12
+warp_across = 5
+low = 0.12
+high = 0.42
+blend = "Alpha"
+
+[[materials]]
+name = "bullet_hole"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [6053992]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+low = 0.55
+high = 0.72
+colors = [1052692]
+blend = "Mix"
+height = -0.45
+
+[[materials.recipe.layers]]
+pattern = "Rings"
+across = 1
+octaves = 1
+width = 0.22
+soft = 0.12
+blend = "Mix"
+height = 0.3
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+warp = 0.1
+warp_across = 6
+low = 0.25
+high = 0.52
+blend = "Alpha"
+
+[[materials]]
+name = "crack_decal"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [1578516]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 4
+width = 0.05
+soft = 0.03
+warp = 0.35
+blend = "Alpha"
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+low = 0.05
+high = 0.55
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 4
+width = 0.05
+soft = 0.03
+warp = 0.35
+blend = "Mix"
+height = -0.25
+bare = true
+
+[[materials]]
+name = "frost_edge"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [13167871, 16777215]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+warp = 0.25
+warp_across = 6
+high = 0.65
+invert = true
+blend = "Alpha"
+
+[[materials]]
+name = "grime_streaks"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+down = 2
+octaves = 4
+colors = [1841172, 3682344]
+blend = "Mix"
+dull = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 14
+down = 2
+octaves = 4
+low = 0.48
+high = 0.78
+blend = "Alpha"
+
+[[materials]]
+name = "water_puddle"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3692656, 6458536]
+blend = "Mix"
+dull = -0.95
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+warp = 0.24
+warp_across = 4
+low = 0.22
+high = 0.52
+blend = "Alpha"
+
+[[materials]]
+name = "moss_patch"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 10
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2246168, 4618280, 6854712]
+blend = "Mix"
+height = 0.14
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Radial"
+across = 1
+warp = 0.28
+warp_across = 5
+low = 0.2
+high = 0.58
+blend = "Alpha"
+
+[[materials]]
+name = "target_ring"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [15216688]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Rings"
+across = 1
+octaves = 3
+width = 0.52
+soft = 0.04
+blend = "Alpha"
+
+[[materials]]
+name = "hazard_badge"
+
+[materials.recipe]
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 6
+down = 6
+colors = [1579034, 16039448]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 1
+width = 0.14
+blend = "Alpha"
+
+[[materials]]
+name = "carved_runes"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [2564907]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Runes"
+across = 7
+down = 7
+width = 0.12
+soft = 0.08
+jitter = 0.75
+colors = [2564907, 9600354, 14861700]
+blend = "Mix"
+height = -0.14
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25

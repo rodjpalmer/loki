@@ -57,8 +57,13 @@ as each part is actually completed.
   domains; consumers must explicitly handle or reject the declared system.
 - [x] Consolidate shared `std:art/color` RGB/RGBA types and helpers before
   refactoring textures; validate UI, isolated VMs and native builds.
-- [ ] Show every core texture primitive directly, migrate named materials to
+- [x] Show every core texture primitive directly, migrate named materials to
   usage-grouped TOML prefabs, and refactor the Shiny viewer to browse them.
+- [x] Move Shiny's biome kits and legacy world catalogs to `std:demo/biomes`
+  and migrate their consumers without making them core texture dependencies.
+- [ ] Visually review the new material standards and viewer; improve them as
+  needed. Investigate native `loki-tp -test` game entrypoints and implement
+  genuinely independent ORM/AO/height maps before presenting PBR maps.
 - [ ] Restore the older UI, theme and form test suites blocked by the
   pre-existing `loki:term` `switch!` parser error.
 - [ ] Separate plants, buildings and textures into reusable factories and

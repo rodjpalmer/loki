@@ -1,18 +1,19 @@
 // examples/2d/shiny/shiny.loki
 //
-// Interactive gallery for every category, sub-category, and recipe in std:art/shiny.
+// Direct pictures of every texture primitive and usage-grouped TOML materials.
 //
 //     loki examples/2d/shiny/shiny.loki          (from the repository root)
 //
-//   Tab        cycle main category (natural, oldschool, built, industrial, cyberpunk, decals, patterns, all)
-//   [ / ]      cycle sub-category inside the current main category
+//   Tab / [ ]  cycle primitives and material usage groups
 //   1 / 2 / 3  gallery / repeating tile / endless plane
 //   What moves (water, lava, neon, screens...) moves in the tile view, and has a > before its name.
-//   Space      new seed    Arrows / drag  move    Esc  leave
+//   Space      new seed    Arrows select or move    Drag moves    Esc leaves
 
 import "sdl:textures";
+import "loki:app";
 import "loki:texture";
-import "std:art/shiny";
+import prefab "std:prefab/texture";
+import "primitives";
 
 Font letters = builtin_font();
 
@@ -20,17 +21,18 @@ const int SIZE = 128;           // of the pictures in the gallery
 const int CHUNK = 256;          // pixels of a piece of the endless plane
 const int LONGEST = 2;          // pieces made in one frame, so that moving stays smooth
 const int BAR_H = 34;
+const int COLS = 6;
+const int PAGE = 24;
 
 enum Show { Gallery, Tile, Endless }
-enum TextureMode { Legacy, PBR }
 
 struct Piece { int cx, cy; Texture picture; }
 
-string[]      main_cats;
-int           main_idx = 0;     // starts on "natural"
-int           sub_idx  = -1;    // -1 = all in main category, 0..n-1 = sub-category
-shiny.Named[] recipes;
+prefab.Collection[] groups;
+int           main_idx = 0;
+prefab.Material[] recipes;
 Texture[]     small;
+int           small_start = -1;
 textures.Animation large;       // the chosen one, as a tile
 float         now = 0;
 Piece[]       pieces;
@@ -41,51 +43,44 @@ float         x = 0;
 float         y = 0;
 bool          dragging = false;
 Event         ev = {};
-TextureMode   texture_mode = .Legacy;
-textures.Maps selected_pbr;
 
 string active_cat_name() {
-    string mc = main_cats[main_idx];
-    if (mc == "all" || sub_idx < 0) return mc;
-    string[] subs = shiny.subcategories(mc);
-    if (sub_idx < subs.len) return subs[sub_idx];
-    return mc;
+    return main_idx == 0 ? "primitives" : groups[main_idx - 1].usage;
 }
 
 string active_header() {
-    string mc = main_cats[main_idx];
-    string[] subs = shiny.subcategories(mc);
-    string sub_str = mc == "all" ? "" : sub_idx < 0 ? format(" / all ({} sub-cats)", subs.len) : " / " + subs[sub_idx];
-    return format("Shiny: {}{} ({} textures)  |  Mode: {}  P: match  Tab: category  [ ]: sub-cat  1-3: view  Space: seed={}",
-                  mc, sub_str, recipes.len, texture_mode == .PBR ? "PBR/Real" : "Legacy", seed);
+    return format("Shiny: {}  {} / {}  |  Tab or [ ]: group  arrows: select  1-3: view  Space: seed {}",
+                  active_cat_name(), chosen + 1, recipes.len, seed);
 }
 
-shiny.Named[] real_recipes(int seed) {
-    return [
-        shiny.Named{"real_stone", shiny.real_stone(seed)},
-        shiny.Named{"real_bricks", shiny.real_bricks(seed)},
-        shiny.Named{"real_wood", shiny.real_wood(seed)},
-        shiny.Named{"real_metal", shiny.real_metal(seed)},
-        shiny.Named{"real_fabric", shiny.real_fabric(seed)},
-        shiny.Named{"real_soil", shiny.real_soil(seed)},
-        shiny.Named{"real_concrete", shiny.real_concrete(seed)},
-        shiny.Named{"real_marble", shiny.real_marble(seed)},
-        shiny.Named{"real_plaster", shiny.real_plaster(seed)},
-        shiny.Named{"real_forest_floor", shiny.real_forest_floor(seed)},
-    ];
+void! load_groups() {
+    groups.clear();
+    string[] files = try app.assets.list("materials/*.toml");
+    for (string file : files) {
+        prefab.Collection group = try prefab.read(try app.assets.read_text(file), file);
+        for (prefab.Collection previous : groups) if (previous.usage == group.usage)
+            return error(.Invalid, file + ": duplicate usage " + group.usage);
+        groups.push(group);
+    }
+    if (groups.len == 0) return error(.NotFound, "no texture collections in assets/materials");
 }
 
-int gallery_cols() {
-    if (recipes.len <= 6)  return imax(recipes.len, 1);
-    if (recipes.len <= 12) return 4;
-    if (recipes.len <= 24) return 6;
-    if (recipes.len <= 48) return 8;
-    return 12;
+test "viewer loads usage groups from its assets" {
+    try load_groups();
+    int total = 0;
+    bool oldschool = false;
+    for (prefab.Collection c : groups) {
+        assert(c.materials.len > 0);
+        total += c.materials.len;
+        if (c.usage == "oldschool") oldschool = true;
+    }
+    assert(oldschool && total >= 150);
+    assert(primitives.all().len == texture.Pattern.values.len);
 }
 
 bool! init() {
     try window_open("Shiny Gallery", 1280, 760);
-    main_cats = ["natural", "oldschool", "built", "industrial", "cyberpunk", "decals", "patterns", "all"];
+    try load_groups();
     try make_gallery();
     return true;
 }
@@ -93,11 +88,16 @@ bool! init() {
 void! make_gallery() {
     for (Texture t : small) free_texture(t);
     small.clear();
-    if (selected_pbr != null) { textures.free_maps(selected_pbr); selected_pbr = null; }
+    small_start = -1;
     string cat = active_cat_name();
-    recipes = texture_mode == .PBR ? real_recipes(seed)
-                                     : (cat == "all") ? shiny.all(seed) : shiny.category(cat, seed);
-    for (shiny.Named n : recipes) small.push(try textures.image(n.recipe, SIZE, SIZE));
+    recipes = [];
+    if (main_idx == 0) {
+        for (primitives.Example e : primitives.all(seed))
+            recipes.push(prefab.Material{ .name = e.name, .recipe = e.recipe });
+    } else {
+        for (prefab.Material n : groups[main_idx - 1].materials)
+            recipes.push(prefab.Material{ .name = n.name, .recipe = n.recipe.vary(seed) });
+    }
     chosen = 0;
     try choose(chosen);
     window_title(format("Shiny - {} ({})", cat, recipes.len));
@@ -106,10 +106,17 @@ void! make_gallery() {
 void! choose(int i) {
     if (recipes.len == 0) return;
     chosen = (i + recipes.len) % recipes.len;
+    int start = (chosen / PAGE) * PAGE;
+    if (start != small_start) {
+        for (Texture t : small) free_texture(t);
+        small.clear();
+        small_start = -1;
+        for (int at = start; at < imin(start + PAGE, recipes.len); at++)
+            small.push(try textures.tile(recipes[at].recipe, SIZE));
+        small_start = start;
+    }
     if (large != null) large.free();
     large = try textures.animate(recipes[chosen].recipe, 256, 32, 3.0, true);
-    if (selected_pbr != null) { textures.free_maps(selected_pbr); selected_pbr = null; }
-    if (texture_mode == .PBR) selected_pbr = try textures.maps(recipes[chosen].recipe, 256);
     forget_pieces();
 }
 
@@ -118,15 +125,9 @@ void forget_pieces() {
     pieces.clear();
 }
 
-void! step_sub(int dir) {
-    string mc = main_cats[main_idx];
-    if (mc == "all") return;
-    string[] subs = shiny.subcategories(mc);
-    if (subs.len == 0) return;
-    int total = subs.len + 1; // -1 plus 0..subs.len-1
-    int cur = sub_idx + 1;
-    cur = (cur + dir + total) % total;
-    sub_idx = cur - 1;
+void! step_group(int dir) {
+    int total = groups.len + 1;
+    main_idx = (main_idx + dir + total) % total;
     try make_gallery();
 }
 
@@ -143,24 +144,22 @@ bool! frame(float dt) {
                     case .Num2: show = .Tile;
                     case .Num3: show = .Endless;
                     case .Space: seed++; try make_gallery();
-                    case .P:
-                        texture_mode = texture_mode == .Legacy ? .PBR : .Legacy;
-                        try make_gallery();
-                    case .Tab:
-                        main_idx = (main_idx + 1) % main_cats.len;
-                        sub_idx = -1;
-                        try make_gallery();
-                    case .LeftBracket:  try step_sub(-1);
-                    case .RightBracket: try step_sub(1);
+                    case .Tab: try step_group(1);
+                    case .LeftBracket:  try step_group(-1);
+                    case .RightBracket: try step_group(1);
                     case .Left:  if (show == .Gallery) try choose(chosen - 1);
                     case .Right: if (show == .Gallery) try choose(chosen + 1);
+                    case .Up:    if (show == .Gallery) try choose(chosen - COLS);
+                    case .Down:  if (show == .Gallery) try choose(chosen + COLS);
                 }
             case .MouseDown:
                 dragging = true;
                 if (show == .Gallery && int(ev.y) >= BAR_H) {
-                    int cols = gallery_cols();
-                    int i = (int(ev.y) - BAR_H) / cell_h() * cols + int(ev.x) / cell_w();
-                    if (i >= 0 && i < recipes.len) { try choose(i); show = .Tile; }
+                    int col = int(ev.x) / cell_w();
+                    int row = (int(ev.y) - BAR_H) / cell_h();
+                    int i = (chosen / PAGE) * PAGE + row * COLS + col;
+                    if (col >= 0 && col < COLS && row >= 0 && row < PAGE / COLS &&
+                        i >= 0 && i < recipes.len) { try choose(i); show = .Tile; }
                 }
             case .MouseUp: dragging = false;
             case .MouseMove: if (dragging) { x -= ev.dx; y -= ev.dy; }
@@ -185,21 +184,19 @@ bool! frame(float dt) {
     return true;
 }
 
-int cell_w() { return window_width() / gallery_cols(); }
-int cell_h() {
-    int cols = gallery_cols();
-    int rows = imax((recipes.len + cols - 1) / cols, 1);
-    return (window_height() - BAR_H) / rows;
-}
+int cell_w() { return imax(window_width() / COLS, 1); }
+int cell_h() { return imax((window_height() - BAR_H) / (PAGE / COLS), 1); }
 
 void draw_gallery() {
-    int cols = gallery_cols();
     int cw = cell_w();
     int ch = cell_h();
     float size = float(imax(imin(cw - 12, ch - 26), 24));
-    for (int i, Texture picture : small) {
-        float px = float(i % cols * cw) + (float(cw) - size) / 2;
-        float py = float(BAR_H + i / cols * ch) + 5;
+    int start = (chosen / PAGE) * PAGE;
+    for (int i = start; i < start + small.len; i++) {
+        int slot = i - start;
+        Texture picture = small[slot];
+        float px = float(slot % COLS * cw) + (float(cw) - size) / 2;
+        float py = float(BAR_H + slot / COLS * ch) + 5;
         if (i == chosen) {
             set_color(255, 220, 90, 255);
             fill_rect(px - 3, py - 3, size + 6, size + 6);
@@ -211,22 +208,12 @@ void draw_gallery() {
 }
 
 void draw_tiles() {
-    if (texture_mode == .PBR && selected_pbr != null) {
-        float preview = 128;
-        draw_texture(selected_pbr.color, 20, 48, preview, preview);
-        draw_texture(selected_pbr.normal, 20, 180, preview, preview);
-        draw_texture(selected_pbr.orm, 152, 48, preview, preview);
-        draw_texture(selected_pbr.ao, 152, 180, preview, preview);
-        draw_texture(selected_pbr.height, 284, 48, preview, preview);
-        draw_texture(selected_pbr.emissive, 284, 180, preview, preview);
-        letters.draw("PBR: albedo / normal / ORM / AO / height / emissive", 430, 62, 0xF0F4FF);
-    }
     float left = -wrap(x, 0, 256);
     for (float py = -wrap(y, 0, 256); py < float(window_height()); py += 256) {
         for (float px = left; px < float(window_width()); px += 256) draw_texture(large.at(now).color, px, py, 256, 256);
     }
     label("tile: " + recipes[chosen].name + "  [" + active_cat_name() + "]  " +
-          (texture_mode == .PBR ? "PBR/Real" : "Legacy") + "  (P: mode, 1: gallery, 3: endless)");
+          "(1: gallery, 3: endless)");
 }
 
 void! draw_endless() {

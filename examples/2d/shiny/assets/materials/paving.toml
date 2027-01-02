@@ -1,0 +1,547 @@
+version = 1
+usage = "paving"
+
+[[materials]]
+name = "cobbles"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 16
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2893858, 4867128]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 6
+width = 0.12
+soft = 0.22
+jitter = 0.75
+invert = true
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 6
+jitter = 0.75
+per_cell = true
+colors = [7105128, 9341056, 8025714, 10721932]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 6
+width = 0.12
+soft = 0.35
+jitter = 0.75
+invert = true
+blend = "Mix"
+height = 0.35
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 12
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3158064, 13684944]
+blend = "Overlay"
+amount = 0.35
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.15
+
+[[materials]]
+name = "asphalt"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2500652, 3421756, 4211272]
+blend = "Mix"
+height = 0.04
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 256
+blend = "Overlay"
+amount = 0.36
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+low = 0.88
+high = 1.0
+colors = [8159368]
+blend = "Mix"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 3
+width = 0.025
+soft = 0.03
+warp = 0.35
+colors = [1316120]
+blend = "Mix"
+amount = 0.65
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.25
+
+[[materials]]
+name = "road_stripes"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2500652, 3421756, 4211272]
+blend = "Mix"
+height = 0.04
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 256
+blend = "Overlay"
+amount = 0.36
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+low = 0.88
+high = 1.0
+colors = [8159368]
+blend = "Mix"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 3
+width = 0.025
+soft = 0.03
+warp = 0.35
+colors = [1316120]
+blend = "Mix"
+amount = 0.65
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.25
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+down = 2
+width = 0.55
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 1
+width = 0.07
+colors = [15251492]
+blend = "Mix"
+amount = 0.9
+dull = 0.7
+
+[[materials]]
+name = "sidewalk"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [8684671, 10132116, 11316132]
+blend = "Mix"
+height = 0.03
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.16
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 20
+width = 0.16
+soft = 0.06
+jitter = 1.0
+colors = [5592143]
+blend = "Mix"
+amount = 0.7
+height = -0.06
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 2
+width = 0.025
+soft = 0.03
+warp = 0.35
+colors = [4868420]
+blend = "Mix"
+amount = 0.5
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+down = 2
+width = 0.04
+per_cell = true
+colors = [15000800, 16777215]
+blend = "Multiply"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 2
+down = 2
+width = 0.04
+invert = true
+colors = [3947576]
+blend = "Mix"
+height = -0.22
+
+[[materials]]
+name = "pavers"
+
+[materials.recipe]
+relief = 1.1
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [3420720]
+blend = "Mix"
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Bricks"
+across = 8
+down = 16
+width = 0.1
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Bricks"
+across = 8
+down = 16
+width = 0.1
+per_cell = true
+colors = [7886412, 9333854, 7237234, 9994866]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Bricks"
+across = 8
+down = 16
+width = 0.1
+soft = 0.08
+blend = "Mix"
+height = 0.2
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.18
+
+[[materials]]
+name = "caution_floor"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [8684671, 10132116, 11316132]
+blend = "Mix"
+height = 0.03
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.16
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 20
+width = 0.16
+soft = 0.06
+jitter = 1.0
+colors = [5592143]
+blend = "Mix"
+amount = 0.7
+height = -0.06
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 2
+width = 0.025
+soft = 0.03
+warp = 0.35
+colors = [4868420]
+blend = "Mix"
+amount = 0.5
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Tiles"
+across = 1
+width = 0.16
+invert = true
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 8
+down = 8
+colors = [1842206, 15250456]
+blend = "Mix"
+amount = 0.88
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.35
+
+[[materials]]
+name = "wet_asphalt"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2500652, 3421756, 4211272]
+blend = "Mix"
+height = 0.04
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 256
+blend = "Overlay"
+amount = 0.36
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+low = 0.88
+high = 1.0
+colors = [8159368]
+blend = "Mix"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 3
+width = 0.025
+soft = 0.03
+warp = 0.35
+colors = [1316120]
+blend = "Mix"
+amount = 0.65
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 13
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.25
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 127
+low = 0.425
+high = 0.525
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [10003116]
+blend = "Multiply"
+amount = 0.42
+height = -0.02
+dull = -0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 127
+low = 0.5
+high = 0.6000000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [16722104, 2681087]
+blend = "Screen"
+amount = 0.22
+glow = 0.35
+
+[[materials]]
+name = "arc_pavement"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [4801598]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "ArcPavement"
+across = 6
+down = 6
+width = 0.1
+soft = 0.08
+jitter = 0.75
+colors = [4801598, 9142641, 11576723]
+blend = "Mix"
+height = 0.25
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25
+
+[[materials]]
+name = "cairo_pavers"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [4209463]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Cairo"
+across = 6
+down = 6
+width = 0.1
+soft = 0.08
+jitter = 0.75
+colors = [4209463, 10849400, 12693143]
+blend = "Mix"
+height = 0.2
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25

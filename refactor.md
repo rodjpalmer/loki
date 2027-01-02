@@ -18,11 +18,28 @@ UI, isolated VM, prefab and native tests pass; Explorer's bundled tests pass
 45/45. The older `ui`, `themes` and `forms_ui` test files are blocked by the
 pre-existing `switch!` parse error in `loki:term`. Texture work remains separate.
 
-Current texture slice: make a direct picture for every `loki:texture.Pattern`;
-move named texture stock to TOML descriptions grouped by practical usage, with
-old-school work in its own group; and rebuild the Shiny example around those
-descriptions rather than biome catalogs. Keep `std:art/shiny` available to its
-existing users until their separate migrations.
+**Texture gallery and prefabs:** the Shiny example now shows every
+`loki:texture.Pattern` directly and browses 180 named TOML descriptions in 12
+usage groups, including oldschool. The descriptions preserve the old catalog,
+six organic recipes, and ten `real_*` recipes at seed zero, plus 12 standards
+using newer patterns. Canonical files are in `std/prefab/texture`; the viewer
+bundles matching copies in its assets. `std:prefab/texture` decodes
+caller-supplied TOML without selecting stock. Factories remain independently
+available in `std:art/shiny`. Its legacy world catalogs and biome kits now live
+in optional `std:demo/biomes`; Explorer and Daft have migrated.
+
+Prefab tests compare seed-zero color, normal and glow maps to all original
+recipes, check new patterns, malformed data and bundled-copy consistency.
+They pass in VM, no-JIT and native modes. The viewer passes no-JIT tests and
+strict-bastion tests in both development and a bundle with all 12 collections;
+its native binary also packages them and starts with SDL dummy video. Texture
+regressions pass 28/28, Explorer set tests 17/17,
+Daft block tests 4/4, and isolated VM tests 15/15 after rebuilding. Native
+`loki-tp -test` of the game folder fails in generated game entrypoints;
+compiling the normal native game works. Visual quality and interaction still
+need a human review. Captured `.vary(seed)` is not guaranteed to match every
+old factory's nonzero layer seeds. Independent ORM/AO/height maps remain open;
+the viewer no longer presents aliased normal data as PBR maps.
 
 Basic physical environments such as land, water and air may be reusable traits,
 including combinations where appropriate. Specific biomes, habitat catalogs,

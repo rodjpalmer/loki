@@ -290,6 +290,7 @@ STD_FOLDERS := [?]Std_Folder{
 	{"audio/", #load_directory("../../std/audio")},
 	{"life/",  #load_directory("../../std/life")},
 	{"demo/",  #load_directory("../../std/demo")},
+	{"prefab/", #load_directory("../../std/prefab")},
 	{"prefab/fauna/", #load_directory("../../std/prefab/fauna")},
 	{"art/",   #load_directory("../../std/art")},
 	{"game/",  #load_directory("../../std/game")},

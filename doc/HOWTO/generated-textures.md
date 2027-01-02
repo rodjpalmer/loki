@@ -6,11 +6,11 @@ A game can make its textures when it starts, and ship without image files. Three
 - [`loki:texture`](../API/media/texture.md) turns a recipe into pixels. Your own recipes are made of its layers.
 - [`sdl:textures`](../API/sdl/sdl3.md#generated-textures) turns a recipe into a `Texture` to draw.
 
-`examples/2d/shiny/shiny.loki` shows every recipe as a picture, as a tile (which moves, if it can) and as an endless plane. These games paint everything they show:
+`examples/2d/shiny` shows every core pattern directly, then the named material prefabs as pictures, repeating tiles and endless planes. `Tab` or `[` / `]` changes group, arrows select a picture (and cross gallery pages), `1` / `2` / `3` change view, and Space changes the seed. Click a gallery picture to view it tiled. These games paint everything they show:
 
 - `apps/loderunner` cuts its walls out of tiles, so that bricks go on from cell to cell, and gives each level its own look.
-- `apps/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each sub-category of `std:art/shiny`.
-- `apps/explorer` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each sub-category of `std:art/shiny`.
+- `apps/daft` puts 16 tiles for its blocks together in one atlas. `[` and `]` dress the blocks in each legacy set of `std:demo/biomes`.
+- `apps/explorer` paints about thirty materials for its four worlds, most of them presets sent through combinators. `[` and `]` step through a land for each legacy set of `std:demo/biomes`.
 - `apps/speed` has nearly white textures for its track and ships, and colours them in the meshes.
 - `examples/2d/sdl/sdl.loki` draws round planets with an `Alpha` layer, and tints them.
 
@@ -41,9 +41,9 @@ bool frame(float dt) {
 
 `shiny.bricks(7)` gives other bricks: the number is a seed. The same seed always gives the same picture.
 
-The gallery's `natural` / `crystal_cave` set includes `shiny.faceted_crystal(seed)`, an angular height-map recipe using `VoronoiFacet`, `VoronoiGap` and `ValueNoise`. The original `shiny.crystal(seed)` remains available unchanged. Use `texture.tile_maps` to obtain its color, normal and glow maps for a lit material.
+The `rocks` group includes `faceted_crystal`, an angular height-map recipe using `VoronoiFacet`, `VoronoiGap` and `ValueNoise`. The original `shiny.crystal(seed)` remains available unchanged. Use `texture.tile_maps` to obtain color, normal and glow maps for a lit material.
 
-The `patterns` / `pattern_nodes` gallery set demonstrates each scalar pattern-node generator (the `patterns` tab of `examples/2d/shiny/shiny.loki`). It is a showcase, so `shiny.categories()` and `shiny.all()` leave it out; ask for it by name with `shiny.category("patterns")`. Use `texture.pattern(kind, args)` to make a node layer; it returns one scalar signal, and ordinary recipe layers compose the result:
+The `primitives` group shows each `texture.Pattern` as a single grayscale layer, including the two callback-based patterns. Use `texture.pattern(kind, args)` to make a node layer; it returns one scalar signal, and ordinary recipe layers compose the result:
 
 ```c
 import "loki:texture";
@@ -58,6 +58,40 @@ texture.Recipe fabric = texture.Recipe{ .layers = [
 ```
 
 For custom tile shapes, use `texture.pattern(.CustomTiles, ...)` and provide `.custom`; the callback receives coordinates within each repeated cell. The older `Layer{ .pattern = ..., ... }` form remains supported.
+
+## Named Material Prefabs
+
+The optional collections in `std/prefab/texture/` are grouped by use: grounds, rocks, walls, paving, wood, textiles, organic, metals, machinery, liquids, effects, and oldschool. They are data, not a dependency of `loki:texture` or `std:art/shiny`. A collection has a version, usage and named recipes:
+
+```toml
+version = 1
+usage = "walls"
+
+[[materials]]
+name = "example_bricks"
+[materials.recipe]
+relief = 1.0
+[[materials.recipe.layers]]
+pattern = "Bricks"
+across = 4
+down = 8
+colors = [3158064, 10461087]
+```
+
+`std:prefab/texture` decodes caller-supplied TOML; it does not locate or bundle stock:
+
+```c
+import "loki:app";
+import prefab "std:prefab/texture";
+
+prefab.Collection! walls() {
+    return try prefab.read(try app.assets.read_text("materials/walls.toml"), "materials/walls.toml");
+}
+```
+
+Layer fields use `texture.Layer` names; `pattern` and `blend` are enum names. `Custom` and `CustomTiles` require code callbacks and cannot be serialized. The existing factory recipes were captured at seed zero; `.vary(seed)` changes the recipe seed but does not reproduce factory-specific layer seeding for every nonzero seed.
+
+The Shiny app bundles its own copies in `examples/2d/shiny/assets/materials/`. After editing the canonical TOML, copy the changed files there too; `loki -test bench/tests/prefab_texture.loki` checks the copies match and compares the captured pictures and maps to the original factories at seed zero.
 
 ## Which Kind
 
@@ -119,13 +153,15 @@ texture.Recipe floor_of(int level) {
 
 `shiny.clouded`, `speckled`, `brushed`, `patches`, `cracked` and `grimy` make the layers that most materials share.
 
-You can also pipe any recipe through `std:art/shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`), browse by main category or sub-category (`forest`, `desert`, `snowy`, `scrubland`, `swamp`, `jungle`, `coast`, `volcanic`, `seabed`, `crystal_cave`, `canyon`, `masonry`, `streets`, `metals`, `machinery`, `neon_city`, `armor`, `space`, `damage`, etc.), or grab a matched 4-texture `BiomeSet`:
+You can pipe any recipe through `std:art/shiny`'s combinators (`mossy`, `snowy`, `wet`, `rusted`, `scorched`, `weathered`, `tinted`, `posterize`). The optional `std:demo/biomes` module retains the legacy world sets and matched four-texture kits:
 
 ```c
+import "std:demo/biomes";
+
 texture.Recipe ruin = shiny.bricks(4) |> shiny.mossy(0.45) |> shiny.wet(0.3);
 texture.Recipe hull = shiny.diamond_plate(2) |> shiny.rusted(0.4);
-texture.Recipe tile = shiny.pick("armor", level_seed);
-shiny.BiomeSet des  = shiny.biome("desert", 42); // des.ground, des.cliff, des.detail, des.liquid
+texture.Recipe tile = biomes.pick("armor", level_seed);
+biomes.BiomeSet des = biomes.biome("desert", 42); // des.ground, des.cliff, des.detail, des.liquid
 ```
 
 ### Whole Sets
@@ -134,9 +170,9 @@ To let players step through every set, list them once and keep a place in the li
 
 ```c
 string[] sets;
-for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) sets.push(sub);
+for (string main : biomes.categories()) for (string sub : biomes.subcategories(main)) sets.push(sub);
 
-for (shiny.Named n : shiny.category(sets[at], seed)) print(n.name);     // 2 to 9 recipes
+for (shiny.Named n : biomes.category(sets[at], seed)) print(n.name);
 ```
 
 What each part of a level takes from a set is up to the game. Three things to know:
@@ -145,7 +181,7 @@ What each part of a level takes from a set is up to the game. Three things to kn
 - The decals, and a few others such as `mesh_fence`, have holes: one of their layers has `.blend == .Alpha`. Lay them over something solid.
 - Recipes with a `glow` in a layer look best with their glow map (`textures.maps`, or `tile_maps` for an atlas).
 
-Free the old textures only after no material uses them any more. `apps/explorer/sets.loki` and `apps/daft/blocks.loki` have a test that no recipe is left out, so a new one in `std:art/shiny` can't be forgotten.
+Free the old textures only after no material uses them any more. `apps/explorer/sets.loki` and `apps/daft/blocks.loki` test coverage of the legacy demo sets; new prefab materials need not be added to them.
 
 ## Textures that Move
 

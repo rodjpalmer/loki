@@ -1,0 +1,128 @@
+import "loki:fs";
+import "loki:io";
+import "loki:texture";
+import "std:art/shiny";
+import "std:demo/biomes";
+import prefab "std:prefab/texture";
+
+string! contents(fs.Path path) {
+    fs.File f = try path.open("r");
+    defer f.close();
+    return string(try io.read_all(f));
+}
+
+prefab.Collection[]! collections() {
+    fs.Path folder = try fs.local("std/prefab/texture");
+    prefab.Collection[] out;
+    for (fs.Path p : try folder.list("*.toml"))
+        out.push(try prefab.read(try contents(p), p.name));
+    return out;
+}
+
+test "stock is grouped by usage and copied into viewer assets" {
+    prefab.Collection[] stock = try collections();
+    assert(stock.len == 12);
+    map[string]bool names = {};
+    map[string]bool usages = {};
+    int total = 0;
+    fs.Path originals = try fs.local("std/prefab/texture");
+    for (fs.Path p : try originals.list("*.toml")) {
+        fs.Path copy = try fs.local("examples/2d/shiny/assets/materials/" + p.name);
+        assert((try contents(p)) == (try contents(copy)), p.name + " differs from the viewer's copy");
+    }
+    for (prefab.Collection c : stock) {
+        assert(!usages.has(c.usage), "duplicate usage " + c.usage);
+        usages[c.usage] = true;
+        for (prefab.Material m : c.materials) {
+            assert(!names.has(m.name), m.name + " is in more than one group");
+            names[m.name] = true;
+            total++;
+        }
+    }
+    assert(total >= 150 && names.has("plain_weave") && names.has("arc_pavement"));
+    assert(names.has("xor") && names.has("pixel_bricks"));
+    for (string usage : ["grounds", "rocks", "walls", "paving", "wood", "textiles", "organic",
+                         "metals", "machinery", "liquids", "effects", "oldschool"])
+        assert(usages.has(usage), "missing usage " + usage);
+}
+
+test "prefabs retain existing recipe pictures and maps" {
+    map[string]texture.Recipe stock = {};
+    for (prefab.Collection c : try collections())
+        for (prefab.Material m : c.materials) stock[m.name] = m.recipe;
+    shiny.Named[] originals = biomes.all();
+    for (shiny.Named n : [
+        shiny.Named{"fur", shiny.fur()}, shiny.Named{"wool", shiny.wool()},
+        shiny.Named{"feathers", shiny.feathers()}, shiny.Named{"fish_scales", shiny.fish_scales()},
+        shiny.Named{"reptile_skin", shiny.reptile_skin()}, shiny.Named{"chitin", shiny.chitin()},
+        shiny.Named{"real_stone", shiny.real_stone()}, shiny.Named{"real_bricks", shiny.real_bricks()},
+        shiny.Named{"real_wood", shiny.real_wood()}, shiny.Named{"real_metal", shiny.real_metal()},
+        shiny.Named{"real_fabric", shiny.real_fabric()}, shiny.Named{"real_soil", shiny.real_soil()},
+        shiny.Named{"real_concrete", shiny.real_concrete()}, shiny.Named{"real_marble", shiny.real_marble()},
+        shiny.Named{"real_plaster", shiny.real_plaster()}, shiny.Named{"real_forest_floor", shiny.real_forest_floor()},
+    ]) originals.push(n);
+    for (shiny.Named n : originals) {
+        assert(stock.has(n.name), "missing " + n.name);
+        texture.Maps expected = texture.tile_maps(n.recipe, 24);
+        texture.Maps actual = texture.tile_maps(stock[n.name], 24);
+        assert(expected.color.rgba == actual.color.rgba, n.name + ": color");
+        assert(expected.normal.rgba == actual.normal.rgba, n.name + ": normal");
+        assert(expected.glow.rgba == actual.glow.rgba, n.name + ": glow");
+        assert(n.recipe.moves() == stock[n.name].moves(), n.name + ": animation");
+    }
+}
+
+test "new standards use their intended patterns" {
+    map[string]texture.Pattern intended = {
+        "uneven_brick": .UnevenBricks, "skewed_masonry": .SkewedUnevenBricks,
+        "arc_pavement": .ArcPavement, "cairo_pavers": .Cairo,
+        "plain_weave": .Weave, "twill_weave": .DiagonalWeave, "irregular_weave": .RandomWeave,
+        "fibrous_hide": .Fibers, "scratched_steel": .Scratches, "wire_mesh": .Mesh,
+        "honeycomb": .Beehive, "carved_runes": .Runes,
+    };
+    int found = 0;
+    for (prefab.Collection c : try collections()) for (prefab.Material m : c.materials) {
+        if (intended.has(m.name)) {
+            bool uses = false;
+            for (texture.Layer layer : m.recipe.layers) if (layer.pattern == intended[m.name]) uses = true;
+            assert(uses, m.name);
+            texture.Image picture = texture.tile(m.recipe, 64);
+            int lo = 255;
+            int hi = 0;
+            for (int i = 0; i < picture.rgba.len; i += 4) {
+                lo = imin(lo, int(picture.rgba[i]));
+                hi = imax(hi, int(picture.rgba[i]));
+            }
+            assert(hi - lo > 10, m.name + " has no visible variation");
+            found++;
+        }
+    }
+    assert(found == intended.len);
+}
+
+test "invalid descriptions are rejected with context" {
+    string[] bad = [
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\npattern = 'NoSuchPattern'\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\npattern = 2\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\npattern = 'Custom'\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\nblend = 'Wrong'\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\nwidht = 2\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\nheight = nan\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\ncustom = 'callback'\n",
+        "version = 1\nusage = 'x'\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\n[[materials]]\nname = 'a'\n[materials.recipe]\n[[materials.recipe.layers]]\n",
+    ];
+    for (string text : bad) {
+        bool failed = false;
+        prefab.read(text, "bad.toml") catch (e) {
+            failed = true;
+            assert(str_find(e.story(), "bad.toml") >= 0);
+        };
+        assert(failed, text);
+    }
+    prefab.read("version = [", "broken.toml") catch (e) {
+        assert(e.instigator != null && str_find(e.story(), "broken.toml") >= 0);
+        return;
+    };
+    assert(false);
+}

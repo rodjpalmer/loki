@@ -1,0 +1,684 @@
+version = 1
+usage = "organic"
+
+[[materials]]
+name = "foliage"
+
+[materials.recipe]
+relief = 1.1
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1190414, 1982998]
+blend = "Mix"
+dull = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 10
+jitter = 0.9
+per_cell = true
+colors = [1985560, 3041826, 4162090, 5412404]
+blend = "Mix"
+amount = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 10
+jitter = 0.9
+blend = "Mix"
+height = 0.2
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 16
+width = 0.58
+soft = 0.14
+jitter = 0.95
+seed = 3
+colors = [5149746, 7780424]
+blend = "Mix"
+amount = 0.65
+height = 0.12
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.18
+
+[[materials]]
+name = "duckweed"
+
+[materials.recipe]
+relief = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1320474, 1980452, 2771502]
+blend = "Mix"
+dull = -0.6
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+gain = 0.6
+seed = 112
+low = 0.425
+high = 0.525
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 24
+width = 0.62
+soft = 0.12
+jitter = 0.95
+colors = [4619816, 7119928, 8829510]
+blend = "Mix"
+height = 0.08
+dull = 0.75
+
+[[materials]]
+name = "coral_reef"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1331816, 2131096]
+blend = "Mix"
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 8
+jitter = 0.9
+per_cell = true
+colors = [15226988, 15766072, 14174360, 3720360, 16042052]
+blend = "Mix"
+amount = 0.85
+height = 0.22
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 22
+width = 0.45
+soft = 0.12
+jitter = 0.9
+colors = [1583156]
+blend = "Mix"
+amount = 0.55
+height = -0.14
+
+[[materials]]
+name = "kelp"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [795680, 1456172]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 9
+width = 0.62
+soft = 0.15
+warp = 0.9
+warp_across = 3
+colors = [5010472]
+blend = "Mix"
+height = 0.14
+churn = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Stripes"
+across = 9
+width = 0.12
+soft = 0.06
+warp = 0.9
+warp_across = 3
+colors = [11057228]
+blend = "Mix"
+amount = 0.8
+height = 0.04
+churn = 1.0
+
+[[materials]]
+name = "mushroom_gills"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [12097664, 14204064, 15785156]
+blend = "Mix"
+dull = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 16
+warp = 0.8
+warp_across = 2
+colors = [7884864, 16312532]
+blend = "Mix"
+amount = 0.65
+height = 0.26
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 40
+down = 4
+octaves = 2
+blend = "Overlay"
+amount = 0.3
+
+[[materials]]
+name = "spotted_caps"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [13642792]
+blend = "Mix"
+dull = -0.4
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [9474192, 16777215]
+blend = "Multiply"
+amount = 0.6
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 5
+width = 0.55
+jitter = 0.9
+colors = [16774372]
+blend = "Mix"
+height = 0.16
+dull = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 11
+width = 0.35
+jitter = 0.9
+seed = 4
+colors = [16311504]
+blend = "Mix"
+height = 0.08
+dull = 0.7
+
+[[materials]]
+name = "light_roots"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1051672, 2366508, 3812924]
+blend = "Mix"
+height = 0.1
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 3
+octaves = 3
+warp = 0.8
+low = 0.55
+high = 0.85
+colors = [4995144]
+blend = "Mix"
+height = 0.26
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 3
+octaves = 3
+warp = 0.8
+low = 0.78
+high = 0.95
+colors = [5818623]
+blend = "Mix"
+glow = 1.0
+pulse = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.18
+
+[[materials]]
+name = "scales"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [926232]
+blend = "Mix"
+dull = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 8
+down = 8
+width = 0.06
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [3045974]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 8
+down = 8
+width = 0.06
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 8
+down = 8
+width = 0.06
+per_cell = true
+colors = [10134686, 16777215]
+blend = "Multiply"
+amount = 0.75
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 8
+down = 8
+width = 0.06
+soft = 0.18
+blend = "Mix"
+height = 0.28
+bare = true
+dull = -0.35
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.14
+
+[[materials]]
+name = "alien_hive"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1707044, 3413578]
+blend = "Mix"
+dull = -0.35
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 7
+jitter = 0.85
+colors = [1312800, 5645434, 2681016]
+blend = "Mix"
+height = 0.28
+glow = 0.55
+pulse = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 7
+width = 0.05
+soft = 0.08
+jitter = 0.85
+colors = [4259792]
+blend = "Mix"
+height = -0.14
+glow = 0.9
+pulse = 0.6
+
+[[materials]]
+name = "fur"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [14209220]
+blend = "Mix"
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 42
+down = 6
+octaves = 4
+warp = 0.32
+warp_across = 8
+low = 0.2
+high = 0.8
+blend = "Overlay"
+amount = 0.55
+height = 0.08
+dull = 0.88
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 64
+down = 9
+octaves = 2
+warp = 0.28
+warp_across = 10
+seed = 3
+low = 0.45
+high = 1.0
+colors = [16777215]
+blend = "Overlay"
+amount = 0.35
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.16
+
+[[materials]]
+name = "wool"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [15262420]
+blend = "Mix"
+dull = 0.95
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 22
+jitter = 0.9
+warp = 0.5
+warp_across = 14
+blend = "Mix"
+height = 0.16
+bare = true
+dull = 0.95
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 22
+jitter = 0.9
+warp = 0.5
+warp_across = 14
+colors = [9208952, 16777215]
+blend = "Multiply"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 60
+octaves = 2
+warp = 0.8
+warp_across = 20
+seed = 5
+blend = "Overlay"
+amount = 0.35
+height = 0.05
+
+[[materials]]
+name = "feathers"
+
+[materials.recipe]
+relief = 1.05
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [13814978]
+blend = "Mix"
+dull = 0.55
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 10
+down = 16
+width = 0.05
+soft = 0.24
+blend = "Mix"
+height = 0.22
+bare = true
+dull = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 54
+down = 8
+octaves = 2
+warp = 0.18
+warp_across = 12
+blend = "Overlay"
+amount = 0.42
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 10
+down = 16
+width = 0.05
+per_cell = true
+colors = [11841188, 16777215]
+blend = "Multiply"
+amount = 0.45
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.1
+
+[[materials]]
+name = "fish_scales"
+
+[materials.recipe]
+relief = 1.15
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [13162720]
+blend = "Mix"
+dull = -0.3
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 18
+down = 14
+width = 0.04
+soft = 0.22
+blend = "Mix"
+height = 0.24
+bare = true
+dull = -0.45
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 18
+down = 14
+width = 0.04
+per_cell = true
+colors = [10135728, 16777215]
+blend = "Multiply"
+amount = 0.4
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.08
+
+[[materials]]
+name = "reptile_skin"
+
+[materials.recipe]
+relief = 1.25
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [12108968]
+blend = "Mix"
+dull = 0.25
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 18
+jitter = 0.85
+blend = "Mix"
+height = 0.26
+bare = true
+dull = 0.12
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 18
+jitter = 0.85
+per_cell = true
+colors = [9345154, 16777215]
+blend = "Multiply"
+amount = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 28
+octaves = 2
+seed = 5
+blend = "Overlay"
+amount = 0.25
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.12
+
+[[materials]]
+name = "chitin"
+
+[materials.recipe]
+relief = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [11059400]
+blend = "Mix"
+dull = -0.58
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 32
+width = 0.16
+soft = 0.22
+jitter = 0.9
+blend = "Mix"
+height = -0.06
+bare = true
+dull = -0.4
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 16
+octaves = 3
+blend = "Overlay"
+amount = 0.22
+height = 0.025
+dull = -0.62
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.06
+
+[[materials]]
+name = "fibrous_hide"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [4667181]
+blend = "Mix"
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Fibers"
+across = 36
+down = 8
+width = 0.18
+soft = 0.08
+jitter = 0.75
+colors = [4667181, 9730650, 13678736]
+blend = "Mix"
+height = 0.12
+
+[[materials.recipe.layers]]
+pattern = "ValueNoise"
+across = 13
+colors = [7368816, 16777215]
+blend = "Multiply"
+amount = 0.25

@@ -1,5 +1,6 @@
 import "loki:texture";
 import "std:art/shiny";
+import "std:demo/biomes";
 
 int apart(texture.Image a, int ax, int ay, texture.Image b, int bx, int by) {
     int p = (ay * a.w + ax) * 4;
@@ -26,14 +27,14 @@ bool seamless(texture.Image t, bool rows) {
 bool jumps(string name, bool rows) { return name == "xor" || name == "dithered" || (rows && name == "synth_horizon"); }
 
 test "tiles have no seam" {
-    for (shiny.Named n : shiny.all(3)) {
+    for (shiny.Named n : biomes.all(3)) {
         texture.Image t = texture.tile(n.recipe, 64);
         assert(jumps(n.name, false) || seamless(t, false), n.name + " left and right");
         assert(jumps(n.name, true) || seamless(t, true), n.name + " top and bottom");
     }
 }
 test "chunks are pieces of one plane" {
-    for (shiny.Named n : shiny.all(3)) {
+    for (shiny.Named n : biomes.all(3)) {
         texture.Image wide = texture.image(n.recipe, 96, 48);
         texture.Image a = texture.chunk(n.recipe, 0, 0, 48);
         texture.Image b = texture.chunk(n.recipe, 1, 0, 48);
@@ -119,7 +120,7 @@ test "faceted crystal is a separate seeded gallery recipe" {
     assert(!same(a, texture.tile(shiny.faceted_crystal(6), 48)));
     assert(!same(a, texture.tile(shiny.crystal(5), 48)));
     bool found = false;
-    for (shiny.Named n : shiny.category("crystal_cave", 5)) if (n.name == "faceted_crystal") found = true;
+    for (shiny.Named n : biomes.category("crystal_cave", 5)) if (n.name == "faceted_crystal") found = true;
     assert(found);
 }
 test "node patterns compose through one generic constructor" {
@@ -244,7 +245,7 @@ test "maps: what shines, and what doesn't reflect" {
     assert(m.color.rgba == texture.tile(r, 8).rgba);
 }
 test "maps have no seam, and chunks of them fit" {
-    for (shiny.Named n : shiny.all(3)) {
+    for (shiny.Named n : biomes.all(3)) {
         texture.Maps m = texture.tile_maps(n.recipe, 48);
         for (texture.Image t : [m.color, m.normal, m.glow]) {
             for (bool rows : [false, true]) assert(jumps(n.name, rows) || seamless(t, rows), n.name);
@@ -286,7 +287,7 @@ float changed(texture.Image a, texture.Image b) {
     return float(sum) / float(a.rgba.len);
 }
 test "a loop ends where it starts" {
-    for (shiny.Named n : shiny.moving("all", 3)) {
+    for (shiny.Named n : biomes.moving("all", 3)) {
         texture.Maps start = texture.tile_maps(n.recipe, 32);
         texture.Maps end = texture.tile_maps(n.recipe.at(1), 32);
         assert(start.color.rgba == end.color.rgba && start.normal.rgba == end.normal.rgba && start.glow.rgba == end.glow.rgba, n.name);
@@ -299,7 +300,7 @@ test "a loop ends where it starts" {
     }
 }
 test "tiles that move have no seam at any time" {
-    for (shiny.Named n : shiny.moving("all", 3)) for (float t : [0.21, 0.5, 0.83]) {
+    for (shiny.Named n : biomes.moving("all", 3)) for (float t : [0.21, 0.5, 0.83]) {
         if (n.name == "control_panel") continue;    // square lamps, side by side: some have an edge there
         texture.Image i = texture.tile(n.recipe.at(t), 48);
         for (bool rows : [false, true]) assert(jumps(n.name, rows) || seamless(i, rows), format("{} at {}", n.name, t));
@@ -340,9 +341,9 @@ test "frames, pulses, and recipes keep their time" {
     assert(later.vary(4).time == 0.5 && (later |> shiny.mossy(0.4)).time == 0.5 && (later |> shiny.posterize(4)).time == 0.5);
 }
 test "every biome has its kit" {
-    assert(shiny.biomes().len == shiny.subcategories("natural").len);
-    for (string name : shiny.biomes()) {
-        shiny.BiomeSet b = shiny.biome(name, 3);
+    assert(biomes.biomes().len == biomes.subcategories("natural").len);
+    for (string name : biomes.biomes()) {
+        biomes.BiomeSet b = biomes.biome(name, 3);
         assert(b.name == name, name);
         texture.Image[] four = [texture.tile(r, 16) for r in [b.ground, b.cliff, b.detail, b.liquid]];
         for (int i = 0; i < 4; i++) for (int k = i + 1; k < 4; k++) assert(!same(four[i], four[k]), name);

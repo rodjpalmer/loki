@@ -1,10 +1,11 @@
 // apps/daft/blocks.loki
 // Block catalogue, face tile lookup, and the texture atlas, painted from recipes:
-// the game's own, or those of any sub-category of std:art/shiny. No graphics here:
+// the game's own, or those of any legacy sub-category of std:demo/biomes. No graphics here:
 //     loki -test apps/daft/blocks.loki
 
 import "loki:texture";
 import "std:art/shiny";
+import "std:demo/biomes";
 import "std:strings";
 
 const int AIR     = 0;
@@ -219,7 +220,7 @@ struct Set { string main; string name; }
 
 Set[] sets() {
     Set[] out;
-    for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) out.push(Set{main, sub});
+    for (string main : biomes.categories()) for (string sub : biomes.subcategories(main)) out.push(Set{main, sub});
     return out;
 }
 
@@ -299,7 +300,7 @@ bool has_holes(texture.Recipe r) {
 // that suit, then the others where they show most. When they run out they take
 // turns, tinted.
 shiny.Named[] deal(string name, int seed) {
-    shiny.Named[] all = shiny.category(name, seed);
+    shiny.Named[] all = biomes.category(name, seed);
     shiny.Named[] out;
     for (int t = 0; t < ATLAS_TILES * ATLAS_TILES; t++) out.push(shiny.Named{});
     bool[] used = [false for n in all];
@@ -495,7 +496,7 @@ test "every texture of every set is on a block" {
     for (Set s : all) {
         shiny.Named[] tiles = deal(s.name, 3);
         for (shiny.Named t : tiles) assert(t.name != "" && t.recipe.layers.len > 0, s.name);
-        for (shiny.Named n : shiny.category(s.name, 3)) {
+        for (shiny.Named n : biomes.category(s.name, 3)) {
             bool found = false;
             for (int id = GRASS; id <= SNOW; id++) for (int face = 0; face < 3; face++) {
                 if (tiles[block_tile(id, face)].name == n.name) found = true;
@@ -508,9 +509,9 @@ test "every texture of every set is on a block" {
 }
 test "stepping through the main categories" {
     int at = -1;
-    for (string main : shiny.categories()) {
+    for (string main : biomes.categories()) {
         at = next_main(at, 1);
-        assert(sets()[at].main == main && sets()[at].name == shiny.subcategories(main)[0], main);
+        assert(sets()[at].main == main && sets()[at].name == biomes.subcategories(main)[0], main);
     }
     assert(next_main(at, 1) == 0 && next_main(0, -1) == at && next_main(-1, -1) == at);
 }

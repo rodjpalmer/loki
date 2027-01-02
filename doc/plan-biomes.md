@@ -80,7 +80,7 @@ biome.describe(g);                                 // "cold violet moor with cry
 - **Pins:** a kit is a class: a game changes any part of it. Hand-made and random mix.
 - **Single ones differ:** an animal or tree is its species with a few small genes changed by its place.
 - **Several biomes:** `biome.Atlas` lays them out by heat and wetness over an endless plane. Neighbours share a border where plants thin out and ground mixes.
-- **Presets:** the 14 biomes of `shiny.biomes()` and five more as genomes, to breed and mutate from.
+- **Presets:** the 14 biomes of `biomes.biomes()` in optional `std:demo/biomes` and five more as genomes, to breed and mutate from.
 - **A code to share:** 48 hex digits are a world. Changed rules give other worlds for the same code, so the text form starts with a version.
 
 ## Loading

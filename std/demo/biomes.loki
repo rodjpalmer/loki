@@ -1,0 +1,309 @@
+// Optional legacy material catalogs and matched biome texture kits.
+
+import "loki:texture";
+import "std:art/shiny";
+
+texture.Recipe pattern_example(texture.Pattern kind, int seed = 0) {
+    texture.Layer args = texture.Layer{
+        .across = 6, .down = 6, .width = 0.13, .soft = 0.05, .jitter = 0.85, .seed = seed,
+    };
+    if (kind == .CustomTiles) {
+        args.custom = (x, y) => (x > 0.2 && x < 0.8 && y > 0.2 && y < 0.8) ? 1 : 0;
+    }
+    texture.Layer node = texture.pattern(kind, args);
+    return texture.Recipe{ .seed = seed, .relief = 0.8, .layers = [
+        texture.Layer{ .pattern = .ValueNoise, .across = 4, .colors = [0x18202C, 0x384858], .dull = 0.4 },
+        node with { .colors = [0x98B8A0, 0xE8D0A0], .blend = .Overlay, .amount = 0.9, .height = 0.12 },
+        node with { .invert = true, .colors = [0x202830], .height = -0.04, .amount = 0.55 },
+    ] };
+}
+
+shiny.Named[] pattern_node_examples(int seed = 0) {
+    return [
+        shiny.Named{"checker", pattern_example(.Checker, seed)}, shiny.Named{"stripes", pattern_example(.Stripes, seed)},
+        shiny.Named{"sine_wave", pattern_example(.Waves, seed)}, shiny.Named{"triangle_wave", pattern_example(.TriangleWave, seed)},
+        shiny.Named{"sawtooth_wave", pattern_example(.Ramp, seed)},
+        shiny.Named{"bricks", pattern_example(.Bricks, seed)}, shiny.Named{"uneven_bricks", pattern_example(.UnevenBricks, seed)},
+        shiny.Named{"uneven_bricks_2", pattern_example(.UnevenBricks2, seed)}, shiny.Named{"uneven_bricks_3", pattern_example(.UnevenBricks3, seed)},
+        shiny.Named{"skewed_bricks", pattern_example(.SkewedBricks, seed)}, shiny.Named{"skewed_uneven_bricks", pattern_example(.SkewedUnevenBricks, seed)},
+        shiny.Named{"arc_pavement", pattern_example(.ArcPavement, seed)}, shiny.Named{"cairo", pattern_example(.Cairo, seed)},
+        shiny.Named{"custom_tiles", pattern_example(.CustomTiles, seed)}, shiny.Named{"weave", pattern_example(.Weave, seed)},
+        shiny.Named{"random_weave", pattern_example(.RandomWeave, seed)}, shiny.Named{"truchet", pattern_example(.Truchet, seed)},
+        shiny.Named{"fibers", pattern_example(.Fibers, seed)}, shiny.Named{"runes", pattern_example(.Runes, seed)},
+        shiny.Named{"i_ching", pattern_example(.IChing, seed)}, shiny.Named{"scratches", pattern_example(.Scratches, seed)},
+        shiny.Named{"beehive", pattern_example(.Beehive, seed)}, shiny.Named{"mesh", pattern_example(.Mesh, seed)},
+        shiny.Named{"diagonal_weave", pattern_example(.DiagonalWeave, seed)},
+    ];
+}
+
+// Matched 4-texture kit for 3D terrain, voxel worlds, or themed arenas
+struct BiomeSet {
+    string         name;
+    texture.Recipe ground;
+    texture.Recipe cliff;
+    texture.Recipe detail;
+    texture.Recipe liquid;
+}
+
+// The main categories of materials. "patterns" is left out on purpose: it is a
+// showcase of building blocks, reached by name, not something to build a world from.
+string[] categories() {
+    return ["oldschool", "natural", "built", "industrial", "cyberpunk", "decals"];
+}
+
+string[] subcategories(string main_cat) {
+    match (lower(main_cat)) {
+        case "oldschool", "old", "retro": return ["demoscene", "pixel", "vector", "arcade"];
+        case "natural", "nature": return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
+                "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
+        case "built", "urban": return ["masonry", "roofing", "streets", "interiors"];
+        case "industrial", "factory": return ["metals", "heavy", "machinery", "hazards"];
+        case "cyberpunk", "scifi", "cyber": return ["neon_city", "tech", "armor", "space"];
+        case "decals", "decal": return ["damage", "weather", "signage"];
+        case "patterns", "pattern": return ["pattern_nodes"];
+        default: return [];
+    }
+}
+
+string[] biomes() {
+    return ["forest", "snowy", "desert", "scrubland", "swamp", "jungle", "coast", "volcanic",
+            "seabed", "crystal_cave", "mushroom", "canyon", "geyser", "glowwood"];
+}
+
+BiomeSet biome(string name, int seed = 0) {
+    match (lower(name)) {
+        case "snowy", "tundra", "alpine":
+            return BiomeSet{ .name = "snowy", .ground = shiny.packed_snow(seed), .cliff = shiny.alpine_rock(seed), .detail = shiny.tundra(seed), .liquid = shiny.glacier(seed) };
+        case "desert", "badlands":
+            return BiomeSet{ .name = "desert", .ground = shiny.dunes(seed), .cliff = shiny.sandstone(seed), .detail = shiny.cracked_clay(seed), .liquid = shiny.salt_flat(seed) };
+        case "scrubland", "savanna", "steppe":
+            return BiomeSet{ .name = "scrubland", .ground = shiny.scrub(seed), .cliff = shiny.sandstone(seed), .detail = shiny.savanna_grass(seed), .liquid = shiny.gravel(seed) };
+        case "swamp", "wetland", "bog":
+            return BiomeSet{ .name = "swamp", .ground = shiny.peat(seed), .cliff = shiny.mud(seed), .detail = shiny.reed_bed(seed), .liquid = shiny.duckweed(seed) };
+        case "jungle", "tropical":
+            return BiomeSet{ .name = "jungle", .ground = shiny.jungle_floor(seed), .cliff = shiny.stone(seed) |> shiny.mossy(0.6, seed), .detail = shiny.foliage(seed), .liquid = shiny.water(seed) };
+        case "coast", "beach":
+            return BiomeSet{ .name = "coast", .ground = shiny.sand(seed), .cliff = shiny.pebble_beach(seed), .detail = shiny.wet_sand(seed), .liquid = shiny.sea_foam(seed) };
+        case "volcanic", "ashlands":
+            return BiomeSet{ .name = "volcanic", .ground = shiny.ash(seed), .cliff = shiny.basalt(seed), .detail = shiny.magma_crust(seed), .liquid = shiny.lava(seed) };
+        case "seabed", "ocean", "reef":
+            return BiomeSet{ .name = "seabed", .ground = shiny.sea_floor(seed), .cliff = shiny.reef_rock(seed), .detail = shiny.coral_reef(seed), .liquid = shiny.caustic_water(seed) };
+        case "crystal_cave", "cave":
+            return BiomeSet{ .name = "crystal_cave", .ground = shiny.cave_floor(seed), .cliff = shiny.crystal(seed), .detail = shiny.flowstone(seed), .liquid = shiny.glow_pool(seed) };
+        case "mushroom", "fungus":
+            return BiomeSet{ .name = "mushroom", .ground = shiny.mycelium(seed), .cliff = shiny.mushroom_gills(seed), .detail = shiny.spotted_caps(seed), .liquid = shiny.spore_slime(seed) };
+        case "canyon", "mesa":
+            return BiomeSet{ .name = "canyon", .ground = shiny.red_sand(seed), .cliff = shiny.strata(seed), .detail = shiny.cracked_clay(seed), .liquid = shiny.muddy_river(seed) };
+        case "geyser", "hot_springs":
+            return BiomeSet{ .name = "geyser", .ground = shiny.mineral_crust(seed), .cliff = shiny.travertine(seed), .detail = shiny.salt_flat(seed), .liquid = shiny.hot_spring(seed) };
+        case "glowwood", "glowing_forest":
+            return BiomeSet{ .name = "glowwood", .ground = shiny.glow_moss(seed), .cliff = shiny.bark(seed), .detail = shiny.light_roots(seed), .liquid = shiny.luminous_water(seed) };
+        case "oldschool", "retro":
+            return BiomeSet{ .name = "oldschool", .ground = shiny.checker(), .cliff = shiny.plasma(), .detail = shiny.xor(), .liquid = shiny.retro_grid() };
+        case "industrial", "factory":
+            return BiomeSet{ .name = "industrial", .ground = shiny.slag(seed), .cliff = shiny.panels(seed), .detail = shiny.hazard(seed), .liquid = shiny.lava(seed) };
+        case "cyberpunk", "scifi":
+            return BiomeSet{ .name = "cyberpunk", .ground = shiny.neon_grid(), .cliff = shiny.windows(seed), .detail = shiny.circuits(seed), .liquid = shiny.wet_asphalt(seed) };
+        case "urban", "built":
+            return BiomeSet{ .name = "urban", .ground = shiny.asphalt(seed), .cliff = shiny.bricks(seed), .detail = shiny.sidewalk(seed), .liquid = shiny.water(seed) };
+        default:                    // a temperate forest
+            return BiomeSet{ .name = "forest", .ground = shiny.grass(seed), .cliff = shiny.stone(seed), .detail = shiny.forest_floor(seed), .liquid = shiny.water(seed) };
+    }
+}
+
+shiny.Named[] append_unique(shiny.Named[] dst, shiny.Named[] items) {
+    for (shiny.Named it : items) {
+        bool seen = false;
+        for (shiny.Named ex : dst) {
+            if (ex.name == it.name) { seen = true; break; }
+        }
+        if (!seen) dst.push(it);
+    }
+    return dst;
+}
+
+shiny.Named[] category(string name, int seed = 0) {
+    string k = lower(name);
+    match (k) {
+        case "pattern_nodes", "pattern_node": return pattern_node_examples(seed);
+        // --- Old School sub-categories ---
+        case "demoscene": return [
+            shiny.Named{"xor", shiny.xor()}, shiny.Named{"plasma", shiny.plasma()}, shiny.Named{"moire", shiny.moire()},
+            shiny.Named{"tunnel_rings", shiny.tunnel_rings()}, shiny.Named{"copper_bars", shiny.copper_bars()},
+        ];
+        case "pixel": return [
+            shiny.Named{"dithered", shiny.dithered()}, shiny.Named{"pixel_bricks", shiny.pixel_bricks(seed)}, shiny.Named{"pixel_grass", shiny.pixel_grass(seed)},
+            shiny.Named{"pixel_stone", shiny.pixel_stone(seed)}, shiny.Named{"pixel_water", shiny.pixel_water(seed)}, shiny.Named{"pixel_wood", shiny.pixel_wood(seed)},
+        ];
+        case "vector": return [
+            shiny.Named{"checker", shiny.checker()}, shiny.Named{"retro_grid", shiny.retro_grid()},
+            shiny.Named{"synth_horizon", shiny.synth_horizon()}, shiny.Named{"wire_hex", shiny.wire_hex()},
+        ];
+        case "arcade": return [
+            shiny.Named{"crt_phosphor", shiny.crt_phosphor()}, shiny.Named{"dot_matrix", shiny.dot_matrix(seed)},
+        ];
+
+        // --- Natural biome sub-categories ---
+        case "forest": return [
+            shiny.Named{"grass", shiny.grass(seed)}, shiny.Named{"foliage", shiny.foliage(seed)}, shiny.Named{"bark", shiny.bark(seed)},
+            shiny.Named{"birch_bark", shiny.birch_bark(seed)}, shiny.Named{"wood", shiny.wood(seed)}, shiny.Named{"dirt", shiny.dirt(seed)},
+            shiny.Named{"forest_floor", shiny.forest_floor(seed)}, shiny.Named{"moss", shiny.moss(seed)}, shiny.Named{"autumn_leaves", shiny.autumn_leaves(seed)},
+        ];
+        case "snowy", "tundra", "alpine": return [
+            shiny.Named{"snow", shiny.snow(seed)}, shiny.Named{"packed_snow", shiny.packed_snow(seed)}, shiny.Named{"tundra", shiny.tundra(seed)},
+            shiny.Named{"ice", shiny.ice(seed)}, shiny.Named{"glacier", shiny.glacier(seed)}, shiny.Named{"alpine_rock", shiny.alpine_rock(seed)},
+        ];
+        case "desert": return [
+            shiny.Named{"sand", shiny.sand(seed)}, shiny.Named{"dunes", shiny.dunes(seed)}, shiny.Named{"red_sand", shiny.red_sand(seed)},
+            shiny.Named{"sandstone", shiny.sandstone(seed)}, shiny.Named{"cracked_clay", shiny.cracked_clay(seed)}, shiny.Named{"salt_flat", shiny.salt_flat(seed)},
+        ];
+        case "scrubland", "savanna", "steppe": return [
+            shiny.Named{"scrub", shiny.scrub(seed)}, shiny.Named{"savanna_grass", shiny.savanna_grass(seed)},
+            shiny.Named{"gravel", shiny.gravel(seed)}, shiny.Named{"steppe_earth", shiny.steppe_earth(seed)},
+        ];
+        case "swamp", "wetland", "bog": return [
+            shiny.Named{"mud", shiny.mud(seed)}, shiny.Named{"peat", shiny.peat(seed)}, shiny.Named{"duckweed", shiny.duckweed(seed)},
+            shiny.Named{"reed_bed", shiny.reed_bed(seed)}, shiny.Named{"water", shiny.water(seed)},
+        ];
+        case "jungle", "tropical": return [
+            shiny.Named{"jungle_floor", shiny.jungle_floor(seed)}, shiny.Named{"bamboo", shiny.bamboo(seed)},
+            shiny.Named{"palm_bark", shiny.palm_bark(seed)}, shiny.Named{"foliage", shiny.foliage(seed)},
+        ];
+        case "coast", "beach": return [
+            shiny.Named{"wet_sand", shiny.wet_sand(seed)}, shiny.Named{"pebble_beach", shiny.pebble_beach(seed)},
+            shiny.Named{"coral_reef", shiny.coral_reef(seed)}, shiny.Named{"sea_foam", shiny.sea_foam(seed)},
+            shiny.Named{"sand", shiny.sand(seed)}, shiny.Named{"water", shiny.water(seed)},
+        ];
+        case "volcanic", "ashlands": return [
+            shiny.Named{"lava", shiny.lava(seed)}, shiny.Named{"basalt", shiny.basalt(seed)}, shiny.Named{"obsidian", shiny.obsidian(seed)},
+            shiny.Named{"ash", shiny.ash(seed)}, shiny.Named{"magma_crust", shiny.magma_crust(seed)}, shiny.Named{"stone", shiny.stone(seed)},
+        ];
+
+        case "seabed", "ocean", "reef": return [
+            shiny.Named{"sea_floor", shiny.sea_floor(seed)}, shiny.Named{"reef_rock", shiny.reef_rock(seed)}, shiny.Named{"coral_reef", shiny.coral_reef(seed)},
+            shiny.Named{"kelp", shiny.kelp(seed)}, shiny.Named{"caustic_water", shiny.caustic_water(seed)},
+        ];
+        case "crystal_cave", "cave": return [
+            shiny.Named{"cave_floor", shiny.cave_floor(seed)}, shiny.Named{"crystal", shiny.crystal(seed)}, shiny.Named{"faceted_crystal", shiny.faceted_crystal(seed)},
+            shiny.Named{"flowstone", shiny.flowstone(seed)}, shiny.Named{"glow_pool", shiny.glow_pool(seed)},
+        ];
+        case "mushroom", "fungus": return [
+            shiny.Named{"mycelium", shiny.mycelium(seed)}, shiny.Named{"mushroom_gills", shiny.mushroom_gills(seed)},
+            shiny.Named{"spotted_caps", shiny.spotted_caps(seed)}, shiny.Named{"spore_slime", shiny.spore_slime(seed)},
+        ];
+        case "canyon", "mesa": return [
+            shiny.Named{"red_sand", shiny.red_sand(seed)}, shiny.Named{"strata", shiny.strata(seed)}, shiny.Named{"sandstone", shiny.sandstone(seed)},
+            shiny.Named{"cracked_clay", shiny.cracked_clay(seed)}, shiny.Named{"muddy_river", shiny.muddy_river(seed)},
+        ];
+        case "geyser", "hot_springs": return [
+            shiny.Named{"mineral_crust", shiny.mineral_crust(seed)}, shiny.Named{"travertine", shiny.travertine(seed)},
+            shiny.Named{"salt_flat", shiny.salt_flat(seed)}, shiny.Named{"hot_spring", shiny.hot_spring(seed)},
+        ];
+        case "glowwood", "glowing_forest": return [
+            shiny.Named{"glow_moss", shiny.glow_moss(seed)}, shiny.Named{"bark", shiny.bark(seed)},
+            shiny.Named{"light_roots", shiny.light_roots(seed)}, shiny.Named{"luminous_water", shiny.luminous_water(seed)},
+        ];
+
+        // --- Built sub-categories ---
+        case "masonry": return [
+            shiny.Named{"bricks", shiny.bricks(seed)}, shiny.Named{"concrete", shiny.concrete(seed)}, shiny.Named{"cobbles", shiny.cobbles(seed)},
+            shiny.Named{"limestone", shiny.limestone(seed)}, shiny.Named{"terracotta", shiny.terracotta(seed)}, shiny.Named{"cinderblock", shiny.cinderblock(seed)},
+        ];
+        case "roofing": return [
+            shiny.Named{"shingles", shiny.shingles(seed)}, shiny.Named{"clay_tiles", shiny.clay_tiles(seed)}, shiny.Named{"thatch", shiny.thatch(seed)},
+        ];
+        case "streets": return [
+            shiny.Named{"asphalt", shiny.asphalt(seed)}, shiny.Named{"road_stripes", shiny.road_stripes(seed)},
+            shiny.Named{"sidewalk", shiny.sidewalk(seed)}, shiny.Named{"pavers", shiny.pavers(seed)},
+        ];
+        case "interiors": return [
+            shiny.Named{"planks", shiny.planks(seed)}, shiny.Named{"parquet", shiny.parquet(seed)}, shiny.Named{"tiles", shiny.tiles(seed)},
+            shiny.Named{"checker_tile", shiny.checker_tile()}, shiny.Named{"fabric", shiny.fabric(seed)}, shiny.Named{"carpet", shiny.carpet(seed)},
+            shiny.Named{"wallpaper", shiny.wallpaper(seed)}, shiny.Named{"plaster", shiny.plaster(seed)}, shiny.Named{"stained_glass", shiny.stained_glass(seed)},
+        ];
+
+        // --- Industrial sub-categories ---
+        case "metals": return [
+            shiny.Named{"metal", shiny.metal(seed)}, shiny.Named{"brushed_brass", shiny.brushed_brass(seed)}, shiny.Named{"galvanized", shiny.galvanized(seed)},
+            shiny.Named{"rust", shiny.rust(seed)}, shiny.Named{"corrugated", shiny.corrugated(seed)}, shiny.Named{"diamond_plate", shiny.diamond_plate(seed)},
+        ];
+        case "heavy": return [
+            shiny.Named{"panels", shiny.panels(seed)}, shiny.Named{"riveted_hull", shiny.riveted_hull(seed)}, shiny.Named{"hazard", shiny.hazard(seed)},
+            shiny.Named{"caution_floor", shiny.caution_floor(seed)}, shiny.Named{"pipes", shiny.pipes(seed)},
+        ];
+        case "machinery": return [
+            shiny.Named{"vent_grate", shiny.vent_grate(seed)}, shiny.Named{"mesh_fence", shiny.mesh_fence(seed)},
+            shiny.Named{"heat_sink", shiny.heat_sink(seed)}, shiny.Named{"control_panel", shiny.control_panel(seed)},
+        ];
+        case "hazards": return [
+            shiny.Named{"oil_slick", shiny.oil_slick(seed)}, shiny.Named{"toxic_sludge", shiny.toxic_sludge(seed)}, shiny.Named{"slag", shiny.slag(seed)},
+        ];
+
+        // --- Cyberpunk sub-categories ---
+        case "neon_city": return [
+            shiny.Named{"neon_grid", shiny.neon_grid()}, shiny.Named{"windows", shiny.windows(seed)}, shiny.Named{"data_rain", shiny.data_rain(seed)},
+            shiny.Named{"billboard", shiny.billboard(seed)}, shiny.Named{"wet_asphalt", shiny.wet_asphalt(seed)},
+        ];
+        case "tech": return [
+            shiny.Named{"circuits", shiny.circuits(seed)}, shiny.Named{"hologram", shiny.hologram(seed)}, shiny.Named{"solar_panel", shiny.solar_panel(seed)},
+            shiny.Named{"server_rack", shiny.server_rack(seed)}, shiny.Named{"motherboard", shiny.motherboard(seed)},
+        ];
+        case "armor": return [
+            shiny.Named{"carbon_fiber", shiny.carbon_fiber(seed)}, shiny.Named{"hex_armor", shiny.hex_armor(seed)},
+            shiny.Named{"energy_shield", shiny.energy_shield(seed)}, shiny.Named{"chrome_hull", shiny.chrome_hull(seed)},
+        ];
+        case "space": return [
+            shiny.Named{"starfield", shiny.starfield(seed)}, shiny.Named{"nebula", shiny.nebula(seed)},
+            shiny.Named{"alien_hive", shiny.alien_hive(seed)}, shiny.Named{"warp_core", shiny.warp_core(seed)},
+        ];
+
+        // --- Decals sub-categories ---
+        case "damage": return [
+            shiny.Named{"scorch_mark", shiny.scorch_mark(seed)}, shiny.Named{"crater", shiny.crater(seed)},
+            shiny.Named{"bullet_hole", shiny.bullet_hole(seed)}, shiny.Named{"crack_decal", shiny.crack_decal(seed)},
+        ];
+        case "weather": return [
+            shiny.Named{"frost_edge", shiny.frost_edge(seed)}, shiny.Named{"grime_streaks", shiny.grime_streaks(seed)},
+            shiny.Named{"water_puddle", shiny.water_puddle(seed)}, shiny.Named{"moss_patch", shiny.moss_patch(seed)},
+        ];
+        case "signage": return [
+            shiny.Named{"target_ring", shiny.target_ring()}, shiny.Named{"hazard_badge", shiny.hazard_badge(seed)},
+        ];
+    }
+
+    // --- Main categories (combine & deduplicate their sub-categories) ---
+    string[] subs = subcategories(k);
+    if (subs.len > 0) {
+        shiny.Named[] out;
+        for (string sub : subs) {
+            out = append_unique(out, category(sub, seed));
+        }
+        if (k == "natural" || k == "nature") {
+            out = append_unique(out, [
+                shiny.Named{"marble", shiny.marble(seed)}, shiny.Named{"scales", shiny.scales(seed)}, shiny.Named{"clouds", shiny.clouds(seed)},
+            ]);
+        }
+        return out;
+    }
+
+    return all(seed);
+}
+
+// Those that move, of a main category, a sub-category or "all".
+shiny.Named[] moving(string name = "all", int seed = 0) {
+    return [n for n in (lower(name) == "all" ? all(seed) : category(name, seed)) if n.recipe.moves()];
+}
+
+texture.Recipe pick(string cat_or_sub, int seed = 0) {
+    shiny.Named[] list = category(cat_or_sub, seed);
+    int idx = iabs(seed) % list.len;
+    return list[idx].recipe;
+}
+
+shiny.Named[] all(int seed = 0) {
+    shiny.Named[] out;
+    for (string cat : categories()) {
+        out = append_unique(out, category(cat, seed));
+    }
+    return out;
+}

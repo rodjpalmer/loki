@@ -1,0 +1,91 @@
+// Optional named texture descriptions. The caller supplies the TOML text.
+import "loki:toml";
+import "loki:texture";
+
+class Material {
+    string name;
+    texture.Recipe recipe;
+}
+
+class Collection {
+    int version;
+    string usage;
+    Material[] materials;
+}
+
+void! fields(toml.Object object, Type type, string path) {
+    for (string name, Any value : object) {
+        if (type.field(name) == null) return error(.Invalid, path + "." + name + ": unknown field");
+    }
+}
+
+bool pattern_name(string name) {
+    for (texture.Pattern kind : texture.Pattern.values) if (kind.name == name) return true;
+    return false;
+}
+
+bool blend_name(string name) {
+    for (texture.Blend kind : texture.Blend.values) if (kind.name == name) return true;
+    return false;
+}
+
+Collection! read(string text, string source) {
+    Any parsed = toml.decode(text, null) catch (e) { return error("reading " + source, e); };
+    toml.Object root = toml.Object(parsed);
+    try fields(root, type_of(Collection), source);
+    if (!root.has("version") || !root.has("usage") || !root.has("materials"))
+        return error(.Invalid, source + ": version, usage and materials are required");
+    if (!(root["materials"] is toml.Array)) return error(.Invalid, source + ": materials must be an array");
+    toml.Array entries = toml.Array(root["materials"]);
+    for (int i, Any entry : entries) {
+        string path = source + ": materials[" + string(i) + "]";
+        if (!(entry is toml.Object)) return error(.Invalid, path + " must be a table");
+        toml.Object material = toml.Object(entry);
+        try fields(material, type_of(Material), path);
+        if (!material.has("name") || !material.has("recipe") || !(material["recipe"] is toml.Object))
+            return error(.Invalid, path + ": name and recipe are required");
+        toml.Object recipe = toml.Object(material["recipe"]);
+        try fields(recipe, type_of(texture.Recipe), path + ".recipe");
+        if (!recipe.has("layers") || !(recipe["layers"] is toml.Array))
+            return error(.Invalid, path + ".recipe.layers must be an array");
+        for (int j, Any item : toml.Array(recipe["layers"])) {
+            string at = path + ".recipe.layers[" + string(j) + "]";
+            if (!(item is toml.Object)) return error(.Invalid, at + " must be a table");
+            toml.Object layer = toml.Object(item);
+            try fields(layer, type_of(texture.Layer), at);
+            if (layer.has("custom")) return error(.Invalid, at + ": callbacks cannot be stored in TOML");
+            if (layer.has("pattern")) {
+                if (!(layer["pattern"] is string)) return error(.Invalid, at + ".pattern must be a name");
+                string name = string(layer["pattern"]);
+                if (!pattern_name(name)) return error(.Invalid, at + ".pattern: unknown pattern " + name);
+                if (name == "Custom" || name == "CustomTiles")
+                    return error(.Invalid, at + ": custom patterns require a code callback");
+            }
+            if (layer.has("blend")) {
+                if (!(layer["blend"] is string) || !blend_name(string(layer["blend"])))
+                    return error(.Invalid, at + ".blend must be a known name");
+            }
+        }
+    }
+    Any typed = toml.decode(text, type_of(Collection)) catch (e) { return error("reading " + source, e); };
+    Collection result = Collection(typed);
+    if (result.version != 1) return error(.Invalid, source + ": unsupported version " + string(result.version));
+    if (result.usage == "") return error(.Invalid, source + ": usage must not be empty");
+    if (result.materials.len == 0) return error(.Invalid, source + ": materials must not be empty");
+    for (int i, Material material : result.materials) {
+        string at = source + ": materials[" + string(i) + "]";
+        if (material.name == "" || material.recipe.layers.len == 0)
+            return error(.Invalid, at + ": name and at least one layer are required");
+        for (int j = 0; j < i; j++) if (result.materials[j].name == material.name)
+            return error(.Invalid, at + ": duplicate name " + material.name);
+        if (!(material.recipe.relief > -1e300 && material.recipe.relief < 1e300 &&
+              material.recipe.time > -1e300 && material.recipe.time < 1e300))
+            return error(.Invalid, at + ": non-finite recipe value");
+        for (texture.Layer layer : material.recipe.layers) for (TypeField field : type_of(texture.Layer).fields) {
+            Any value = field.get(layer);
+            if (value is float n) if (!(n > -1e300 && n < 1e300))
+                return error(.Invalid, at + ": non-finite layer." + field.name);
+        }
+    }
+    return result;
+}

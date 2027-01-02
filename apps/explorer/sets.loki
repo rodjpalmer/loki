@@ -1,10 +1,11 @@
 // apps/explorer/sets.loki
-// A world for each sub-category of std:art/shiny ([ and ] step through them): which
+// A world for each legacy sub-category of std:demo/biomes ([ and ] step through them): which
 // shape of land suits it, under which sky, and which of its textures goes where.
 // No graphics here:  loki -test apps/explorer/sets.loki
 
 import "loki:texture";
 import "std:art/shiny";
+import "std:demo/biomes";
 import "terrain";
 import "prefabs";
 
@@ -17,7 +18,7 @@ struct Set {
     terrain.Theme theme;        // the shape of the land
     int     sky;                // 0 golden hour or the theme's own, 1 midday, 2 dusk, 3 night
     Weather weather;
-    string  ground;             // the recipe of flat ground. Natural land takes it from shiny.biome
+    string  ground;             // the recipe of flat ground. Natural land takes it from biomes.biome
     Liquid  liquid;
     string  liquid_name;        // its recipe
     int     haze;               // 0xRRGGBB: colours the air, for lands with a sky of their own. 0: as the sky is
@@ -107,10 +108,10 @@ string[] plant_skins(string name) {
 // The first set of the next (1) or last (-1) main category.
 int next_main(int from, int dir) {
     Set[] t = table();
-    if (from < 0) return (dir > 0) ? 0 : find(shiny.subcategories(t[t.len - 1].main)[0]);
+    if (from < 0) return (dir > 0) ? 0 : find(biomes.subcategories(t[t.len - 1].main)[0]);
     int i = from;
     while (t[i].main == t[from].main) i = (i + dir + t.len) % t.len;
-    return find(shiny.subcategories(t[i].main)[0]);
+    return find(biomes.subcategories(t[i].main)[0]);
 }
 
 // Recipes with holes, or see-through ones, need something behind them.
@@ -120,7 +121,7 @@ bool has_holes(texture.Recipe r) {
 }
 
 shiny.Named named(string name, int seed) {
-    for (shiny.Named n : shiny.all(seed)) if (n.name == name) return n;
+    for (shiny.Named n : biomes.all(seed)) if (n.name == name) return n;
     return shiny.Named{"stone", shiny.stone(seed)};
 }
 
@@ -151,7 +152,7 @@ Choice[] choices(Set s, int seed) {
     if (s.liquid_name != "") out[terrain.LIQUID].of.push(named(s.liquid_name, seed));
 
     if (s.main == "natural") {
-        shiny.BiomeSet b = shiny.biome(s.name, seed);
+        biomes.BiomeSet b = biomes.biome(s.name, seed);
         shiny.Named detail = shiny.Named{"detail", b.detail};
         out[terrain.GROUND].of.push(shiny.Named{"cliff", b.cliff});
         out[terrain.NAT_GRASS].of.push(shiny.Named{"ground", b.ground});
@@ -159,7 +160,7 @@ Choice[] choices(Set s, int seed) {
         out[terrain.NAT_SNOW].of.push((s.name == "snowy") ? named("snow", seed) : detail);
         string[] skins = plant_skins(s.name);
         for (int i = 0; i < 2; i++) if (skins[i] != "") out[terrain.NAT_BARK + i].of.push(named(skins[i], seed));
-        for (shiny.Named n : shiny.category(s.name, seed)) {
+        for (shiny.Named n : biomes.category(s.name, seed)) {
             if (n.name == s.liquid_name || n.name == skins[0] || n.name == skins[1]) continue;
             int slot = terrain.NAT_ROCK;
             if (skins[1] != "") { out[slot].of.push(n); continue; }
@@ -175,7 +176,7 @@ Choice[] choices(Set s, int seed) {
 
     out[terrain.GROUND].of.push(named(s.ground, seed));
     shiny.Named[] rest;
-    for (shiny.Named n : shiny.category(s.name, seed)) if (n.name != s.ground) rest.push(n);
+    for (shiny.Named n : biomes.category(s.name, seed)) if (n.name != s.ground) rest.push(n);
     int[] slots = walls(s.theme);
     for (int i = 0; i < imax(slots.len, rest.len); i++) out[slots[i % slots.len]].of.push(rest[i % rest.len]);
     return out;
@@ -183,7 +184,7 @@ Choice[] choices(Set s, int seed) {
 
 test "every sub-category has a world" {
     string[] want;
-    for (string main : shiny.categories()) for (string sub : shiny.subcategories(main)) want.push(main + "/" + sub);
+    for (string main : biomes.categories()) for (string sub : biomes.subcategories(main)) want.push(main + "/" + sub);
     Set[] t = table();
     assert(t.len == want.len, format("{} sets for {} sub-categories", t.len, want.len));
     for (int i, Set s : t) assert(s.main + "/" + s.name == want[i], want[i]);
@@ -191,7 +192,7 @@ test "every sub-category has a world" {
 test "no texture is left out, and no part of a world without one" {
     for (Set s : table()) {
         Choice[] c = choices(s, 3);
-        for (shiny.Named n : shiny.category(s.name, 3)) {
+        for (shiny.Named n : biomes.category(s.name, 3)) {
             bool found = false;
             for (Choice one : c) for (shiny.Named has : one.of) if (has.name == n.name) found = true;
             assert(found, s.name + " doesn't show " + n.name);
@@ -277,7 +278,7 @@ test "the city has room to fly" {
 }
 test "stepping through the main categories" {
     int at = -1;
-    for (string main : shiny.categories()) { at = next_main(at, 1); assert(table()[at].main == main, main); }
+    for (string main : biomes.categories()) { at = next_main(at, 1); assert(table()[at].main == main, main); }
     assert(next_main(at, 1) == 0 && table()[next_main(0, -1)].main == "decals" && table()[next_main(-1, -1)].name == "damage");
 }
 test "each prefab stands somewhere in its world, where the chunk has it" {

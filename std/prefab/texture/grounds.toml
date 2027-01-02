@@ -1,0 +1,1614 @@
+version = 1
+usage = "grounds"
+
+[[materials]]
+name = "grass"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2906654, 4489258, 6986808]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 110
+down = 30
+octaves = 2
+warp = 1.0
+warp_across = 9
+low = 0.25
+high = 0.75
+blend = "Overlay"
+amount = 0.55
+height = 0.015
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 64
+down = 13
+octaves = 2
+warp = 0.9
+warp_across = 7
+seed = 1
+low = 0.6
+high = 1.0
+colors = [10274904]
+blend = "Mix"
+amount = 0.45
+height = 0.03
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 48
+down = 11
+octaves = 2
+warp = 0.9
+warp_across = 6
+seed = 2
+low = 0.65
+high = 1.0
+colors = [1851408]
+blend = "Mix"
+amount = 0.5
+height = -0.02
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 14
+width = 0.12
+jitter = 1.0
+colors = [15261840]
+blend = "Mix"
+amount = 0.35
+
+[[materials]]
+name = "dirt"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [4863008, 7228976, 9070144]
+blend = "Mix"
+height = 0.08
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 96
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 18
+width = 0.35
+soft = 0.12
+jitter = 1.0
+warp = 0.4
+colors = [10257512]
+blend = "Mix"
+amount = 0.7
+height = 0.06
+
+[[materials]]
+name = "forest_floor"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2891282, 4599836, 6177320]
+blend = "Mix"
+height = 0.08
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 20
+width = 0.38
+soft = 0.12
+jitter = 1.0
+colors = [7885866, 9594934]
+blend = "Mix"
+amount = 0.65
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 82
+low = 0.5499999999999999
+high = 0.65
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 12
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2640924, 4485672]
+blend = "Mix"
+height = 0.06
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.25
+
+[[materials]]
+name = "moss"
+
+[materials.recipe]
+relief = 1.1
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1850388, 3432992, 5670960]
+blend = "Mix"
+height = 0.12
+dull = 0.92
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 14
+octaves = 4
+colors = [2378264, 7249976]
+blend = "Overlay"
+amount = 0.6
+height = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 192
+blend = "Overlay"
+amount = 0.26
+
+[[materials]]
+name = "autumn_leaves"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3679252, 5387292]
+blend = "Mix"
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 12
+jitter = 0.95
+per_cell = true
+colors = [10102802, 14178840, 15244320, 12075028, 7223320]
+blend = "Mix"
+amount = 0.88
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 12
+jitter = 0.95
+blend = "Mix"
+height = 0.18
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 18
+width = 0.5
+soft = 0.14
+jitter = 1.0
+seed = 5
+colors = [15906864, 13121556]
+blend = "Mix"
+amount = 0.55
+height = 0.1
+
+[[materials]]
+name = "snow"
+
+[materials.recipe]
+relief = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [12899560, 15266040, 16777215]
+blend = "Mix"
+height = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+low = 0.985
+high = 1.0
+colors = [16777215]
+blend = "Mix"
+
+[[materials]]
+name = "packed_snow"
+
+[materials.recipe]
+relief = 1.1
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [12111076, 14609142, 16317695]
+blend = "Mix"
+height = 0.08
+dull = 0.35
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 2
+down = 6
+warp = 1.1
+warp_across = 3
+colors = [10796248, 16777215]
+blend = "Mix"
+amount = 0.45
+height = 0.18
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+low = 0.975
+high = 1.0
+colors = [16777215]
+blend = "Mix"
+amount = 0.9
+
+[[materials]]
+name = "tundra"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [4606020, 6711388, 8420974]
+blend = "Mix"
+height = 0.08
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+gain = 0.6
+seed = 78
+low = 0.5
+high = 0.6000000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 12
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [7240794, 9477238]
+blend = "Mix"
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 84
+low = 0.5249999999999999
+high = 0.625
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [14477556, 16777215]
+blend = "Mix"
+height = 0.09
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.22
+
+[[materials]]
+name = "sand"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [13149288, 14466176, 15256726]
+blend = "Mix"
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 2
+down = 12
+warp = 1.3
+warp_across = 3
+colors = [11570260, 15784616]
+blend = "Mix"
+amount = 0.3
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.25
+
+[[materials]]
+name = "dunes"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [13014094, 14989424, 16176276]
+blend = "Mix"
+dull = 0.75
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 2
+down = 6
+octaves = 3
+warp = 0.9
+warp_across = 2
+colors = [11039798, 16572582]
+blend = "Mix"
+amount = 0.6
+height = 0.28
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 3
+down = 18
+warp = 0.8
+warp_across = 3
+colors = [12092996, 16309408]
+blend = "Overlay"
+amount = 0.28
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.2
+
+[[materials]]
+name = "red_sand"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [10241060, 12869170, 14449736]
+blend = "Mix"
+dull = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 2
+down = 11
+warp = 1.2
+warp_across = 3
+colors = [8533016, 15242332]
+blend = "Mix"
+amount = 0.38
+height = 0.08
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.24
+
+[[materials]]
+name = "cracked_clay"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [11044962, 12887678, 14204568]
+blend = "Mix"
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 5
+width = 0.08
+soft = 0.05
+warp = 0.3
+colors = [4074524]
+blend = "Mix"
+height = -0.32
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 10
+width = 0.03
+soft = 0.04
+warp = 0.35
+seed = 3
+colors = [5783596]
+blend = "Mix"
+amount = 0.65
+height = -0.14
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 144
+blend = "Overlay"
+amount = 0.22
+
+[[materials]]
+name = "salt_flat"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [14476008, 15791352, 16777215]
+blend = "Mix"
+dull = 0.15
+
+[[materials.recipe.layers]]
+pattern = "Hexagons"
+across = 5
+down = 5
+width = 0.06
+warp = 0.25
+warp_across = 4
+invert = true
+colors = [11839640]
+blend = "Mix"
+amount = 0.7
+height = 0.14
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 192
+low = 0.94
+high = 1.0
+colors = [16777215]
+blend = "Mix"
+amount = 0.9
+
+[[materials]]
+name = "scrub"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [9335884, 11440740, 12756600]
+blend = "Mix"
+height = 0.06
+dull = 0.88
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+gain = 0.6
+seed = 90
+low = 0.52
+high = 0.6200000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 16
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [4873780, 6979144, 8557658]
+blend = "Mix"
+height = 0.14
+dull = 0.92
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 22
+width = 0.26
+soft = 0.1
+jitter = 1.0
+colors = [7233098, 10128500]
+blend = "Mix"
+amount = 0.55
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.24
+
+[[materials]]
+name = "savanna_grass"
+
+[materials.recipe]
+relief = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [8678452, 11177542, 13150808]
+blend = "Mix"
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 96
+down = 24
+octaves = 2
+warp = 0.9
+warp_across = 8
+low = 0.25
+high = 0.78
+blend = "Overlay"
+amount = 0.55
+height = 0.02
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 56
+down = 12
+octaves = 2
+warp = 0.8
+warp_across = 6
+seed = 2
+low = 0.58
+high = 1.0
+colors = [14664814]
+blend = "Mix"
+amount = 0.5
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 102
+low = 0.59
+high = 0.6900000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [7624754, 9465924]
+blend = "Mix"
+height = -0.02
+
+[[materials]]
+name = "gravel"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 8
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [4736578, 6315608]
+blend = "Mix"
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 16
+jitter = 0.95
+per_cell = true
+colors = [5789266, 7894126, 9735812, 11248792, 6841440]
+blend = "Mix"
+amount = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 16
+jitter = 0.95
+blend = "Mix"
+height = 0.24
+bare = true
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 192
+blend = "Overlay"
+amount = 0.26
+
+[[materials]]
+name = "steppe_earth"
+
+[materials.recipe]
+relief = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [7629398, 9602670, 11313286]
+blend = "Mix"
+height = 0.06
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 3
+down = 14
+warp = 1.2
+warp_across = 4
+colors = [6839884, 12102802]
+blend = "Mix"
+amount = 0.25
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 18
+width = 0.22
+soft = 0.14
+jitter = 1.0
+colors = [7239758]
+blend = "Mix"
+amount = 0.42
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 144
+blend = "Overlay"
+amount = 0.22
+
+[[materials]]
+name = "mud"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2891284, 4337182, 5652010]
+blend = "Mix"
+height = 0.1
+dull = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 12
+octaves = 4
+colors = [2233870, 4994596]
+blend = "Overlay"
+amount = 0.55
+height = 0.06
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 88
+low = 0.46
+high = 0.56
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [2365456]
+blend = "Multiply"
+amount = 0.45
+height = -0.05
+dull = -0.85
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.2
+
+[[materials]]
+name = "peat"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1840656, 3023896, 4075554]
+blend = "Mix"
+height = 0.09
+dull = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 10
+octaves = 4
+warp = 0.7
+low = 0.55
+high = 1.0
+colors = [5127722]
+blend = "Mix"
+amount = 0.5
+height = 0.06
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 100
+low = 0.47500000000000003
+high = 0.5750000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [1449496]
+blend = "Multiply"
+amount = 0.55
+height = -0.04
+dull = -0.9
+
+[[materials]]
+name = "reed_bed"
+
+[materials.recipe]
+relief = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1843736, 3028002]
+blend = "Mix"
+dull = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 72
+down = 8
+octaves = 3
+warp = 0.6
+warp_across = 6
+colors = [2901536, 5665330, 9213512]
+blend = "Mix"
+amount = 0.85
+height = 0.12
+
+[[materials.recipe.layers]]
+pattern = "Ridged"
+across = 48
+down = 6
+octaves = 2
+low = 0.6
+high = 1.0
+colors = [11841118]
+blend = "Mix"
+amount = 0.45
+height = 0.06
+
+[[materials]]
+name = "jungle_floor"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1583638, 2376222, 3563046]
+blend = "Mix"
+height = 0.08
+dull = 0.4
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 9
+jitter = 0.9
+per_cell = true
+colors = [1854492, 2780710, 4361778, 2113050]
+blend = "Mix"
+amount = 0.65
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 94
+low = 0.49000000000000005
+high = 0.5900000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [1187860]
+blend = "Multiply"
+amount = 0.45
+dull = -0.8
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.18
+
+[[materials]]
+name = "wet_sand"
+
+[materials.recipe]
+relief = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [8151614, 9992784, 11439712]
+blend = "Mix"
+dull = -0.75
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 2
+down = 10
+warp = 1.1
+warp_across = 3
+colors = [7230516, 12558450]
+blend = "Mix"
+amount = 0.35
+height = 0.06
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 192
+blend = "Overlay"
+amount = 0.18
+
+[[materials]]
+name = "pebble_beach"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [5918788, 8023646]
+blend = "Mix"
+dull = -0.2
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 10
+jitter = 0.9
+per_cell = true
+colors = [6974576, 9997438, 5396576, 12102814, 8284250]
+blend = "Mix"
+amount = 0.92
+
+[[materials.recipe.layers]]
+pattern = "Cells"
+across = 10
+jitter = 0.9
+blend = "Mix"
+height = 0.28
+bare = true
+dull = -0.45
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 10
+width = 0.06
+soft = 0.08
+jitter = 0.9
+colors = [3682860]
+blend = "Mix"
+amount = 0.65
+height = -0.18
+
+[[materials]]
+name = "ash"
+
+[materials.recipe]
+relief = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3684412, 5526618, 7368822]
+blend = "Mix"
+height = 0.06
+dull = 0.98
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 3
+down = 9
+warp = 1.1
+warp_across = 3
+colors = [2894896, 8553096]
+blend = "Mix"
+amount = 0.3
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 192
+blend = "Overlay"
+amount = 0.32
+
+[[materials]]
+name = "magma_crust"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1841176, 3288106, 4471864]
+blend = "Mix"
+height = 0.14
+dull = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 5
+width = 0.035
+soft = 0.06
+warp = 0.45
+colors = [16734736, 16764984]
+blend = "Mix"
+height = -0.18
+glow = 0.95
+pulse = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.2
+
+[[materials]]
+name = "sea_floor"
+
+[materials.recipe]
+relief = 1.2
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [9345664, 12106904, 14210222]
+blend = "Mix"
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Waves"
+across = 1
+down = 12
+warp = 1.3
+warp_across = 3
+colors = [8161912, 15130812]
+blend = "Mix"
+amount = 0.45
+height = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 9
+width = 0.22
+soft = 0.06
+jitter = 1.0
+colors = [16049372]
+blend = "Mix"
+amount = 0.8
+height = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.2
+
+[[materials]]
+name = "cave_floor"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2367024, 3813960, 5524064]
+blend = "Mix"
+height = 0.2
+dull = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 12
+width = 0.6
+soft = 0.2
+jitter = 1.0
+colors = [4866650]
+blend = "Mix"
+amount = 0.6
+height = 0.14
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 14
+width = 0.16
+jitter = 1.0
+colors = [11567359]
+blend = "Mix"
+glow = 0.8
+pulse = 0.5
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.22
+
+[[materials]]
+name = "mycelium"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [3680312, 5521484, 7362656]
+blend = "Mix"
+height = 0.12
+dull = 0.8
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 5
+width = 0.06
+soft = 0.05
+warp = 0.9
+colors = [14207184]
+blend = "Mix"
+amount = 0.85
+height = 0.08
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 13
+width = 0.03
+soft = 0.05
+warp = 0.9
+seed = 3
+colors = [12100792]
+blend = "Mix"
+amount = 0.6
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.22
+
+[[materials]]
+name = "mineral_crust"
+
+[materials.recipe]
+relief = 1.1
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [11839636, 14209212, 16052452]
+blend = "Mix"
+height = 0.12
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 74
+low = 0.47500000000000003
+high = 0.5750000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [14725168, 15784040]
+blend = "Mix"
+amount = 0.75
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 79
+low = 0.5249999999999999
+high = 0.625
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [11030556, 14714936]
+blend = "Mix"
+amount = 0.8
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 9
+width = 0.04
+soft = 0.04
+warp = 0.4
+colors = [8153168]
+blend = "Mix"
+amount = 0.7
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 160
+blend = "Overlay"
+amount = 0.18
+
+[[materials]]
+name = "glow_moss"
+
+[materials.recipe]
+relief = 1.1
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [663592, 1194044, 1856592]
+blend = "Mix"
+height = 0.14
+dull = 0.7
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 14
+octaves = 4
+colors = [797744, 3971200]
+blend = "Overlay"
+amount = 0.6
+height = 0.1
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 4
+low = 0.55
+high = 0.8
+colors = [4259776]
+blend = "Mix"
+amount = 0.55
+glow = 0.6
+pulse = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 18
+width = 0.2
+soft = 0.06
+jitter = 1.0
+colors = [13172712]
+blend = "Mix"
+amount = 0.9
+glow = 1.0
+pulse = 0.4
+
+[[materials]]
+name = "slag"
+
+[materials.recipe]
+relief = 1.3
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [1841692, 3419696, 4866624]
+blend = "Mix"
+height = 0.16
+dull = 0.6
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 12
+octaves = 4
+colors = [1315348, 6444622]
+blend = "Overlay"
+amount = 0.65
+height = 0.14
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.25
+
+[[materials]]
+name = "real_soil"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 6
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [4863008, 7228976, 9070144]
+blend = "Mix"
+height = 0.08
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 96
+blend = "Overlay"
+amount = 0.3
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 18
+width = 0.35
+soft = 0.12
+jitter = 1.0
+warp = 0.4
+colors = [10257512]
+blend = "Mix"
+amount = 0.7
+height = 0.06
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+seed = 162
+low = 0.3
+high = 0.65
+colors = [4866104, 16777215]
+blend = "Multiply"
+amount = 0.20900000000000002
+dull = 0.13299999999999998
+
+[[materials.recipe.layers]]
+pattern = "Cracks"
+across = 3
+width = 0.025
+soft = 0.03
+warp = 0.35
+seed = 168
+colors = [2499616]
+blend = "Mix"
+amount = 0.24700000000000003
+height = -0.12
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+seed = 170
+blend = "Overlay"
+amount = 0.08360000000000001
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 189
+low = 0.6499999999999999
+high = 0.75
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [10003116]
+blend = "Multiply"
+amount = 0.42
+height = -0.02
+dull = -0.85
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 256
+blend = "Overlay"
+amount = 0.24
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 7
+octaves = 5
+gain = 0.6
+seed = 134
+low = 0.59
+high = 0.6900000000000001
+blend = "Mix"
+mask = true
+
+[[materials]]
+name = "real_forest_floor"
+
+[materials.recipe]
+relief = 1.0
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 5
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2891282, 4599836, 6177320]
+blend = "Mix"
+height = 0.08
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Dots"
+across = 20
+width = 0.38
+soft = 0.12
+jitter = 1.0
+colors = [7885866, 9594934]
+blend = "Mix"
+amount = 0.65
+height = 0.05
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 82
+low = 0.5499999999999999
+high = 0.65
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 12
+octaves = 5
+low = 0.2
+high = 0.8
+colors = [2640924, 4485672]
+blend = "Mix"
+height = 0.06
+dull = 0.9
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 128
+blend = "Overlay"
+amount = 0.25
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 191
+low = 0.49000000000000005
+high = 0.5900000000000001
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 12
+octaves = 5
+seed = 124
+low = 0.2
+high = 0.8
+colors = [2246168, 4091428, 6458932]
+blend = "Mix"
+height = 0.09
+dull = 0.85
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 4
+octaves = 5
+gain = 0.6
+seed = 191
+low = 0.5529999999999999
+high = 0.653
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Billow"
+across = 28
+octaves = 3
+seed = 130
+colors = [1849362, 8169028]
+blend = "Overlay"
+amount = 0.45
+height = 0.04
+
+[[materials.recipe.layers]]
+pattern = "Noise"
+across = 3
+octaves = 5
+gain = 0.6
+seed = 227
+low = 0.6399999999999999
+high = 0.74
+blend = "Mix"
+mask = true
+
+[[materials.recipe.layers]]
+pattern = "Solid"
+colors = [10003116]
+blend = "Multiply"
+amount = 0.42
+height = -0.02
+dull = -0.85
+
+[[materials.recipe.layers]]
+pattern = "Grain"
+across = 256
+blend = "Overlay"
+amount = 0.2
