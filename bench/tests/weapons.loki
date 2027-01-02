@@ -3,12 +3,12 @@ import "std:3d/shooter3d";
 import "std:vec3";
 import "std:3d/weapons";
 
-test "weapons: procedural models for all 27 presets and custom weapons" {
+test "weapons: procedural models for all catalog presets and custom weapons" {
     string[] names = shooter3d.preset_names();
-    assert(names.len == 27);
+    assert(names.len == 50);
     for (int i = 0; i < names.len; i++) {
         weapons.ModelSpec m = weapons.for_weapon(shooter3d.preset(names[i]));
-        assert(m.parts.len >= 5);
+        assert(m.parts.len > 0 || m.custom_draw != null);
         assert(m.muzzle_local.z > 0.4);
     }
     // Custom weapon inherits matching chassis & accent color

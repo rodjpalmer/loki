@@ -1,0 +1,50 @@
+// std:3d/weapon_models - model family registry for the 50-name procedural weapon catalog.
+//
+// The concrete ModelSpec definitions remain in std:3d/weapons.loki for compatibility.
+// This registry gives callers and tests a stable, data-oriented model identity.
+
+string family_of(string name) {
+    switch (name) {
+        case "bow": return "sdf_bow";
+        case "crossbow": return "crossbow";
+        case "sling": return "sling";
+        case "spear": return "spear";
+        case "javelin": return "javelin";
+        case "throwing_axe": return "throwing_axe";
+        case "boomerang": return "boomerang";
+        case "blowgun": return "blowgun";
+        case "flintlock": return "flintlock";
+        case "war_hammer": return "war_hammer";
+        case "revolver": return "revolver";
+        case "pistol": return "pistol";
+        case "assault_rifle": return "assault_rifle";
+        case "pulse_rifle": return "pulse_rifle";
+        case "ion_cannon": return "ion_cannon";
+        case "disruptor": return "disruptor";
+        case "wand": return "wand";
+        case "frost_staff": return "frost_staff";
+        case "phoenix_tome": return "phoenix_tome";
+        case "holy_relic": return "holy_relic";
+        case "soul_siphon": return "soul_siphon";
+        case "rune_cannon": return "rune_cannon";
+        case "eldritch_bolt": return "eldritch_bolt";
+        case "dragon_staff": return "dragon_staff";
+        case "homing_missile": return "homing_missile";
+        case "cluster_mortar": return "cluster_mortar";
+        case "shock_orb": return "shock_orb";
+        default: return name;
+    }
+}
+
+bool has_named_model(string name) {
+    for (string known : [
+        "bullet","shotgun","railgun","laser_beam","lightning_gun","laser_bolt","rocket","plasma","goo",
+        "minigun","grenade_launcher","flak_cannon","sniper","nailgun","crossbow","bow","sling","spear",
+        "javelin","throwing_axe","boomerang","blowgun","flintlock","war_hammer","revolver","pistol",
+        "assault_rifle","flamethrower","cryo_beam","sonic_cannon","bfg","needler","shock_rifle","shock_orb",
+        "arcane_staff","fireball_tome","gauss_cannon","cluster_mortar","homing_missile","wand","frost_staff",
+        "phoenix_tome","holy_relic","soul_siphon","rune_cannon","eldritch_bolt","dragon_staff","pulse_rifle",
+        "ion_cannon","disruptor"
+    ]) if (known == name) return true;
+    return false;
+}

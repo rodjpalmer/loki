@@ -31,6 +31,7 @@ import "sdl:g3d";
 import "std:audio/mixer";
 import "std:vec3";
 import "std:art/color";
+import "weapon_catalog";
 import "grid3d";
 
 const float _DEG2RAD = 0.017453292519943295;
@@ -44,9 +45,14 @@ enum FireMode   { Hitscan, Beam, Projectile }
 enum VisualKind { None, Bolt, Sphere, Rocket, Glob, Ring, Shard }
 enum TrailKind  { None, Line, Beam, Spiral, Lightning, Smoke, Droplets }
 enum SoundKind  { Silent, Bullet, Shotgun, Laser, BeamHum, Lightning, Rail, Rocket, Plasma, Goo }
+enum WeaponCategory { All, Ancient, Modern, SciFi "Sci-Fi", Fantasy }
 
 struct Weapon {
     string     name;
+    WeaponCategory category;
+    int        variant;
+    int        slot;
+    float      ranked_damage;
     FireMode   mode;
 
     // Firing & ballistics
@@ -438,7 +444,7 @@ float _target_dist(Target t, vec3.Vec3 p) {
 }
 
 // ---------------------------------------------------------------------------
-// Built-in Weapon Presets (all 9 built purely from Weapon settings!)
+// Built-in Weapon Presets (the 50 catalog entries are built from Weapon settings)
 // ---------------------------------------------------------------------------
 
 Weapon bullet() {
@@ -953,6 +959,53 @@ Weapon crossbow() {
     };
 }
 
+// A hand bow: hold to draw the string, release to loose an arrow.
+// Charge increases damage, speed, knockback, and recoil.
+Weapon bow() {
+    return Weapon{
+        .name             = "bow",
+        .mode             = .Projectile,
+        .pellets          = 1,
+        .spread_deg       = 0.0,
+        .fire_rate        = 1.2,
+        .range            = 180.0,
+        .speed            = 30.0,
+        .gravity          = 7.5,
+        .drag             = 0.02,
+        .radius           = 0.045,
+        .max_life         = 12.0,
+        .bounces          = 0,
+        .stick_time       = 0.0,
+        .charge_time      = 1.0,
+        .damage           = 36.0,
+        .splash_radius    = 0.0,
+        .splash_damage    = 0.0,
+        .knockback        = 7.0,
+        .recoil_kick      = 0.025,
+        .camera_shake     = 0.10,
+        .mag_size         = 0,
+        .ammo_per_shot    = 1,
+        .visual           = .Shard,
+        .trail            = .Line,
+        .color_core       = 0xFFF2C0,
+        .color_outer      = 0xC58A42,
+        .size             = 0.032,
+        .length           = 0.72,
+        .glow             = 0.35,
+        .trail_width      = 0.018,
+        .trail_life       = 0.35,
+        .light_power      = 0.2,
+        .light_range      = 3.0,
+        .impact_sparks    = 8,
+        .impact_size      = 0.022,
+        .impact_speed     = 4.0,
+        .impact_life      = 0.22,
+        .sound            = .Bullet,
+        .sound_pitch      = 0.78,
+        .sound_gain       = 0.72,
+    };
+}
+
 Weapon flamethrower() {
     return Weapon{
         .name             = "flamethrower",
@@ -1295,23 +1348,84 @@ Weapon alt_preset(string name) {
     }
 }
 
-string[] preset_names() {
-    return [
-        "bullet", "shotgun", "railgun",
-        "laser_beam", "lightning_gun",
-        "laser_bolt", "rocket", "plasma", "goo",
-        "minigun", "grenade_launcher", "flak_cannon", "sniper", "nailgun", "crossbow",
-        "flamethrower", "cryo_beam", "sonic_cannon", "bfg", "cluster_mortar",
-        "homing_missile", "needler", "shock_rifle", "shock_orb",
-        "arcane_staff", "fireball_tome", "gauss_cannon",
-    ];
+WeaponCategory category_of(string name) {
+    string category = weapon_catalog.category_of(name);
+    if (category == "Ancient") return .Ancient;
+    if (category == "Modern") return .Modern;
+    if (category == "Fantasy") return .Fantasy;
+    return .SciFi;
+}
+
+int variant_of(string name) {
+    return weapon_catalog.variant_of(name);
+}
+
+int slot_of(string name) {
+    return weapon_catalog.slot_of(name);
+}
+
+float ranked_damage(string name) {
+    return weapon_catalog.damage_of(name);
+}
+
+string[] preset_names(WeaponCategory category = .All, int variant = 0) {
+    if (category == .All) return weapon_catalog.names("All", 0);
+    return weapon_catalog.names(category_name(category), variant);
+}
+
+string category_name(WeaponCategory category) {
+    switch (category) {
+        case .Ancient: return "Ancient";
+        case .Modern:  return "Modern";
+        case .SciFi:   return "Sci-Fi";
+        case .Fantasy: return "Fantasy";
+        default:       return "All";
+    }
+}
+
+WeaponCategory[] category_names() {
+    return [.Ancient, .Modern, .SciFi, .Fantasy];
+}
+
+string[] all_preset_names() {
+    return weapon_catalog.names("All", 0);
 }
 
 // The weapon of that name, or the plain bullet
-Weapon preset(string name) { return try_preset(name) catch bullet(); }
+Weapon preset(string name) {
+    Weapon w = try_preset(name) catch bullet();
+    w.category = category_of(w.name);
+    w.variant = variant_of(w.name);
+    w.slot = slot_of(w.name);
+    w.ranked_damage = ranked_damage(w.name);
+    w.damage = w.ranked_damage;
+    return w;
+}
 
-Weapon! try_preset(string name) {
+Weapon! _try_preset_uncategorized(string name) {
     switch (name) {
+        case "sling":            return crossbow() with { name = "sling", spread_deg = 3.0, speed = 28.0, gravity = 12.0, damage = 20.0 };
+        case "spear":            return nailgun() with { name = "spear", spread_deg = 0.0, speed = 38.0, gravity = 5.0, damage = 50.0, visual = .Bolt };
+        case "javelin":          return rocket() with { name = "javelin", speed = 34.0, gravity = 8.0, damage = 60.0, visual = .Bolt };
+        case "throwing_axe":     return goo() with { name = "throwing_axe", speed = 24.0, gravity = 14.0, damage = 70.0, visual = .Shard };
+        case "boomerang":        return laser_bolt() with { name = "boomerang", speed = 22.0, gravity = 0.0, bounces = 2, damage = 80.0 };
+        case "blowgun":          return bullet() with { name = "blowgun", spread_deg = 1.2, fire_rate = 4.0, damage = 90.0 };
+        case "flintlock":        return shotgun() with { name = "flintlock", pellets = 4, spread_deg = 3.5, fire_rate = 0.8, damage = 100.0 };
+        case "war_hammer":       return rocket() with { name = "war_hammer", speed = 18.0, gravity = 16.0, damage = 200.0, splash_radius = 3.5, splash_damage = 140.0 };
+        case "revolver":         return bullet() with { name = "revolver", fire_rate = 3.0, damage = 50.0, mag_size = 6 };
+        case "pistol":           return bullet() with { name = "pistol", fire_rate = 5.0, damage = 90.0, mag_size = 12 };
+        case "assault_rifle":    return bullet() with { name = "assault_rifle", fire_rate = 10.0, damage = 100.0, mag_size = 30 };
+        case "pulse_rifle":      return laser_bolt() with { name = "pulse_rifle", fire_rate = 9.0, speed = 62.0, damage = 90.0, mag_size = 40 };
+        case "ion_cannon":       return railgun() with { name = "ion_cannon", charge_time = 0.6, damage = 100.0, pierce = 5 };
+        case "disruptor":        return bfg() with { name = "disruptor", damage = 200.0, charge_time = 1.1 };
+        case "wand":             return arcane_staff() with { name = "wand", damage = 40.0, fire_rate = 4.0 };
+        case "frost_staff":      return cryo_beam() with { name = "frost_staff", damage = 50.0 };
+        case "phoenix_tome":     return fireball_tome() with { name = "phoenix_tome", damage = 60.0, color_outer = 0xFF6A18 };
+        case "holy_relic":       return gauss_cannon() with { name = "holy_relic", damage = 70.0, color_outer = 0xFFF2A0 };
+        case "soul_siphon":      return lightning_gun() with { name = "soul_siphon", damage = 80.0, color_outer = 0xB84FFF };
+        case "rune_cannon":      return rocket() with { name = "rune_cannon", damage = 90.0, color_outer = 0x7C5CFF };
+        case "eldritch_bolt":    return laser_bolt() with { name = "eldritch_bolt", damage = 100.0, color_outer = 0xD530FF };
+        case "dragon_staff":     return bfg() with { name = "dragon_staff", damage = 200.0, color_outer = 0xFF3A18 };
         case "bullet":           return bullet();
         case "shotgun":          return shotgun();
         case "railgun":          return railgun();
@@ -1327,6 +1441,7 @@ Weapon! try_preset(string name) {
         case "sniper":           return sniper();
         case "nailgun":          return nailgun();
         case "crossbow":         return crossbow();
+        case "bow":              return bow();
         case "flamethrower":     return flamethrower();
         case "cryo_beam":        return cryo_beam();
         case "sonic_cannon":     return sonic_cannon();
@@ -1341,6 +1456,16 @@ Weapon! try_preset(string name) {
         case "gauss_cannon":     return gauss_cannon();
         default:                 return error(.NotFound, "no weapon is called " + name);
     }
+}
+
+Weapon! try_preset(string name) {
+    Weapon w = try _try_preset_uncategorized(name);
+    w.category = category_of(w.name);
+    w.variant = variant_of(w.name);
+    w.slot = slot_of(w.name);
+    w.ranked_damage = ranked_damage(w.name);
+    w.damage = w.ranked_damage;
+    return w;
 }
 
 // ---------------------------------------------------------------------------
@@ -1814,9 +1939,14 @@ class Gun {
     bool   charging;
 
     void equip(Weapon w) {
+        w.category   = category_of(w.name);
+        w.variant    = variant_of(w.name);
+        w.slot       = slot_of(w.name);
+        w.ranked_damage = ranked_damage(w.name);
+        w.damage     = w.ranked_damage;
         weapon       = w;
         has_alt      = has_alt_preset(w.name);
-        alt          = has_alt ? alt_preset(w.name) : w;
+        alt          = has_alt ? alt_preset(w.name) with { category = category_of(w.name) } : w;
         alt_mode     = false;
         ads          = 0.0;
         cooldown     = 0.0;
@@ -1911,7 +2041,20 @@ class Gun {
                 float c = charge;
                 charge = 0.0;
                 charging = false;
-                if (c >= 0.25) {
+                bool bow = active.name == "bow";
+                if (c >= (bow ? 0.05 : 0.25)) {
+                    if (bow) {
+                        float power = 0.35 + 0.65 * c;
+                        Weapon scaled_bow = active with {
+                            damage        = active.damage * power,
+                            speed         = active.speed * (0.55 + 0.45 * c),
+                            knockback     = active.knockback * (0.45 + 0.55 * c),
+                            recoil_kick   = active.recoil_kick * (0.55 + 0.45 * c),
+                            camera_shake  = active.camera_shake * (0.55 + 0.45 * c),
+                            trail_width   = active.trail_width * (0.75 + 0.25 * c),
+                        };
+                        return _commit_fire(sys, scaled_bow, muzzle, eye, aim_dir, false);
+                    }
                     Weapon scaled = active with {
                         damage        = active.damage * (0.35 + 0.65 * c),
                         splash_damage = active.splash_damage * (0.35 + 0.65 * c),

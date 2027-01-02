@@ -1,0 +1,657 @@
+// rules.loki - what happens in Emberdeep: floors, monsters, weapons, loot. Nothing here is drawn or heard.
+//
+//   loki -test apps/dungeon/rules.loki          a computer player goes down all six floors
+//
+// The maps are those of std:game/procgen, std:3d/grid3d makes rooms of them, and std:game/nav finds the way for the
+// monsters. All that flies, theirs as well as yours, is from std:3d/shooter3d.
+
+import "loki:math";
+import "std:game/nav";
+import "std:game/procgen";
+import "std:vec2";
+import "std:vec3";
+import "std:3d/grid3d";
+import "std:3d/player3d";
+import "std:3d/shooter3d";
+
+const int FLOORS = 6;
+const int HP = 100;
+
+// --- weapons --------------------------------------------------------------------------------
+
+enum Arm { Staff "Ember staff", Frost "Frost horn", Crossbow, Tome "Tome of fire", Storm "Storm rod" }
+const int ARMS = 5;
+int[] LOAD = [0, 14, 10, 8, 90];                // shots that come with one, and with what lies about for it
+int[] MOST = [0, 42, 24, 16, 240];
+
+// The names stay those of the presets: std:3d/weapons finds its models by them
+shooter3d.Weapon arm(Arm a) {
+    switch (a) {
+        case .Frost:    return shooter3d.shotgun() with { mag_size = 0, damage = 8, knockback = 1.2, color_core = 0xF0FCFF, color_outer = 0x58C8FF, sound_pitch = 1.25 };
+        case .Crossbow: return shooter3d.crossbow() with { mag_size = 0, damage = 75, stick_time = 1.5, fire_rate = 1.4, light_range = 5 };
+        case .Tome:     return shooter3d.fireball_tome() with { damage = 60, splash_radius = 3.4, explosion_radius = 1.2 };
+        case .Storm:    return shooter3d.lightning_gun() with { damage = 7, range = 16 };
+    }
+    return shooter3d.arcane_staff() with { damage = 20, splash_radius = 1.2, splash_damage = 8, homing = 2, color_outer = 0xFF8A30, light_range = 7, knockback = 3 };
+}
+// What the monsters throw, slow enough to step aside
+shooter3d.Weapon spell(Kind k) {
+    bool king = k == .King;
+    return shooter3d.plasma() with { name = "spell", mag_size = 0, speed = king ? 13.0 : 11.5, spread_deg = 0, damage = BREEDS[int(k)].damage, splash_radius = 0, splash_damage = 0,
+        size = king ? 0.24 : 0.17, max_life = 5, color_core = 0xFFE8FF, color_outer = king ? 0xFF5020 : 0xC040FF, light_power = 1.6, light_range = 6 };
+}
+shooter3d.Weapon blast() {
+    return shooter3d.rocket() with { name = "blast", mode = .Hitscan, range = 3, trail = .None, damage = 0, explosion_radius = 1.2, splash_radius = 4.5, splash_damage = 90, knockback = 14 };
+}
+
+// --- monsters -------------------------------------------------------------------------------
+
+enum Kind { Imp, Bat, Slime, Ghoul, Cultist, Ghost, Brute, King, Drop, Barrel }
+struct Breed {
+    string name;
+    int hp;
+    float speed, damage;
+    float tall, wide;           // of the body, in metres
+    float reach;                // of its arms, or how far it throws
+    float slow;                 // seconds from one blow to the next
+}
+Breed[] BREEDS = [
+    Breed{"an imp", 34, 4.9, 10, 1.2, 0.4, 1.0, 1.0},
+    Breed{"a bat", 18, 6.6, 7, 0.8, 0.35, 0.9, 0.9},
+    Breed{"a slime", 75, 2.5, 14, 1.3, 0.55, 1.0, 1.4},
+    Breed{"a ghoul", 85, 3.7, 17, 1.8, 0.45, 1.2, 1.3},
+    Breed{"a cultist", 55, 2.6, 15, 1.8, 0.4, 16, 2.4},
+    Breed{"a ghost", 55, 2.9, 15, 1.7, 0.45, 1.1, 1.5},
+    Breed{"a brute", 260, 3.2, 30, 2.2, 0.65, 1.5, 1.8},
+    Breed{"the Ember King", 1600, 2.9, 15, 3.4, 0.95, 2.4, 1.9},
+    Breed{"a small slime", 14, 2.8, 6, 0.7, 0.3, 0.8, 1.1},
+    Breed{"a barrel", 12, 0, 45, 1.0, 0.4, 0, 0},
+];
+// Who lives on each floor, as often as they are in it
+Kind[][] LIVE = [
+    [.Imp, .Imp, .Bat, .Ghoul],
+    [.Imp, .Bat, .Slime, .Ghoul, .Cultist],
+    [.Imp, .Imp, .Slime, .Slime, .Ghoul, .Cultist],
+    [.Bat, .Bat, .Ghost, .Slime, .Cultist, .Brute],
+    [.Ghoul, .Ghoul, .Cultist, .Ghost, .Imp, .Brute],
+    [.Imp],
+];
+
+enum State { Asleep, Awake, Windup, Dead }
+
+class Foe {
+    int id;
+    Kind kind;
+    State state;
+    vec3.Vec3 pos;
+    vec3.Vec3 thrown;           // by a hit, on top of its walk
+    float hp;
+    float since;                // in this state
+    float wait;                 // until the next blow
+    float hurt, flashed;        // still white for so long; when it last was
+    float sight;                // until it looks again
+    bool sees;
+    float beat;                 // each has its own
+    int anger;                  // of the King: how often he has called for help
+
+    Breed breed() { return BREEDS[int(kind)]; }
+    bool alive() { return state != .Dead; }
+    // In the air: bats, and ghosts a little
+    float up() { return kind == .Bat ? 1.1 + sin(beat * 5) * 0.2 : kind == .Ghost ? 0.25 + sin(beat * 2) * 0.12 : 0.0; }
+    vec3.Vec3 middle() { return pos.along(vec3.up(), up() + breed().tall * 0.55); }
+}
+
+enum Thing { Potion, Flask, Gold, Key, Ammo, Arms, Crown }
+class Lying { Thing what; int n; vec3.Vec3 pos; bool gone; }      // n: which weapon, or how much gold
+
+// --- what happened ----------------------------------------------------------------------------
+
+enum What { Shot, Empty, Struck, Killed, Woke, Hurt, Took, Locked, Threw, Lunged, Burst, Down, Died, Won, Called }
+struct News { What what; vec3.Vec3 at; int n; string text; }
+
+struct Input {
+    player3d.Walk walk;
+    bool fire;
+    vec3.Vec3 muzzle;           // where the shot is seen to come from. All 0: the eye
+}
+
+// All that is kept from floor to floor, and so in a saved game
+struct Saved {
+    int seed, floor, hard;
+    float hp;
+    bool[] arms;
+    int[] ammo;
+    int arm, gold, kills;
+    float time;
+}
+
+class Game {
+    int seed, floor, hard;      // 0 easy, 1 normal, 2 hard
+    float hp;
+    bool[] arms;
+    int[] ammo;
+    Arm arm;
+    int gold, kills;
+    float time;
+    bool key, dead, won;
+    string killer;
+
+    procgen.Map level;
+    grid3d.Grid place;
+    nav.Ground ground;
+    nav.Flow scent;             // the way to the hero
+    nav.Eyes eyes;              // for the map
+    player3d.Walker hero;
+    procgen.Spot last;          // where the hero was
+    shooter3d.System guns, theirs;
+    shooter3d.Gun gun;
+    Foe[] foes;
+    Lying[] lying;
+    News[] news;
+    math.Rng dice;
+    int next_id;
+    float told;                 // when the portal has last said that it is locked
+
+    void say(What what, vec3.Vec3 at, int n = 0, string text = "") { news.push(News{what, at, n, text}); }
+
+    // --- floors --------------------------------------------------------------------------------
+
+    void enter(int to) {
+        floor = to;
+        int s = procgen.sub(seed, format("floor {}", to));
+        dice = procgen.dice(s, "game");
+        key = false;
+        foes = []; lying = [];
+        level = map_of(to, s);
+        place = grid3d.on(level, grid3d.shape() with { tile = 2.0, high = to == 3 ? 2.6 : to == FLOORS ? 6.0 : 3.0 });
+        for (int i, procgen.Room r : level.places) {
+            place.paint(r, i % 2);
+            if (to != 3 && to != FLOORS) place.rise(r, r.w * r.h > 48 ? 4.6 : r.w * r.h > 24 ? 3.8 : 3.0);
+        }
+        if (to == 4) for (int i = 0; i < place.tall.len; i++) place.tall[i] = 3.0 + float((i * 7919) % 5) * 0.45;
+        ground = nav.on(level);
+        ground.price('I', 8);                      // one can stand beside a pillar, but the way goes round it
+        eyes = ground.eyes(9);
+        hero = player3d.walker(walking(), player3d.on_grid(place), place.at(level.start), 0);
+        // looks where the way goes
+        scent = ground.flow(level.goal);
+        vec2.Vec2 way = scent.way(flat(hero.pos), place.like.cell);
+        hero.yaw = player3d.yaw_of(vec3.of(way.x, 0, way.y));
+        last = level.start;
+        scent.update(last);
+        eyes.look(last);
+        guns = shooter3d.system(shooter3d.on_grid(place), s, targets);
+        theirs = shooter3d.system(shooter3d.on_grid(place), s + 1, me);
+        gun = shooter3d.gun(arm_now());
+        light();
+        fill();
+        say(.Down, hero.pos, to);
+    }
+
+    shooter3d.Weapon arm_now() { return arm(arm); }
+
+    // Torches along the walls, one here and there
+    void light() {
+        bool cave = floor == 4;
+        for (procgen.Spot s : level.scatter("torches", cave ? 4.5 : 4.2, 1000, s => level.walls(s.x, s.y) >= 1)) {
+            for (int i = 0; i < 4; i++) {
+                int side = (i + s.x + s.y) % 4;
+                if (level.open(s.x + procgen.ACROSS[side], s.y + procgen.DOWN[side])) continue;
+                vec3.Vec3 p = place.at(s, cave ? 0.5 : 1.75);
+                p.x += procgen.ACROSS[side] * place.like.cell * 0.42;
+                p.z += procgen.DOWN[side] * place.like.cell * 0.42;
+                place.lamp(p, cave ? (s.x % 2 == 0 ? 0x40d8c0 : 0x8070ff) : floor == FLOORS ? 0xff5030 : 0xffa04c, cave ? 1.6 : 2.1, 10, cave ? 0.05 : 0.3);
+                break;
+            }
+        }
+    }
+
+    void fill() {
+        int[] from = level.steps(level.start);
+        int[] to = level.steps(level.goal);
+        if (floor == FLOORS) {
+            Foe king = add(.King, level.goal);
+            king.state = .Asleep;
+            for (procgen.Spot s : level.scatter("ammo", 3, 9)) put(.Ammo, s, dice.next_int(1, ARMS - 1));
+            for (procgen.Spot s : level.scatter("potions", 6, 4)) put(.Potion, s);
+            return;
+        }
+        // The key is as far from both the start and the portal as it gets
+        int at = 0;
+        for (int i, int c : level.cells) if (c == procgen.FLOOR && imin(from[i], to[i]) > imin(from[at], to[at])) at = i;
+        procgen.Spot k = procgen.Spot{at % level.w, at / level.w};
+        put(.Key, k);
+        // Its guard, and a new weapon halfway
+        add(floor >= 4 ? Kind.Brute : Kind.Ghoul, k);
+        if (floor < ARMS) {
+            int best = -1;
+            for (int i, int c : level.cells)
+                if (c == procgen.FLOOR && from[i] > 4 && (best < 0 || iabs(from[i] - 11) < iabs(from[best] - 11))) best = i;
+            put(.Arms, procgen.Spot{best % level.w, best / level.w}, floor);
+        }
+        Kind[] who = LIVE[floor - 1];
+        bool(procgen.Spot) far = s => from[s.y * level.w + s.x] > 7;
+        for (procgen.Spot s : level.scatter("foes", 2.6, 14 + floor * 3 + hard * 4, far)) add(procgen.pick(who, dice), s);
+        for (procgen.Spot s : level.scatter("barrels", 6, 7, far)) if (level.walls(s.x, s.y) >= 1) add(.Barrel, s);
+        for (procgen.Spot s : level.scatter("gold", 5, 9)) put(.Gold, s, dice.next_int(5, 20));
+        for (procgen.Spot s : level.scatter("potions", 7, 6 - hard)) put(.Potion, s);
+        for (procgen.Spot s : level.scatter("ammo", 5, 3 + floor)) put(.Ammo, s, dice.next_int(1, imax(1, imin(floor, ARMS - 1))));
+    }
+    void put(Thing what, procgen.Spot s, int n = 0) { lying.push(Lying{.what = what, .n = n, .pos = place.at(s)}); }
+    Foe add(Kind k, procgen.Spot s) { return add_at(k, place.at(s)); }
+    Foe add_at(Kind k, vec3.Vec3 p) {
+        next_id++;
+        Foe f = Foe{.id = next_id, .kind = k, .pos = p, .hp = float(BREEDS[int(k)].hp), .beat = dice.next_range(0, 10), .wait = dice.next_range(0.3, 1.2)};
+        foes.push(f);
+        return f;
+    }
+
+    // --- one step ---------------------------------------------------------------------------------
+
+    void update(Input keys, float dt) {
+        news.clear();
+        if (dead || won) { guns.update(dt); theirs.update(dt); return; }
+        time += dt;
+        hero.update(keys.walk, dt);
+        for (player3d.Event e : hero.events) if (e.what == .Hurt) hurt(clamp((e.force - 12) * 4, 2, 40), "a fall", hero.pos);
+        vec3.Vec3[] near = [hero.pos];
+        for (Foe f : foes) if (f.state == .Awake && f.kind != .King && f.kind != .Barrel) near.push(f.pos);
+        place.update(dt, near);
+        procgen.Spot here = place.spot(hero.pos);
+        if (here != last && level.open(here.x, here.y)) { last = here; scent.update(here); }
+        eyes.look(last);
+
+        shoot(keys, dt);
+        guns.update(dt);
+        theirs.update(dt);
+        for (shooter3d.Impact i : guns.take_impacts()) landed(i);
+        for (shooter3d.Impact i : theirs.take_impacts()) if (i.target_id == 0) hurt(i.damage, "a spell", i.pos);
+        for (int i = 0; i < foes.len; i++) live(foes[i], dt);
+        foes = [f for f in foes if f.alive() || f.since < 0.6];
+        for (Lying l : lying) if (!l.gone && vec3.distance2(level_of(l.pos), level_of(hero.pos)) < 1.1) take(l);
+        lying = [l for l in lying if !l.gone];
+        if (floor < FLOORS && vec3.distance2(level_of(place.at(level.goal)), level_of(hero.pos)) < 1.0) {
+            if (key) enter(floor + 1);
+            else if (time - told > 3) { told = time; say(.Locked, hero.pos, 0, "The portal is dark. It needs the key of this floor."); }
+        }
+    }
+
+    void shoot(Input keys, float dt) {
+        int a = int(arm);
+        bool has = a == 0 || ammo[a] > 0;
+        if (keys.fire && !has) { say(.Empty, hero.pos); wield(best_arm()); }
+        vec3.Vec3 eye = hero.eye();
+        vec3.Vec3 dir = aim();
+        vec3.Vec3 from = keys.muzzle.length2() > 0 ? keys.muzzle : eye.along(dir, 0.4);
+        // Not from the other side of a wall that the weapon is held into
+        if (!place.sees(eye, from)) from = eye;
+        shooter3d.FireResult r = gun.trigger(guns, from, eye, dir, keys.fire && has, dt);
+        if (!r.fired) return;
+        if (a > 0) ammo[a]--;
+        say(.Shot, from, a);
+        for (Foe f : foes) if (f.state == .Asleep && scent.distance(place.spot(f.pos)) >= 0 && scent.distance(place.spot(f.pos)) < 8) wake(f);
+    }
+    vec3.Vec3 aim() { return vec3.of(-sin(hero.yaw) * cos(hero.pitch), sin(hero.pitch), -cos(hero.yaw) * cos(hero.pitch)); }
+
+    void wield(Arm a) {
+        if (a == arm || !arms[int(a)]) return;
+        arm = a;
+        float wait = max(gun.cooldown, 0.35);       // to draw it. Quick hands don't shoot faster
+        gun.equip(arm_now());
+        gun.cooldown = wait;
+    }
+    Arm best_arm() {
+        // the one with the fullest bag
+        int best = 0;
+        for (int a = 1; a < ARMS; a++) if (arms[a] && ammo[a] > 0 && (best == 0 || ammo[a] * MOST[best] > ammo[best] * MOST[a])) best = a;
+        return Arm(best);
+    }
+
+    shooter3d.Target[] targets() {
+        return [shooter3d.Target{.id = f.id, .pos = f.pos.along(vec3.up(), f.up()), .radius = f.breed().wide * 1.1, .height = f.breed().tall} for f in foes if f.alive()];
+    }
+    shooter3d.Target[] me() { return dead ? [] : [shooter3d.Target{.id = 0, .pos = hero.pos, .radius = 0.4, .height = 1.8}]; }
+
+    // --- blows ------------------------------------------------------------------------------------
+
+    void landed(shooter3d.Impact i) {
+        if (!i.is_splash && i.weapon == "fireball_tome") say(.Burst, i.pos.along(i.normal, 0.3), 2);
+        if (i.target_id < 0) return;
+        for (Foe f : foes) if (f.id == i.target_id && f.alive()) {
+            f.thrown = f.thrown.along(level_of(i.dir), i.knockback * (f.kind == .King ? 0.05 : f.kind == .Brute ? 0.25 : f.kind == .Barrel ? 0.0 : 0.6));
+            strike(f, i.damage, i.pos);
+            return;
+        }
+    }
+    void strike(Foe f, float damage, vec3.Vec3 at) {
+        f.hp -= damage;
+        if (f.kind != .King || f.beat - f.flashed > 0.5) { f.hurt = f.kind == .King ? 0.06 : 0.1; f.flashed = f.beat; }
+        wake(f);
+        if (f.hp > 0) { say(.Struck, at, int(damage)); return; }
+        f.state = .Dead;
+        f.since = 0;
+        if (f.kind == .Barrel) { burst(f); return; }
+        kills++;
+        say(.Killed, f.middle(), int(f.kind));
+        if (f.kind == .Slime) for (float s : [-0.5, 0.5]) { Foe d = add_at(.Drop, f.pos.along(vec3.of(s, 0, s * 0.5), 1)); d.state = .Awake; d.thrown = vec3.of(s * 9, 0, dice.next_range(-4, 4)); }
+        if (f.kind == .King) { for (Foe o : foes) if (o.alive()) { o.state = .Dead; o.since = 0; } lying.push(Lying{.what = .Crown, .pos = f.pos}); return; }
+        if (dice.next_float() < 0.4) {
+            vec3.Vec3 p = place.at(open_near(f.pos));       // ghosts may end in a wall
+            bool sick = hp < 50 && dice.next_float() < 0.5;
+            Thing what = sick ? Thing.Flask : dice.next_float() < 0.45 ? Thing.Ammo : Thing.Gold;
+            lying.push(Lying{.what = what, .n = what == .Gold ? dice.next_int(4, 15) : dice.next_int(1, imax(1, imin(floor, ARMS - 1))), .pos = level.open(place.spot(f.pos).x, place.spot(f.pos).y) ? f.pos : p});
+        }
+    }
+    procgen.Spot open_near(vec3.Vec3 p) {
+        procgen.Spot at = place.spot(p);
+        procgen.Spot best = last;
+        for (int y = at.y - 3; y <= at.y + 3; y++) for (int x = at.x - 3; x <= at.x + 3; x++) {
+            procgen.Spot s = procgen.Spot{x, y};
+            if (level.open(x, y) && s.away2(at) < best.away2(at)) best = s;
+        }
+        return best;
+    }
+    void burst(Foe f) {
+        vec3.Vec3 p = f.pos.along(vec3.up(), 0.5);
+        guns.fire_from(blast(), p, p, vec3.of(0, -1, 0));
+        say(.Burst, p);
+        float d = vec3.distance(hero.pos, f.pos);
+        if (d < 4 && place.sees(p, hero.eye())) hurt(45 * (1 - d / 5), "a barrel", p);
+    }
+    void hurt(float damage, string by, vec3.Vec3 from) {
+        if (dead || won) return;
+        damage *= [0.55, 1.0, 1.4][hard];
+        hp -= damage;
+        say(.Hurt, from, int(ceil(damage)));
+        if (hp > 0) return;
+        hp = 0;
+        dead = true;
+        killer = by;
+        say(.Died, hero.pos, 0, format("You were killed by {}.", by));
+    }
+
+    // --- the life of a monster --------------------------------------------------------------------
+
+    void wake(Foe f) {
+        if (f.state != .Asleep || f.kind == .Barrel) return;
+        f.state = .Awake;
+        f.since = 0;
+        say(.Woke, f.middle(), int(f.kind), f.kind == .King ? "The Ember King rises." : "");
+    }
+
+    void live(Foe f, float dt) {
+        f.since += dt;
+        f.beat += dt;
+        f.hurt = max(f.hurt - dt, 0);
+        f.wait = max(f.wait - dt, 0);
+        if (!f.alive() || f.kind == .Barrel) return;
+        Breed b = f.breed();
+        vec3.Vec3 to = level_of(hero.pos.sub(f.pos));
+        float far = to.length();
+        f.sight -= dt;
+        if (f.sight <= 0) { f.sight = 0.15; f.sees = far < 22 && place.sees(f.middle(), hero.eye()); }
+        if (f.state == .Asleep) { if (f.sees && far < (f.kind == .King ? 14.0 : 13.0)) wake(f); return; }
+
+        bool throws = f.kind == .Cultist || f.kind == .King && far > 5;
+        float reach = f.kind == .King ? (throws ? 30.0 : b.reach) : b.reach;
+        vec3.Vec3 walk = vec3.zero();
+        if (f.state == .Windup) {
+            if (f.since > (f.kind == .King || f.kind == .Brute ? 0.55 : 0.4)) { blow(f, throws, far); f.state = .Awake; f.wait = b.slow * dice.next_range(0.8, 1.3); }
+        } else if (f.sees && f.wait <= 0 && far < reach + b.wide + 0.4) {
+            f.state = .Windup;
+            f.since = 0;
+        } else if (f.kind == .Cultist && f.sees && far < 9) {
+            // keeps away, and to the side
+            float side = sin(f.beat * 0.7 + f.id) > 0 ? 1.0 : -1.0;
+            walk = to.normalized().scale(far < 5 ? -1.0 : 0.0).add(vec3.of(-to.z, 0, to.x).normalized().scale(side));
+        } else if (far > b.wide + 0.7) {
+            if (f.kind == .Ghost || f.sees) walk = to.normalized();
+            else { vec2.Vec2 w = scent.way(flat(f.pos), place.like.cell); walk = vec3.of(w.x, 0, w.y); }
+            if (f.kind == .Bat) walk = walk.add(vec3.of(-walk.z, 0, walk.x).scale(sin(f.beat * 3.1) * 0.8));
+        }
+        if (walk.length2() > 1) walk = walk.normalized();
+        walk = walk.scale(b.speed * (f.kind == .King && f.hp < b.hp * 0.4 ? 1.5 : 1.0));
+        // Not into each other
+        for (Foe o : foes) if (o != f && o.alive() && o.kind != .Barrel) {
+            vec3.Vec3 d = level_of(f.pos.sub(o.pos));
+            float gap = d.length();
+            float room = b.wide + o.breed().wide;
+            if (gap < room && gap > 0.001) walk = walk.along(d, (room - gap) * 5 / gap);
+        }
+        walk = walk.add(f.thrown);
+        f.thrown = f.thrown.scale(max(1 - 7 * dt, 0));
+        if (f.kind == .Ghost) { f.pos = f.pos.along(walk, dt); return; }
+        // It needs less room than it takes up, or it wouldn't fit through a door
+        f.pos = place.move(f.pos, walk, min(b.wide, 0.6), min(b.tall, 2.2), dt).pos;
+        if (f.kind == .King) call(f);
+    }
+
+    void blow(Foe f, bool throws, float far) {
+        Breed b = f.breed();
+        if (!throws) {
+            say(.Lunged, f.middle(), int(f.kind));
+            if (far < b.reach + b.wide + 0.9 && hero.pos.y < f.up() + b.tall) { hurt(b.damage * (f.kind == .King ? 1.6 : 1.0), b.name, f.pos); hero.push(hero.pos.sub(f.pos).normalized().scale(b.damage * 0.25)); }
+            return;
+        }
+        vec3.Vec3 from = f.middle().along(level_of(hero.pos.sub(f.pos)).normalized(), b.wide);
+        vec3.Vec3 at = hero.pos.along(vec3.up(), 1.1);
+        // The King throws ahead of who runs, and more and more of them
+        if (f.kind == .King) at = at.along(level_of(hero.vel), vec3.distance(from, at) / 13.0 * 0.6);
+        int half = f.kind == .King ? 1 + f.anger : 0;
+        for (int i = -half; i <= half; i++) theirs.fire(spell(f.kind), from, at.sub(from).normalized().rotated(vec3.up(), i * 0.17));
+        say(.Threw, from, int(f.kind));
+    }
+    void call(Foe king) {
+        if (king.hp > king.breed().hp * (0.7 - king.anger * 0.35)) return;
+        king.anger++;
+        say(.Called, king.middle(), 0, "The King calls his servants!");
+        for (procgen.Spot s : level.scatter(format("servants {}", king.anger), 4, 3 + hard, s => s.away(place.spot(hero.pos)) > 4)) {
+            Foe f = add(king.anger == 1 ? Kind.Imp : Kind.Ghoul, s);
+            f.state = .Awake;
+            say(.Burst, f.pos.along(vec3.up(), 0.6), 1);
+        }
+    }
+
+    // --- things -----------------------------------------------------------------------------------
+
+    void take(Lying l) {
+        string s = "";
+        switch (l.what) {
+            case .Potion, .Flask:
+                if (hp >= HP) return;
+                float by = l.what == .Potion ? 35.0 : 12.0;
+                hp = min(hp + by, HP);
+                s = format("+{} health", int(by));
+            case .Gold: gold += l.n; s = format("{} gold", l.n);
+            case .Key:  key = true; s = "The key! Now to the portal.";
+            case .Ammo:
+                if (ammo[l.n] >= MOST[l.n]) return;
+                ammo[l.n] = imin(ammo[l.n] + LOAD[l.n], MOST[l.n]);
+                s = format("{} for the {}", ["", "Ice", "Bolts", "Pages", "Sparks"][l.n], Arm(l.n).description);
+            case .Arms:
+                arms[l.n] = true;
+                ammo[l.n] = imin(ammo[l.n] + LOAD[l.n] * 2, MOST[l.n]);
+                s = format("{}!", Arm(l.n).description);
+                wield(Arm(l.n));
+            case .Crown: won = true; s = "The crown of Emberdeep is yours."; say(.Won, l.pos);
+        }
+        l.gone = true;
+        say(.Took, l.pos, int(l.what), s);
+    }
+
+    int score() { return gold * 5 + kills * 25 + (floor - 1) * 500 + (won ? 3000 + imax(1800 - int(time), 0) * 2 : 0); }
+    Saved saved() { return Saved{.seed = seed, .floor = floor, .hard = hard, .hp = hp, .arms = arms, .ammo = ammo, .arm = int(arm), .gold = gold, .kills = kills, .time = time}; }
+    void restore(Saved s) {
+        seed = s.seed; hard = s.hard; hp = s.hp; arm = Arm(s.arm); gold = s.gold; kills = s.kills; time = s.time;
+        arms = [a for a in s.arms];
+        ammo = [a for a in s.ammo];
+        dead = false; won = false;
+        enter(s.floor);
+    }
+    Foe king() { for (Foe f : foes) if (f.kind == .King && f.alive() && f.state != .Asleep) return f; return null; }
+}
+
+vec3.Vec3 level_of(vec3.Vec3 v) { return vec3.of(v.x, 0, v.z); }
+vec2.Vec2 flat(vec3.Vec3 v) { return vec2.of(v.x, v.z); }
+
+player3d.Walking walking() {
+    return player3d.first_person() with { speed = 5.4, sprint = 1.45, stamina = 0, jumps = 1, jump = 6.4, wall_run = 0, climb = 0, prone = 0, radius = 0.38, step = 0, slide = 8.5, dash = 15, dash_wait = 1.4 };
+}
+
+procgen.Map map_of(int floor, int seed) {
+    switch (floor) {
+        case 1: return pillars(procgen.rooms(32, 26, seed, procgen.dungeon() with { least = 4, most = 8 }));
+        case 2: return pillars(procgen.rooms(38, 30, seed));
+        case 3: return procgen.mines(36, 28, seed);
+        case 4: return procgen.caves(38, 30, seed);
+        case 5: return pillars(procgen.rooms(42, 32, seed, procgen.dungeon() with { most = 13, loops = 0.4 }));
+    }
+    // The King's hall: a way in, and a room with two rows of pillars
+    procgen.Map m = procgen.blank(23, 29, seed);
+    for (int y = 2; y < 20; y++) for (int x = 2; x < 21; x++) m.set(x, y, procgen.FLOOR);
+    for (int y = 21; y < 27; y++) for (int x = 10; x < 13; x++) m.set(x, y, procgen.FLOOR);
+    m.set(11, 20, procgen.DOOR);
+    for (int y = 5; y < 18; y += 4) for (int x : [6, 9, 13, 16]) m.set(x, y, 'I');
+    m.start = procgen.Spot{11, 25};
+    m.goal = procgen.Spot{11, 5};
+    return m;
+}
+// In the larger rooms
+procgen.Map pillars(procgen.Map m) {
+    for (procgen.Room r : m.places) {
+        if (r.w < 7 || r.h < 7) continue;
+        for (procgen.Spot s : [procgen.Spot{r.x + 2, r.y + 2}, procgen.Spot{r.x + r.w - 3, r.y + 2}, procgen.Spot{r.x + 2, r.y + r.h - 3}, procgen.Spot{r.x + r.w - 3, r.y + r.h - 3}])
+            if (s != m.start && s != m.goal) m.set(s.x, s.y, 'I');
+    }
+    return m;
+}
+
+Game game(int seed, int hard = 1) {
+    Game g = Game{.seed = seed, .hard = hard, .hp = HP, .arms = [true, false, false, false, false], .ammo = [0, 0, 0, 0, 0], .news = [], .told = -9};
+    g.enter(1);
+    return g;
+}
+
+// --- tests ------------------------------------------------------------------------------------
+
+// A player who isn't very good: turns no faster than people do, and misses a little
+class Bot {
+    nav.Flow way;
+    procgen.Spot goal;
+    int floor;
+    float side;
+    float age;
+    float chose;                // when it last took another weapon
+
+    Input think(Game g, float dt) {
+        age += dt;
+        Input i = Input{};
+        // whom to shoot at
+        Foe mark = null;
+        for (Foe f : g.foes) if (f.alive() && f.kind != .Barrel && f.state != .Asleep && f.sees && (mark == null || vec3.distance(f.pos, g.hero.pos) < vec3.distance(mark.pos, g.hero.pos))) mark = f;
+        // where to
+        procgen.Spot here = g.place.spot(g.hero.pos);
+        Lying want = null;
+        for (Lying l : g.lying) {
+            if (l.what == .Potion && g.hp > 65 || l.what == .Flask && g.hp >= 95 || l.what == .Ammo && g.ammo[l.n] >= MOST[l.n]) continue;
+            float d = cost(l, g);
+            if (want == null || d < cost(want, g)) want = l;
+        }
+        procgen.Spot to = want == null ? g.level.goal : g.place.spot(want.pos);
+        if (way == null || floor != g.floor) { way = g.ground.flow(to); goal = to; floor = g.floor; }
+        else if (to != goal) { goal = to; way.update(to); }
+        vec2.Vec2 w = way.way(flat(g.hero.pos), g.place.like.cell);
+        vec3.Vec3 go = vec3.of(w.x, 0, w.y);
+        if (here == to) go = level_of((want == null ? g.place.at(to) : want.pos).sub(g.hero.pos)).normalized();
+        vec3.Vec3 look = go;
+        if (mark != null) {
+            look = mark.middle().sub(g.hero.eye());
+            float d = look.length();
+            if (int(age / 1.3) % 2 == 0) side = 1; else side = -1;
+            vec3.Vec3 l = level_of(look).normalized();
+            go = vec3.of(-l.z, 0, l.x).scale(side).along(l, d < 6 ? -0.8 : mark.kind == .King ? 0.0 : 0.3);
+            Arm a = g.best_arm();
+            if (a == .Tome && d < 5) a = g.arms[1] && g.ammo[1] > 0 ? Arm.Frost : Arm.Staff;
+            if (a == .Storm && d > 14) a = .Staff;
+            if (chose == 0 || age - chose > 2.5 || g.arm != .Staff && g.ammo[int(g.arm)] == 0) { chose = age; g.wield(a); }
+        }
+        float yaw = player3d.yaw_of(look);
+        float off = wrap(yaw - g.hero.yaw, -PI, PI);
+        g.hero.yaw = wrap(g.hero.yaw + clamp(off, -5 * dt, 5 * dt), -PI, PI);
+        g.hero.pitch = mark == null ? 0.0 : atan2(look.y, level_of(look).length()) + sin(age * 2.7) * 0.03;
+        i.fire = mark != null && abs(off) < 0.12;
+        vec3.Vec3 ahead = vec3.of(-sin(g.hero.yaw), 0, -cos(g.hero.yaw));
+        i.walk = player3d.Walk{.ahead = go.dot(ahead), .right = go.dot(player3d.right_of(g.hero.yaw))};
+        return i;
+    }
+    float cost(Lying l, Game g) { return float(g.scent.distance(g.place.spot(l.pos))) + (l.what == .Key ? 30.0 : l.what == .Gold ? 8.0 : l.what == .Arms ? -20.0 : 0.0); }
+}
+
+const bool TELL = false;        // prints how it goes
+
+test "all floors can be reached and have what they need" {
+    for (int seed = 1; seed < 9; seed++) {
+        Game g = game(seed);
+        for (int f = 1; f <= FLOORS; f++) {
+            if (f > 1) g.enter(f);
+            nav.Flow way = g.ground.flow(g.level.start);
+            assert(way.distance(g.level.goal) > 8, format("seed {}, floor {}: the portal is {} away", seed, f, way.distance(g.level.goal)));
+            for (Lying l : g.lying) assert(way.distance(g.place.spot(l.pos)) >= 0, "out of reach");
+            for (Foe m : g.foes) assert(way.distance(g.place.spot(m.pos)) >= 0, "nobody can get there");
+            int keys = 0;
+            for (Lying l : g.lying) if (l.what == .Key) { keys++; assert(g.place.spot(l.pos) != g.level.goal && way.distance(g.place.spot(l.pos)) > 5); }
+            assert(keys == (f < FLOORS ? 1 : 0) && g.foes.len >= (f < FLOORS ? 8 : 1), format("floor {}: {} foes", f, g.foes.len));
+            assert(g.place.lamps.len >= 5, format("floor {}: {} lamps", f, g.place.lamps.len));
+        }
+    }
+}
+
+test "the portal wants the key, and weapons change hands" {
+    Game g = game(3);
+    g.foes = [];
+    g.hero.put(g.place.at(g.level.goal));
+    g.update(Input{}, 0.02);
+    assert(g.floor == 1 && g.news.len > 0 && g.news[g.news.len - 1].what == .Locked);
+    g.key = true;
+    g.update(Input{}, 0.02);
+    assert(g.floor == 2 && !g.key);
+    g.lying.push(Lying{.what = .Arms, .n = 3, .pos = g.hero.pos});
+    g.update(Input{}, 0.02);
+    assert(g.arm == .Tome && g.ammo[3] == 16 && g.gun.weapon.name == "fireball_tome");
+    g.foes = [];
+    g.update(Input{.fire = true}, 0.02);
+    assert(g.ammo[3] == 16, "it isn't drawn yet");
+    for (int i = 0; i < 20; i++) g.update(Input{.fire = i > 17}, 0.02);
+    assert(g.ammo[3] == 15);
+    Game h = Game{.news = []};
+    h.restore(g.saved());
+    assert(h.floor == 2 && h.arm == .Tome && h.ammo[3] == 15 && h.level.rows()[4] == g.level.rows()[4]);
+}
+
+test "barrels take their neighbours along" {
+    Game g = game(4);
+    g.foes = [];
+    g.hero.put(g.place.at(g.level.start));
+    vec3.Vec3 p = g.place.at(g.level.goal);
+    Foe a = g.add_at(.Barrel, p);
+    Foe b = g.add_at(.Imp, p.along(vec3.right(), 1.2));
+    g.strike(a, 50, a.pos);
+    for (int i = 0; i < 5; i++) g.update(Input{}, 0.02);
+    assert(!a.alive() && !b.alive() && g.kills == 1);
+}
+
+test "a computer player gets to the end" {
+    Game g = game(1, 0);
+    Bot b = Bot{};
+    float dt = 1.0 / 30.0;
+    float since = 0;
+    int at = 1;
+    while (!g.dead && !g.won && g.time - since < 300) {
+        if (g.floor != at) { at = g.floor; since = g.time; }
+        g.update(b.think(g, dt), dt);
+        procgen.Spot s = g.place.spot(g.hero.pos);
+        assert(g.level.open(s.x, s.y), "in a wall");
+    }
+    if (TELL) print(format("floor {}, {:.0f} s, {} kills, {} gold, ammo {}", g.floor, g.time, g.kills, g.gold, g.ammo));
+    assert(g.won, format("{} on floor {}", g.dead ? "killed by " + g.killer : "stuck", g.floor));
+}

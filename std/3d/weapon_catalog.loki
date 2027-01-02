@@ -1,0 +1,80 @@
+// std:3d/weapon_catalog - ordered weapon roster: categories, variants, keyboard slots and ranked damage.
+//
+// Slot 1 is 20 damage, slots 2-8 rise by 10 through 90, slot 9 is 100, and slot 0 is 200.
+// This module contains no shooting or rendering behavior.
+
+struct Entry {
+    string name;
+    string category;
+    int variant;
+    int slot;
+    float damage;
+}
+
+Entry[] entries() {
+    return [
+        Entry{"sling","Ancient",0,0,20}, Entry{"crossbow","Ancient",0,1,30},
+        Entry{"bow","Ancient",0,2,40}, Entry{"spear","Ancient",0,3,50},
+        Entry{"javelin","Ancient",0,4,60}, Entry{"throwing_axe","Ancient",0,5,70},
+        Entry{"boomerang","Ancient",0,6,80}, Entry{"blowgun","Ancient",0,7,90},
+        Entry{"flintlock","Ancient",0,8,100}, Entry{"war_hammer","Ancient",0,9,200},
+        Entry{"bullet","Modern",0,0,20}, Entry{"shotgun","Modern",0,1,30},
+        Entry{"minigun","Modern",0,2,40}, Entry{"revolver","Modern",0,3,50},
+        Entry{"flak_cannon","Modern",0,4,60}, Entry{"sniper","Modern",0,5,70},
+        Entry{"nailgun","Modern",0,6,80}, Entry{"pistol","Modern",0,7,90},
+        Entry{"assault_rifle","Modern",0,8,100}, Entry{"grenade_launcher","Modern",0,9,200},
+        Entry{"laser_bolt","Sci-Fi",0,0,20}, Entry{"laser_beam","Sci-Fi",0,1,30},
+        Entry{"lightning_gun","Sci-Fi",0,2,40}, Entry{"railgun","Sci-Fi",0,3,50},
+        Entry{"rocket","Sci-Fi",0,4,60}, Entry{"plasma","Sci-Fi",0,5,70},
+        Entry{"goo","Sci-Fi",0,6,80}, Entry{"flamethrower","Sci-Fi",0,7,90},
+        Entry{"cryo_beam","Sci-Fi",0,8,100}, Entry{"bfg","Sci-Fi",0,9,200},
+        Entry{"sonic_cannon","Sci-Fi",1,0,20}, Entry{"cluster_mortar","Sci-Fi",1,1,30},
+        Entry{"homing_missile","Sci-Fi",1,2,40}, Entry{"needler","Sci-Fi",1,3,50},
+        Entry{"shock_rifle","Sci-Fi",1,4,60}, Entry{"shock_orb","Sci-Fi",1,5,70},
+        Entry{"gauss_cannon","Sci-Fi",1,6,80}, Entry{"pulse_rifle","Sci-Fi",1,7,90},
+        Entry{"ion_cannon","Sci-Fi",1,8,100}, Entry{"disruptor","Sci-Fi",1,9,200},
+        Entry{"arcane_staff","Fantasy",0,0,20}, Entry{"fireball_tome","Fantasy",0,1,30},
+        Entry{"wand","Fantasy",0,2,40}, Entry{"frost_staff","Fantasy",0,3,50},
+        Entry{"phoenix_tome","Fantasy",0,4,60}, Entry{"holy_relic","Fantasy",0,5,70},
+        Entry{"soul_siphon","Fantasy",0,6,80}, Entry{"rune_cannon","Fantasy",0,7,90},
+        Entry{"eldritch_bolt","Fantasy",0,8,100}, Entry{"dragon_staff","Fantasy",0,9,200},
+    ];
+}
+
+bool has(string name) {
+    for (Entry e : entries()) if (e.name == name) return true;
+    return false;
+}
+
+string category_of(string name) {
+    for (Entry e : entries()) if (e.name == name) return e.category;
+    return "Sci-Fi";
+}
+
+int variant_of(string name) {
+    for (Entry e : entries()) if (e.name == name) return e.variant;
+    return 0;
+}
+
+int slot_of(string name) {
+    for (Entry e : entries()) if (e.name == name) return e.slot;
+    return 0;
+}
+
+float damage_of(string name) {
+    for (Entry e : entries()) if (e.name == name) return e.damage;
+    return 20.0;
+}
+
+string[] names(string category = "All", int variant = 0) {
+    string[] result = [];
+    for (Entry e : entries()) {
+        if (category != "All" && e.category != category) continue;
+        if (category == "Sci-Fi" && e.variant != variant) continue;
+        result.push(e.name);
+    }
+    if (category == "All") return result;
+    string[] ordered = make(string[], 10);
+    for (string name : result) ordered[slot_of(name)] = name;
+    return ordered;
+}

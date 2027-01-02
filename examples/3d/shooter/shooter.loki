@@ -45,6 +45,8 @@ shooter3d.Renderer gfx;
 shooter3d.Audio    sfx;
 shooter3d.Gun      active_gun;
 shooter3d.Weapon[] arsenal;
+shooter3d.WeaponCategory category = .Ancient;
+int category_variant = 0;
 weapons.ViewModel  vm;
 weapons.Renderer   vm_gfx;
 weapons.Pose       vm_pose;
@@ -53,7 +55,33 @@ int                weapon_idx = 0;
 int   kills = 0;
 float clock = 0.0;
 bool  mouse_locked = false;
-string status_msg = "LMB/F fire | RMB/V zoom ADS | MMB/Q alt-fire switch | H hand | R reload | [ ] weapons";
+string status_msg = "LMB/F fire | RMB/V zoom ADS | MMB/Q alt-fire switch | H hand | R reload | [ ] weapons | C category | G variant";
+
+void cycle_category() {
+    shooter3d.WeaponCategory[] all = shooter3d.category_names();
+    int next = 0;
+    for (int i, shooter3d.WeaponCategory one : all) if (one == category) { next = (i + 1) % all.len; break; }
+    category = all[next];
+    category_variant = 0;
+    arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names(category, category_variant)];
+    weapon_idx = 0;
+    active_gun.equip(arsenal[0]);
+    vm.switch_to(weapons.for_weapon(active_gun.weapon));
+    status_msg = "Category: " + shooter3d.category_name(category);
+}
+
+void cycle_variant() {
+    if (category != .SciFi) {
+        status_msg = "This category has variant A only";
+        return;
+    }
+    category_variant = 1 - category_variant;
+    arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names(category, category_variant)];
+    weapon_idx = 0;
+    active_gun.equip(arsenal[0]);
+    vm.switch_to(weapons.for_weapon(active_gun.weapon));
+    status_msg = "Sci-Fi variant " + (category_variant == 0 ? "A" : "B");
+}
 
 void equip_index(int idx) {
     int next = (idx + arsenal.len) % arsenal.len;
@@ -112,13 +140,8 @@ bool! init() {
     rig  = camera3d.rig();
     rig.shake_size = 0.35;
 
-    // All presets, and one of our own
-    arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names()];
-    arsenal.push(shooter3d.plasma() with {
-        name = "tri_bounce_plasma",
-        pellets = 3, spread_deg = 4.2, bounces = 3, bounce_damp = 0.88,
-        color_core = 0xFFF0FF, color_outer = 0xFF22D8, fire_rate = 3.2,
-    });
+    // The first numbered slot page, then C category / G variant.
+    arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names(category, category_variant)];
     guns = shooter3d.system(shooter3d.on_solid(range.arena), 42, range.targets);
     gfx  = shooter3d.renderer();
     active_gun = shooter3d.gun(arsenal[0]);
@@ -166,6 +189,10 @@ bool frame(float dt) {
             case .H:
                 vm.cycle_hand();
                 status_msg = "Weapon orientation: " + vm.hand.name;
+            case .C:
+                cycle_category();
+            case .G:
+                cycle_variant();
             case .R:
                 bool was_rel = active_gun.reloading;
                 active_gun.start_reload();
@@ -280,8 +307,9 @@ void hud(float fov) {
     string zoom = vm_pose.ads > 0.1 ? format("  |  ADS {:.0f}deg", fov) : "";
     set_color(10, 14, 22, 195);
     fill_rect(14, 12, 880, 74);
-    letters.draw(format("[{}/{}] {}{}  |  Hand: {}  |  Ammo: {}{}  |  Kills: {}",
-                        weapon_idx + 1, arsenal.len, g.weapon.name, mode, vm.hand.name, ammo, zoom, kills), 24, 20, 0xF0F8FF);
+    string variant = category == .SciFi ? format(" {}", category_variant == 0 ? "A" : "B") : "";
+    letters.draw(format("[{}/{}] {}{}  |  {}{}  |  Hand: {}  |  Ammo: {}{}  |  Kills: {}",
+                        weapon_idx + 1, arsenal.len, g.weapon.name, mode, shooter3d.category_name(category), variant, vm.hand.name, ammo, zoom, kills), 24, 20, 0xF0F8FF);
     letters.draw(format("Active: {} projectiles, {} traces  |  Shots: {}  Hits: {}",
                         guns.projectiles.len, guns.traces.len, guns.shots_fired, guns.hits_recorded), 24, 40, 0xA8E4B0);
     letters.draw(status_msg, 24, 60, 0xAAD0F5);

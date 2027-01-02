@@ -3,11 +3,69 @@ import "loki:audio";
 import "loki:csg";
 import "std:audio/mixer";
 import "std:3d/shooter3d";
+import "std:3d/weapons";
+import "std:3d/weapon_models";
 import "std:vec3";
 
-test "shooter3d: all 27 built-in presets" {
+test "shooter3d: every catalog weapon resolves to its own named model" {
     string[] names = shooter3d.preset_names();
-    assert(names.len == 27);
+    assert(names.len == 50);
+    for (int i, string name : names) {
+        shooter3d.Weapon w = shooter3d.preset(name);
+        weapons.ModelSpec model = weapons.for_weapon(w);
+        assert(model.name == name, "model mismatch for " + name);
+        assert(model.parts.len > 0 || model.custom_draw != null, "model has no geometry for " + name);
+        assert(weapon_models.has_named_model(name), "missing named model registry entry for " + name);
+    }
+    assert(weapons.for_weapon(shooter3d.preset("war_hammer")).parts.len == 3);
+}
+
+test "shooter3d: weapons have categories and filtered preset lists" {
+    assert(shooter3d.category_of("bow") == .Ancient);
+    assert(shooter3d.category_of("sniper") == .Modern);
+    assert(shooter3d.category_of("railgun") == .SciFi);
+    assert(shooter3d.category_of("arcane_staff") == .Fantasy);
+
+    string[] ancient = shooter3d.preset_names(.Ancient, 0);
+    string[] modern = shooter3d.preset_names(.Modern, 0);
+    string[] sci_a = shooter3d.preset_names(.SciFi, 0);
+    string[] sci_b = shooter3d.preset_names(.SciFi, 1);
+    string[] fantasy = shooter3d.preset_names(.Fantasy, 0);
+    assert(ancient.len == 10);
+    assert(modern.len == 10);
+    assert(sci_a.len == 10);
+    assert(sci_b.len == 10);
+    assert(fantasy.len == 10);
+
+    assert(ancient[0] == "sling");
+    assert(ancient[1] == "crossbow");
+    assert(ancient[9] == "war_hammer");
+    assert(modern[3] == "revolver");
+    assert(modern[9] == "grenade_launcher");
+    assert(sci_a[0] == "laser_bolt");
+    assert(sci_a[3] == "railgun");
+    assert(sci_b[9] == "disruptor");
+
+    assert(shooter3d.preset("sling").damage == 20.0);
+    assert(shooter3d.preset("flintlock").damage == 100.0);
+    assert(shooter3d.preset("war_hammer").damage == 200.0);
+    assert(shooter3d.preset("disruptor").damage == 200.0);
+    assert(shooter3d.preset("dragon_staff").damage == 200.0);
+}
+
+test "shooter3d: sniper ADS hides its physical scope and barrel" {
+    shooter3d.Weapon sniper = shooter3d.sniper();
+    weapons.ModelSpec model = weapons.for_weapon(sniper);
+    assert(model.name == "sniper");
+    assert(model.parts.len == 7);
+    for (int i, weapons.Part part : model.parts) {
+        assert(part.hide_when_aimed);
+    }
+}
+
+test "shooter3d: all built-in presets" {
+    string[] names = shooter3d.preset_names();
+    assert(names.len == 50);
     for (int i = 0; i < names.len; i++) {
         shooter3d.Weapon w = shooter3d.preset(names[i]);
         assert(w.name == names[i]);
@@ -23,6 +81,7 @@ test "shooter3d: all 27 built-in presets" {
     assert(shooter3d.rocket().splash_radius > 4.0 && shooter3d.rocket().visual == .Rocket);
     assert(shooter3d.plasma().visual == .Sphere);
     assert(shooter3d.goo().stick_time > 0.0 && shooter3d.goo().visual == .Glob);
+    assert(shooter3d.bow().mode == .Projectile && shooter3d.bow().charge_time > 0.0);
 }
 
 test "shooter3d: hitscan, shotgun spread, and railgun piercing" {
@@ -211,6 +270,26 @@ test "shooter3d: homing missile steers toward off-axis target" {
         }
     }
     assert(hit_target);
+}
+
+test "shooter3d: bow hold-to-charge scales arrow power" {
+    shooter3d.System sys = shooter3d.system(shooter3d.on_plane(0.0), 41);
+    shooter3d.Gun low = shooter3d.gun(shooter3d.bow());
+    assert(!low.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, 0.08).fired);
+    assert(low.charging && low.charge > 0.05);
+    assert(low.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), false, 0.02).fired);
+    assert(sys.projectiles.len == 1);
+    float low_damage = sys.projectiles[0].weapon.damage;
+    float low_speed = sys.projectiles[0].vel.length();
+
+    sys.clear();
+    shooter3d.Gun full = shooter3d.gun(shooter3d.bow());
+    assert(!full.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), true, 1.2).fired);
+    assert(full.charge == 1.0);
+    assert(full.trigger(sys, vec3.zero(), vec3.zero(), vec3.forward(), false, 0.02).fired);
+    assert(sys.projectiles.len == 1);
+    assert(sys.projectiles[0].weapon.damage > low_damage);
+    assert(sys.projectiles[0].vel.length() > low_speed);
 }
 
 test "shooter3d: gauss_cannon hold-to-charge and shock_rifle combo detonation" {
