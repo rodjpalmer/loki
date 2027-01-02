@@ -13,7 +13,7 @@
 import "loki:math";
 import "prefabs";
 import "biomes";
-import "std:life/biome";
+import "std:demo/biome";
 import "country";
 
 const int   GRID      = 7;      // 7x7 chunks = 448x448 world units visible

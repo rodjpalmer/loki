@@ -12,7 +12,7 @@
 //   - Four made-up worlds (G): Old School, Natural, Industrial and Cyberpunk, all painted by
 //     std:art/shiny: about thirty materials and no image files (see look.loki)
 //   - Random biomes (B): land, water, plants, animals, weather and a village from three numbers
-//     (std:life/biome). K copies the code of one, L goes to the code in the clipboard
+//     (std:demo/biome). K copies the code of one, L goes to the code in the clipboard
 //   - or any of the 33 sub-categories of std:art/shiny ([ ], PageUp and PageDown for the
 //     main ones), each on a land that suits it, with every one of its textures
 //   - Grass, beaches and snow that blend over the rock; pines, factories & towers. In the
@@ -76,7 +76,7 @@ import "travel";
 import "biomes";
 import "growth";
 import "wildlife";
-import "std:life/biome";
+import "std:demo/biome";
 import "sdl:desktop";
 import "sdl:input";
 

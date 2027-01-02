@@ -4,7 +4,7 @@
 
 import "loki:csg";
 import "loki:math";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/building_genes";
 import "std:life/flora_genes";
 import "std:life/foliage";

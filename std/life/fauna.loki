@@ -27,7 +27,6 @@ enum EarStyle { None, Pointed, Rounded, Long, Floppy, Giant, Tufted, Fin }
 enum DorsalCrest { None, Spikes, Sail, Plates, Frill, Mane, Dragon, Wings }
 enum TailTip { None, Club, Spikes, Fan, Stinger, Forked }
 enum Behavior { Graze, Wander, Flock, Swim, Perch, Flee }
-enum Habitat { Forest, Grassland, Water, Wetland, Mountain, Desert, Urban, Sky }
 enum SurfaceKind { Fur, Feathers, FishScales, ReptileSkin, Chitin, Wool }
 
 // Matching std:art/shiny normal-map recipe (use with textures.maps + g3d.mapped(null, maps.normal)).
@@ -82,13 +81,13 @@ texture.Recipe coat(Spec spec) {
 // A picture can only darken the mesh: it gets so much brighter where markings are lighter than the rest
 float coat_scale(Spec s) {
     float k = 1.0;
-    for (color.Color c : s.pattern == Pattern.Calico ? [s.secondary, s.belly] : [s.secondary]) {
+    for (color.RGB c : s.pattern == Pattern.Calico ? [s.secondary, s.belly] : [s.secondary]) {
         k = max(k, max(c.r / max(s.primary.r, 0.05), max(c.g / max(s.primary.g, 0.05), c.b / max(s.primary.b, 0.05))));
     }
     return s.pattern == Pattern.Solid || s.pattern == Pattern.Dorsal || s.pattern == Pattern.Points ? 1.0 : k;
 }
-int paint_over(color.Color c, color.Color under, float k) {
-    return color.Color{ c.r / max(under.r, 0.05) / k, c.g / max(under.g, 0.05) / k, c.b / max(under.b, 0.05) / k }.packed();
+int paint_over(color.RGB c, color.RGB under, float k) {
+    return color.RGB{ c.r / max(under.r, 0.05) / k, c.g / max(under.g, 0.05) / k, c.b / max(under.b, 0.05) / k }.packed();
 }
 
 // Lays the picture of coat() around a body: u from head to tail, v from the back down both sides, so that its two
@@ -202,11 +201,11 @@ class Spec {
     int spine_segments;
 
     // Palette & surface
-    color.Color primary;
-    color.Color secondary;
-    color.Color belly;
-    color.Color accent;
-    color.Color eye_color;
+    color.RGB primary;
+    color.RGB secondary;
+    color.RGB belly;
+    color.RGB accent;
+    color.RGB eye_color;
     Pattern pattern;
     float pattern_scale;    // <= 0 defaults to 1.0
     float pattern_contrast; // <= 0 defaults to 1.0
@@ -258,7 +257,7 @@ void apply_pattern_overlay(MeshData m, Spec spec) {
 
         float top_w = clamp(ny * 0.5 + 0.5, 0.0, 1.0);
         float mix_w = 0.0;
-        color.Color target = spec.secondary;
+        color.RGB target = spec.secondary;
 
         match (spec.pattern) {
             case Pattern.Striped:
@@ -305,7 +304,7 @@ class MeshBuilder {
     int[] inds;
     int vcount;
 
-    int vert(vec3.Vec3 p, vec3.Vec3 n, float u, float v, color.Color c) {
+    int vert(vec3.Vec3 p, vec3.Vec3 n, float u, float v, color.RGB c) {
         vec3.Vec3 nn = n.length2() < 1e-10 ? vec3.of(0, 1, 0) : n.normalized();
         int idx = vcount;
         verts.push(p.x); verts.push(p.y); verts.push(p.z);
@@ -326,7 +325,7 @@ class MeshBuilder {
         return MeshData{.vertices = verts, .indices = inds, .vertex_count = vcount, .triangle_count = inds.len / 3};
     }
 
-    void add_ellipsoid(vec3.Vec3 center, float rx, float ry, float rz, int segs, int rings, color.Color col) {
+    void add_ellipsoid(vec3.Vec3 center, float rx, float ry, float rz, int segs, int rings, color.RGB col) {
         int s = segs > 4 ? segs : 4;
         int rg = rings > 3 ? rings : 3;
         int base = vcount;
@@ -380,7 +379,7 @@ class MeshBuilder {
                 float y = y_off + py + sin((1.0 - ct) * PI) * camber * 0.5;
                 vec3.Vec3 p = vec3.of(x, y, z);
                 vec3.Vec3 norm = vec3.of(0, st >= 0.0 ? 1.0 : -1.0, (ct - 0.5) * -0.35).normalized();
-                color.Color c = spec.primary.mix(spec.secondary, clamp(u * 0.72 + (1.0 - ct) * 0.4, 0.0, 1.0));
+                color.RGB c = spec.primary.mix(spec.secondary, clamp(u * 0.72 + (1.0 - ct) * 0.4, 0.0, 1.0));
                 if (st < -0.2) c = c.mix(spec.belly, 0.5);
                 vert(p, norm, u * 1.6, t * 1.2, c);
             }
@@ -404,7 +403,7 @@ class MeshBuilder {
         }
     }
 
-    void add_fin_blade(vec3.Vec3 base_p, vec3.Vec3 dir, vec3.Vec3 normal_hint, float length, float width, float thickness, color.Color c_base, color.Color c_tip) {
+    void add_fin_blade(vec3.Vec3 base_p, vec3.Vec3 dir, vec3.Vec3 normal_hint, float length, float width, float thickness, color.RGB c_base, color.RGB c_tip) {
         vec3.Vec3 d = dir.normalized();
         vec3.Vec3 n = normal_hint.reject(d);
         if (n.length2() < 1e-8) n = vec3.of(1, 0, 0).reject(d);
@@ -415,7 +414,7 @@ class MeshBuilder {
         vec3.Vec3 p_mid_l = base_p.along(d, length * 0.48).along(n, thickness * 0.5);
         vec3.Vec3 p_mid_r = base_p.along(d, length * 0.48).along(n, -thickness * 0.5);
         vec3.Vec3 p_tip = base_p.along(d, length).along(w, width * 0.18);
-        color.Color cm = c_base.mix(c_tip, 0.45);
+        color.RGB cm = c_base.mix(c_tip, 0.45);
 
         int a = vert(p_front, n.along(w, -0.4), 0, 0, c_base);
         int b = vert(p_back, n.along(w, 0.4), 1, 0, c_base);
@@ -431,7 +430,7 @@ class MeshBuilder {
         tri(a2, m2, b2); tri(a2, t2, m2); tri(m2, t2, b2);
     }
 
-    void add_loft(vec3.Vec3[] centers, float[] rxs, float[] rys, int radial_segs, color.Color col) {
+    void add_loft(vec3.Vec3[] centers, float[] rxs, float[] rys, int radial_segs, color.RGB col) {
         int n = centers.len;
         if (n < 2) return;
         int s = radial_segs > 4 ? radial_segs : 4;
@@ -493,7 +492,7 @@ Part make_eyes_part(int bone, vec3.Vec3 local_r, float radius, Spec spec) {
     mb.add_ellipsoid(local_r, radius, radius, radius, seg, rng, spec.eye_color);
     mb.add_ellipsoid(vec3.of(-local_r.x, local_r.y, local_r.z), radius, radius, radius, seg, rng, spec.eye_color);
     if (spec.lod <= 1) {
-        color.Color pupil = color.rgb(14, 14, 18);
+        color.RGB pupil = color.rgb(14, 14, 18);
         float pr = radius * 0.56;
         mb.add_ellipsoid(local_r.along(vec3.of(0.18, 0.0, -0.82), radius * 0.58), pr, pr, pr, 6, 4, pupil);
         mb.add_ellipsoid(vec3.of(-local_r.x, local_r.y, local_r.z).along(vec3.of(-0.18, 0.0, -0.82), radius * 0.58), pr, pr, pr, 6, 4, pupil);
@@ -1985,22 +1984,8 @@ Animal from_name(string name, int seed = 1, int lod = 0) {
 }
 
 // ---------------------------------------------------------------------------
-// Habitat spawning & Taxonomy mapping
+// Taxonomy mapping
 // ---------------------------------------------------------------------------
-
-Spec[] habitat_species(Habitat h, int seed = 1, int lod = 0) {
-    match (h) {
-        case Habitat.Forest:    return [deer_spec(seed, lod), wolf_spec(seed + 1, lod), fox_spec(seed + 2, lod), bear_spec(seed + 3, lod), boar_spec(seed + 4, lod), robin_spec(seed + 5, lod), beetle_spec(seed + 6, lod)];
-        case Habitat.Grassland: return [cow_spec(seed, lod), sheep_spec(seed + 1, lod), horse_spec(seed + 2, lod), deer_spec(seed + 3, lod), fox_spec(seed + 4, lod), eagle_spec(seed + 5, lod), ant_spec(seed + 6, lod)];
-        case Habitat.Water:     return [shark_spec(seed, lod), trout_spec(seed + 1, lod), koi_spec(seed + 2, lod)];
-        case Habitat.Wetland:   return [crocodile_spec(seed, lod), trout_spec(seed + 1, lod), snake_spec(seed + 2, lod), duck_spec(seed + 3, lod)];
-        case Habitat.Mountain:  return [chamois_spec(seed, lod), ibex_spec(seed + 1, lod), goat_spec(seed + 2, lod), eagle_spec(seed + 3, lod), wolf_spec(seed + 4, lod), bear_spec(seed + 5, lod)];
-        case Habitat.Desert:    return [lizard_spec(seed, lod), snake_spec(seed + 1, lod), spider_spec(seed + 2, lod), beetle_spec(seed + 3, lod)];
-        case Habitat.Urban:     return [crow_spec(seed, lod), robin_spec(seed + 1, lod), fox_spec(seed + 2, lod), ant_spec(seed + 3, lod), spider_spec(seed + 4, lod)];
-        case Habitat.Sky:       return [eagle_spec(seed, lod), crow_spec(seed + 1, lod), robin_spec(seed + 2, lod), gull_spec(seed + 3, lod)];
-    }
-    return [fox_spec(seed, lod)];
-}
 
 // Names of families, genera and orders to the preset that looks most like them
 const map[string]string TAXA = {

@@ -1,0 +1,60 @@
+version = 1
+
+[genetics]
+system = "std:life/humanoid_genes"
+genome = "0364823A3730A34B-02C8B80AB3AE469E-5589664CCACB6443"
+
+[spec]
+name = "guard"
+seed = 1
+lod = 0
+height = 1.83
+bulk = 1.18
+shoulder = 1.08
+hip = 0.0
+limb_len = 0.0
+limb_thick = 1.08
+head_size = 0.0
+neck_len = 0.0
+frame = "Masculine"
+stance = "Upright"
+hair = "Shaved"
+beard = "Short"
+face = "Square"
+nose = 0.0
+eyes = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+marks = "None"
+makeup = "None"
+garment = "Armour"
+garment_coverage = 0.0
+fabric = "Linen"
+trim = "Hem"
+accessory = "Spear"
+
+[spec.skin]
+r = 0.807843137254902
+g = 0.596078431372549
+b = 0.4627450980392157
+
+[spec.hair_color]
+r = 0.20392156862745098
+g = 0.1568627450980392
+b = 0.12549019607843137
+
+[spec.eye_color]
+r = 0.27450980392156865
+g = 0.32941176470588235
+b = 0.3764705882352941
+
+[spec.garment_color]
+r = 0.5882352941176471
+g = 0.6196078431372549
+b = 0.6666666666666666
+
+[spec.accent]
+r = 0.5882352941176471
+g = 0.17254901960784313
+b = 0.17254901960784313

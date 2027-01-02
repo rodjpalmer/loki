@@ -289,6 +289,8 @@ STD_FOLDERS := [?]Std_Folder{
 	{"3d/",    #load_directory("../../std/3d")},
 	{"audio/", #load_directory("../../std/audio")},
 	{"life/",  #load_directory("../../std/life")},
+	{"demo/",  #load_directory("../../std/demo")},
+	{"prefab/fauna/", #load_directory("../../std/prefab/fauna")},
 	{"art/",   #load_directory("../../std/art")},
 	{"game/",  #load_directory("../../std/game")},
 	{"earth/", #load_directory("../../std/earth")},

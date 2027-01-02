@@ -42,7 +42,7 @@ import "std:vec3";
 import "std:game/weather";
 import "../roguelike/tunes.loki";
 import "../explorer/prefabs";
-import "std:life/biome";
+import "std:demo/biome";
 import "rules.loki";
 
 // --- how the floors look ----------------------------------------------------------------------

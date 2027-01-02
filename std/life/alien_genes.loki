@@ -1,4 +1,4 @@
-// std:life/alien_genes - 192-bit 3-chromosome procedural genetics for std:life/alien.
+// std:life/alien_genes - experimental genetics for std:3d/alien.
 //
 // Each creature is encoded in three independent 64-bit chromosomes:
 //   body     - plan, build, proportions, age, eyes, limbs, tentacles, horns, plating, glow, skin
@@ -17,7 +17,7 @@
 import "loki:math";
 import "std:art/color";
 import "std:vec3";
-import "std:life/alien";
+import "std:3d/alien";
 import "std:life/genes";
 
 // ---------------------------------------------------------------------------
@@ -97,10 +97,10 @@ struct BehaviorGenes {
     @bits(4)            int aggression;          // 35..38 0.0..1.0
     @bits(3) @choice    int role;                // 39..41 0..7 exact Role
     @bits(3) @choice    int gait;                // 42..44 0..2 walk, 3..5 run, 6..7 sneak
-    @bits(3)            int thermal_pref;        // 45..47 0.0 arctic .. 1.0 desert
+    @bits(3)            int thermal_pref;        // 45..47 0.0 cold .. 1.0 hot
     @bits(3) @choice    int vocal_pitch;         // 48..50 0.6..2.0
     @bits(3) @choice    int diet;                // 51..53 0..7 foraging preference (described)
-    @bits(3) @choice    int habitat;             // 54..56 0..7 fauna.Habitat affinity (described)
+    @bits(3) @choice    int habitat;             // 54..56 application-defined affinity code
     @bits(3) @choice    int music;               // 57..59 0..7 taste in sound (described)
     @bits(4) @choice    int quirk_seed;          // 60..63 0..15
 }
@@ -153,19 +153,19 @@ string plan_name(int plan_id) {
     return "grey";
 }
 
-const color.Color[] EYES = [
+const color.RGB[] EYES = [
     color.rgb(242, 242, 232), color.rgb(228, 180, 54), color.rgb(212, 92, 44), color.rgb(150, 62, 48),
     color.rgb(58, 120, 78), color.rgb(76, 134, 202), color.rgb(152, 96, 220), color.rgb(40, 222, 190)
 ];
 
-color.Color eye_from_gene(int raw) {
+color.RGB eye_from_gene(int raw) {
     return EYES[raw & 7];
 }
 
-int eye_to_gene(color.Color eye) {
+int eye_to_gene(color.RGB eye) {
     int best = 0;
     float least = 1e9;
-    for (int i, color.Color o : EYES) {
+    for (int i, color.RGB o : EYES) {
         float r = eye.r - o.r;
         float g = eye.g - o.g;
         float b = eye.b - o.b;
@@ -179,8 +179,8 @@ int eye_to_gene(color.Color eye) {
 }
 
 // Alien skin takes any colour on the wheel; weathered hides are darker, exotic ones glossier
-color.Color skin_from_genes(LooksGenes l, int skin_kind) {
-    color.Color c = genes.colour(l.skin_hue, 31, l.skin_sat, l.skin_val);
+color.RGB skin_from_genes(LooksGenes l, int skin_kind) {
+    color.RGB c = genes.colour(l.skin_hue, 31, l.skin_sat, l.skin_val);
     if (skin_kind >= 6) return c.scaled(0.92);
     if (skin_kind >= 4) return c.scaled(0.82);
     return c;
@@ -211,9 +211,7 @@ const string[] STANCE_NAMES = ["upright", "low and loose", "hunched", "raised an
 const string[] FACE_NAMES = ["a narrow skull", "a broad skull", "a crushing jaw", "a long snout", "a crab-like face", "a smooth dome", "a spined head", "many-jawed"];
 const string[] MARKS_NAMES = ["unmarked", "freckled", "scarred", "blushed", "lined", "tattooed", "mottled", "pale patches"];
 const string[] QUIRK_NAMES = ["calm", "restless", "curious", "territorial", "nocturnal", "playful", "wary", "drawn to light", "solitary", "a mimic", "a hoarder", "a singer", "still", "watchful", "gluttonous", "sleepy"];
-const string[] HERITAGE_NAMES = ["wild-born", "deep strain", "ice strain", "desert strain", "jungle strain", "mountain strain", "coastal strain", "cave strain", "ash strain", "void strain", "primal strain", "refined strain", "swarm strain", "elder strain", "hybrid strain", "lost strain"];
 const string[] DIET_NAMES = ["grazing", "hunting", "scavenging", "ambush", "filtering", "parasitic", "omnivorous", "carnivorous"];
-const string[] HABITAT_NAMES = ["forest", "grassland", "water", "wetland", "mountain", "desert", "city", "sky"];
 const string[] MUSIC_NAMES = ["atonal", "rhythmic", "melodic", "droning", "clicking", "whistling", "harmonic", "dissonant"];
 const string[] GAIT_NAMES = ["a walk", "a run", "a sneak", "a bound", "a glide", "a crawl", "a slither", "a hop"];
 // ---------------------------------------------------------------------------
@@ -271,7 +269,7 @@ Genome! from_codons(string s) {
 }
 
 // ---------------------------------------------------------------------------
-// Phenotype Bridge: std:life/alien
+// Phenotype Bridge: std:3d/alien
 // ---------------------------------------------------------------------------
 
 int fold_seed(Genome g) {
@@ -302,10 +300,10 @@ alien.Spec to_spec(Genome g, int lod = 0, string name = "") {
     if (eyes > 9) eyes = 9;
     int limbs = 4 + (b.limbs & 7);
 
-    color.Color skin = skin_from_genes(l, b.skin_kind & 7);
-    color.Color accent = genes.colour(l.accent_hue, 15, l.accent_sat, l.accent_val);
-    color.Color glow_c = genes.colour(l.glow_hue, 15, l.glow_sat, l.glow_val);
-    color.Color eye = eye_from_gene(l.eye_color);
+    color.RGB skin = skin_from_genes(l, b.skin_kind & 7);
+    color.RGB accent = genes.colour(l.accent_hue, 15, l.accent_sat, l.accent_val);
+    color.RGB glow_c = genes.colour(l.glow_hue, 15, l.glow_sat, l.glow_val);
+    color.RGB eye = eye_from_gene(l.eye_color);
     if (age >= .Elder) accent = accent.scaled(0.85);
 
     return alien.Spec{
@@ -404,43 +402,8 @@ BehaviorGenes default_behavior_genes(int seed) {
     };
 }
 // ---------------------------------------------------------------------------
-// Presets, and behaviour & trait accessors
+// Behaviour and trait accessors
 // ---------------------------------------------------------------------------
-
-string[] preset_names() {
-    return alien.preset_names();
-}
-
-u64 make_beh(int temp, int spd, int agi, int bold, int cur, int soc, int pspace, int stam, int vig, int agg, int role_i, int gait, int therm, int pitch, int diet_i, int hab, int mus, int qk) {
-    return encode_behavior(BehaviorGenes{
-        .temperament = temp, .speed_gene = spd, .agility = agi, .boldness = bold, .curiosity = cur,
-        .sociality = soc, .personal_space = pspace, .stamina = stam, .vigilance = vig, .aggression = agg,
-        .role = role_i, .gait = gait, .thermal_pref = therm, .vocal_pitch = pitch,
-        .diet = diet_i, .habitat = hab, .music = mus, .quirk_seed = qk
-    });
-}
-
-Genome preset(string name) {
-    string k = lower(name);
-    Genome g = from_spec(alien.spec_by_name(k, 1, 0));
-    u64 bh = g.behavior;
-    match (k) {
-        case "grey":     bh = make_beh(1, 6, 7, 6, 7, 5, 7, 7, 8, 3, 6, 1, 3, 4, 6, 6, 3, 2);
-        case "watcher":  bh = make_beh(3, 9, 9, 10, 9, 4, 6, 8, 10, 5, 6, 2, 3, 6, 6, 6, 5, 4);
-        case "saurian":  bh = make_beh(3, 8, 8, 11, 7, 7, 6, 9, 8, 9, 1, 1, 4, 2, 2, 0, 2, 5);
-        case "beast":    bh = make_beh(4, 8, 6, 12, 6, 9, 5, 10, 7, 12, 1, 2, 3, 1, 2, 4, 2, 6);
-        case "spider":   bh = make_beh(4, 10, 12, 11, 8, 3, 8, 9, 9, 13, 3, 2, 3, 5, 2, 4, 4, 7);
-        case "crab":     bh = make_beh(2, 5, 5, 9, 5, 7, 6, 8, 8, 8, 5, 0, 3, 3, 7, 2, 3, 8);
-        case "cobra":    bh = make_beh(3, 8, 9, 10, 8, 4, 7, 8, 10, 11, 3, 2, 4, 6, 2, 3, 5, 9);
-        case "wyvern":   bh = make_beh(3, 12, 11, 12, 9, 5, 6, 10, 9, 10, 1, 2, 3, 1, 2, 7, 3, 10);
-        case "medusa":   bh = make_beh(1, 6, 6, 7, 9, 8, 7, 6, 7, 4, 4, 1, 2, 6, 4, 2, 6, 11);
-        case "ooze":     bh = make_beh(0, 3, 3, 4, 5, 6, 9, 5, 5, 3, 4, 0, 3, 5, 6, 3, 3, 12);
-        case "golem":    bh = make_beh(2, 4, 4, 13, 4, 5, 5, 12, 6, 9, 6, 0, 5, 0, 1, 5, 2, 13);
-        case "starfish": bh = make_beh(0, 4, 4, 6, 6, 9, 8, 7, 7, 4, 0, 0, 3, 4, 4, 2, 4, 14);
-        case "treant":   bh = make_beh(0, 3, 4, 8, 5, 10, 6, 11, 6, 5, 0, 0, 2, 1, 0, 0, 5, 15);
-    }
-    return g with { behavior = bh };
-}
 
 Temper temperament(Genome g) {
     return temperament_from_gene(decode_behavior(g.behavior).temperament);
@@ -510,7 +473,7 @@ alien.Agent spawn_agent(Genome g, alien.Alien a, vec3.Vec3 home, int seed = 1) {
 // Human-readable descriptions
 // ---------------------------------------------------------------------------
 
-string color_word(color.Color c) {
+string color_word(color.RGB c) {
     return c.name();
 }
 

@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "A80A083218CD5158-28134120108885C2-5332241DF36C3D70"
+
+[spec]
+name = "horse"
+plan = "Quadruped"
+surface = "Fur"
+seed = 1
+lod = 0
+coated = false
+length = 1.88
+height = 1.42
+width = 0.56
+neck_len = 1.55
+head_size = 0.36
+snout_len = 0.92
+tail_len = 1.25
+tail_radius = 0.065
+leg_thickness = 0.062
+wingspan = 0.0
+ears = "Pointed"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = true
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = true
+leg_pairs = 0
+spine_segments = 0
+pattern = "Solid"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.22
+shininess = 28.0
+
+[spec.primary]
+r = 0.48627450980392156
+g = 0.2980392156862745
+b = 0.1803921568627451
+
+[spec.secondary]
+r = 0.17254901960784313
+g = 0.11764705882352941
+b = 0.08627450980392157
+
+[spec.belly]
+r = 0.611764705882353
+g = 0.4
+b = 0.25882352941176473
+
+[spec.accent]
+r = 0.1568627450980392
+g = 0.10980392156862745
+b = 0.08627450980392157
+
+[spec.eye_color]
+r = 0.12549019607843137
+g = 0.09411764705882353
+b = 0.0784313725490196

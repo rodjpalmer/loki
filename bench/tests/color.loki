@@ -23,7 +23,7 @@ test "mixing" {
     assert(bad == 0, string(bad));
     assert(color.mix(0x123456, 0xFFFFFF, 0) == 0x123456 && color.mix(0x123456, 0xABCDEF, 1) == 0xABCDEF);
     assert(color.mix(0x000000, 0xFFFFFF, -3) == 0 && color.mix(0x000000, 0xFFFFFF, 7) == 0xFFFFFF);
-    color.Color c = color.rgb(255, 0, 0).mix(color.rgb(0, 0, 255), 0.5);
+    color.RGB c = color.rgb(255, 0, 0).mix(color.rgb(0, 0, 255), 0.5);
     assert(c.r == 0.5 && c.g == 0.0 && c.b == 0.5);
 }
 
@@ -31,12 +31,46 @@ test "from one form to the other" {
     for (int c : [0x000000, 0xFFFFFF, 0x123456, 0xFE01A0, 0x808080]) {
         assert(color.hex(c).packed() == c);
         assert(color.rgb(color.red(c), color.green(c), color.blue(c)).packed() == c);
-        color.Color x = color.hex(c);
+        color.RGB x = color.hex(c);
         assert(x.red() == color.red(c) && x.green() == color.green(c) && x.blue() == color.blue(c));
         color.Hsv h = x.hsv();
         assert(color.hsv(h.h, h.s, h.v).packed() == c);
     }
     assert(color.rgb(300, -5, 0).packed() == 0xFF0000);
+}
+
+test "RGBA bytes and RGB floats round trip without losing alpha" {
+    for (int c : [0x000000, 0xFFFFFF, 0x123456, 0xFE01A0, 0x808080]) {
+        for (int a : [0, 1, 128, 255]) {
+            color.RGBA original = color.rgba_hex(c, a);
+            color.RGBA converted = original.to_rgb().to_rgba(a);
+            assert(converted == original);
+            assert(original.to_rgb().packed() == c);
+        }
+    }
+    color.RGBA clipped = color.rgba(-1, 256, 127, 300);
+    assert(clipped.r == 0 && clipped.g == 255 && clipped.b == 127 && clipped.a == 255);
+    assert(color.rgba_hex(0x123456).a == 255);
+    assert(color.with_alpha(clipped, -1).a == 0);
+    assert(color.brighten_rgba(color.rgba(250, 10, 0, 17), 10) == color.rgba(255, 20, 10, 17));
+}
+
+test "RGBA mixing and HSV preserve transparency" {
+    color.RGBA a = color.rgba(0, 10, 20, 30);
+    color.RGBA b = color.rgba(100, 110, 120, 130);
+    assert(color.lerp_rgba(a, b, -1) == a && color.lerp_rgba(a, b, 2) == b);
+    assert(color.lerp_rgba(a, b, 0.5) == color.rgba(50, 60, 70, 80));
+    color.RGBA c = color.hsv(210, 0.6, 0.8).to_rgba(42);
+    color.Hsv h = c.to_rgb().hsv();
+    assert(c.a == 42 && abs(h.h - 210.0) < 1.0 && abs(h.s - 0.6) < 0.01 && abs(h.v - 0.8) < 0.01);
+}
+
+test "sRGB luminance and contrast" {
+    assert(color.luminance(0x000000) == 0.0);
+    assert(abs(color.luminance(0xFFFFFF) - 1.0) < 0.00001);
+    assert(abs(color.luminance(0x808080) - 0.21586) < 0.0001);
+    assert(abs(color.contrast(0x000000, 0xFFFFFF) - 21.0) < 0.00001);
+    assert(color.contrast(0x808080, 0x808080) == 1.0);
 }
 
 test "hues go round" {

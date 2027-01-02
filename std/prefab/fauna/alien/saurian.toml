@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B216003766A1-016D16449C9C89A8-541284CC4B3BDC43"
+
+[spec]
+name = "saurian"
+seed = 1
+lod = 0
+plan = "Saurian"
+height = 1.8
+bulk = 1.05
+limb_len = 0.0
+limb_thick = 1.05
+head_size = 0.0
+eyes = 2
+limbs = 0
+tentacles = 0
+horns = "Curved"
+horn_size = 1.0
+plating = 1
+glow = 0.0
+markings = 0.0
+
+[spec.skin]
+r = 0.3764705882352941
+g = 0.4549019607843137
+b = 0.2901960784313726
+
+[spec.accent]
+r = 0.5882352941176471
+g = 0.5019607843137255
+b = 0.27450980392156865
+
+[spec.glow_color]
+r = 0.7843137254901961
+g = 0.8627450980392157
+b = 0.5490196078431373
+
+[spec.eye_color]
+r = 0.8392156862745098
+g = 0.6588235294117647
+b = 0.20392156862745098

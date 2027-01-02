@@ -1,0 +1,47 @@
+// Direct, uncoloured pictures of every scalar pattern in loki:texture.
+import "loki:texture";
+
+class Example {
+    texture.Pattern pattern;
+    string name;
+    texture.Recipe recipe;
+}
+
+texture.Recipe recipe(texture.Pattern kind, int seed = 0) {
+    texture.Layer layer = texture.Layer{
+        .pattern = kind, .across = 6, .down = 6, .width = 0.13,
+        .soft = 0.05, .jitter = 0.85,
+    };
+    if (kind == .Stripes || kind == .Waves || kind == .Ramp || kind == .TriangleWave)
+        layer.down = 0;
+    if (kind == .Custom)
+        layer.custom = (x, y) => 0.5 + 0.5 * sin(x * 6.283185307179586) * cos(y * 6.283185307179586);
+    if (kind == .CustomTiles)
+        layer.custom = (x, y) => (x > 0.2 && x < 0.8 && y > 0.2 && y < 0.8) ? 1.0 : 0.0;
+    return texture.Recipe{ .seed = seed, .layers = [layer] };
+}
+
+Example[] all(int seed = 0) {
+    Example[] out;
+    for (texture.Pattern kind : texture.Pattern.values)
+        out.push(Example{ .pattern = kind, .name = kind.name, .recipe = recipe(kind, seed) });
+    return out;
+}
+
+test "every pattern has a direct picture" {
+    Example[] examples = all(7);
+    assert(examples.len == texture.Pattern.values.len);
+    for (int i, texture.Pattern kind : texture.Pattern.values) {
+        Example e = examples[i];
+        assert(e.pattern == kind && e.name == kind.name);
+        assert(e.recipe.layers.len == 1 && e.recipe.layers[0].pattern == kind);
+        texture.Image picture = texture.tile(e.recipe, 64);
+        int lo = 255;
+        int hi = 0;
+        for (int at = 0; at < picture.rgba.len; at += 4) {
+            lo = imin(lo, int(picture.rgba[at]));
+            hi = imax(hi, int(picture.rgba[at]));
+        }
+        assert(kind == .Solid ? hi == 255 : hi - lo > 10, e.name);
+    }
+}

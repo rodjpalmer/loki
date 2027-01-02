@@ -19,7 +19,7 @@ import "skies";
 import "biomes";
 import "country";
 import "growth";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/texture_genes";
 
 // With effects, or only what g3d does by itself, for slow machines. F switches.

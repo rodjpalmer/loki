@@ -146,7 +146,7 @@ Palette palette(LeafGenes l, float autumn = 0.0) {
         leaf = color.mix(leaf, AUTUMN[l.autumn], clamp(autumn, 0.0, 1.0));
         second = color.mix(second, color.mix(AUTUMN[l.autumn], 0xE8C050, 0.3), clamp(autumn, 0.0, 1.0));
     }
-    color.Color bark = genes.colour(l.bark_hue, 15, l.bark_sat, l.bark_val);
+    color.RGB bark = genes.colour(l.bark_hue, 15, l.bark_sat, l.bark_val);
     float bloom = float(l.bloom_hue) * 22.5;
     return Palette{
         .leaf = leaf, .leaf_second = second,
@@ -510,7 +510,7 @@ float leaf_reach(foliage.Plant p, Decoded d) {
 }
 
 // A flower that looks along `up`. cup: how far its petals stand up
-void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, color.Color colour, color.Color heart, float cup) {
+void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, color.RGB colour, color.RGB heart, float cup) {
     vec3.Vec3 x = up.cross(abs(up.y) < 0.9 ? vec3.up() : vec3.right()).normalized();
     vec3.Vec3 y = up.cross(x).normalized();
     for (int i = 0; i < petals; i++) {
@@ -531,7 +531,7 @@ void star(tufts.Shape s, vec3.Vec3 at, vec3.Vec3 up, float size, int petals, col
 }
 
 // Eight sides are round enough for a fruit
-void ball(tufts.Shape s, vec3.Vec3 at, float r, color.Color colour, int lod) {
+void ball(tufts.Shape s, vec3.Vec3 at, float r, color.RGB colour, int lod) {
     int sides = lod == 0 ? 6 : 4;
     int low = s.corner(at.along(vec3.up(), -r), vec3.up().negated(), colour.scaled(0.6), 0.5, 0.5);
     for (int ring = 0; ring < 2; ring++) for (int i = 0; i < sides; i++) {
@@ -570,8 +570,8 @@ tufts.Plant to_cover(Genome g) {
         .each = knob(d.habit.density, 7, 0.4, 2.2), .small = 0.7 - float(d.habit.vary) * 0.03, .big = 1.1 + float(d.habit.vary) * 0.06, .fade = 45,
         .sway = float(d.habit.sway) / 7.0 * 0.7, .vary = 0.1 + float(d.habit.vary) * 0.05, .sink = 0.03, .glow = l.glow > 5 ? float(l.glow - 5) * 0.5 : 0.0
     };
-    color.Color high = color.hex(p.leaf_second);
-    color.Color low = color.hex(p.leaf).scaled(0.45);
+    color.RGB high = color.hex(p.leaf_second);
+    color.RGB low = color.hex(p.leaf).scaled(0.45);
     int seed = d.form.seed + 1;
     float wide = knob(l.wide, 7, 0.55, 2.2);
     float bow = genes.span(l.curl, 7, 0.05, 0.7);
@@ -618,7 +618,7 @@ tufts.Plant to_cover(Genome g) {
 }
 
 // Stems with something thick at their top
-void ears(tufts.Shape s, float height, int count, float radius, color.Color low, color.Color high, color.Color colour) {
+void ears(tufts.Shape s, float height, int count, float radius, color.RGB low, color.RGB high, color.RGB colour) {
     for (int i = 0; i < count; i++) {
         vec3.Vec3 at = s.spot(0.18);
         float h = height * s.any(0.85, 1.1);
@@ -663,7 +663,7 @@ texture.Recipe bark(Genome g) {
 Genome dressed(Genome g, int leaf = -1, int bark = -1) {
     LeafGenes l = genes.decode<LeafGenes>(LEAF, g.leaf);
     if (leaf >= 0) {
-        color.Color c = color.hex(leaf);
+        color.RGB c = color.hex(leaf);
         genes.ColourGenes h = genes.colour_genes(c, 31);
         l = l with { hue = h.hue, sat = genes.nearest(c.vivid(), 0.10, 0.80, 3), val = genes.nearest(c.light(), 0.22, 0.92, 7) };
     }

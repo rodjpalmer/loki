@@ -7,6 +7,7 @@
 //   2. ui_sdl.GpuRenderer    — batched direct sdl:gpu overlay inside the MSAA gpu.Target
 //   3. ui_sdl.CanvasRenderer — diegetic UI rendered to an offscreen Texture on a 3D monitor!
 
+import "std:art/color";
 import "sdl:gpu";
 import "sdl:g3d";
 import "loki:ui";
@@ -36,7 +37,7 @@ float cam_yaw = 28.0;
 bool use_gpu_hud = false;
 bool wireframe = false;
 int painter_idx = 2; // start with Minimal HUD
-ui.Color cube_color = ui.hex(0x3584E4);
+color.RGBA cube_color = color.rgba_hex(0x3584E4);
 int panel_clicks = 0;
 float reactor_power = 0.65;
 
@@ -66,7 +67,7 @@ bool! init() {
     font.Face f = font.face(15);
     ren_2d = ui_sdl.renderer_2d(f);
     ren_gpu = ui_sdl.gpu_renderer(view, f, false);
-    screen_canvas = try ui_sdl.canvas_renderer(384, 240, f, ui.rgba(8, 14, 24, 240));
+    screen_canvas = try ui_sdl.canvas_renderer(384, 240, f, color.rgba(8, 14, 24, 240));
 
     hud_ctx = ui.create(ren_2d, ui_themes.minimal_painter(), ui_themes.hud());
     screen_ctx = ui.create(screen_canvas, ui_themes.minimal_painter(), ui_themes.hud());

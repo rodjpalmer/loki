@@ -1,0 +1,31 @@
+// Optional TOML descriptions for the human model; callers supply the text.
+import "std:art/color";
+import model "std:3d/humanoid";
+import schema "std:prefab/fauna/schema";
+
+class Description {
+    int version;
+    schema.Genetics genetics;
+    model.Spec spec;
+}
+
+Description! read(string text, string source) {
+    try schema.inspect(text, source, type_of(Description), type_of(model.Spec),
+        ["frame", "stance", "hair", "beard", "face", "ears", "horns", "marks", "makeup", "garment", "fabric", "trim", "accessory"],
+        ["skin", "hair_color", "eye_color", "garment_color", "accent"]);
+    Description d = Description(try schema.decode(text, type_of(Description), source));
+    if (d.version != 1) return error(.Invalid, source + ": unsupported version " + string(d.version));
+    if (d.spec.name == "") return error(.Invalid, source + ": spec.name must not be empty");
+    if (d.spec.lod < 0 || d.spec.lod > 2) return error(.Invalid, source + ": spec.lod must be 0 to 2");
+    string[] dimensions = ["height", "bulk", "shoulder", "hip", "limb_len", "limb_thick", "head_size", "neck_len", "nose", "eyes", "horn_size"];
+    float[] sizes = [d.spec.height, d.spec.bulk, d.spec.shoulder, d.spec.hip, d.spec.limb_len, d.spec.limb_thick,
+        d.spec.head_size, d.spec.neck_len, d.spec.nose, d.spec.eyes, d.spec.horn_size];
+    for (int i, float value : sizes) try schema.dimension(value, source + ": spec." + dimensions[i]);
+    if (!(d.spec.garment_coverage >= 0.0 && d.spec.garment_coverage <= 1.0))
+        return error(.Invalid, source + ": spec.garment_coverage must be 0 to 1");
+    try schema.colors([d.spec.skin, d.spec.hair_color, d.spec.eye_color, d.spec.garment_color, d.spec.accent],
+        ["skin", "hair_color", "eye_color", "garment_color", "accent"], source);
+    return d;
+}
+
+model.Spec! decode(string text, string source) { return (try read(text, source)).spec; }

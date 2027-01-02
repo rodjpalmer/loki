@@ -5,7 +5,7 @@
 import "loki:math";
 import "sdl:g3d";
 import "sdl:textures";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/building_genes";
 import "std:life/fauna";
 import "std:life/fauna_genes";

@@ -1,7 +1,7 @@
 // Explorer's interpretation of nature observations as a biome
 import fixture "nature";
 import "std:earth/nature";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/flora_genes";
 import "../../apps/explorer/nature_biome";
 

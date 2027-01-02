@@ -24,6 +24,7 @@
 //   Space: draw stock   Z: undo   Y: redo   H: hint   A: auto-complete
 //   N: new game   R: replay deal   M: mute music   P / Esc: pause / back
 
+import "std:art/color";
 import "loki:app";
 import "loki:audio";
 import "loki:json";
@@ -1476,7 +1477,7 @@ void draw_toolbar(float dt) {
     if (ctx.button(cfg.music > 0 ? "Mute" : "Music")) toggle_music();
     if (ctx.button("Pause")) stage.open(.Pause);
     string hud = format("Score {:4d}   Moves {:3d}   {}   {}/52   Streak {}", g.score, g.moves, format_time(g.elapsed), g.foundation_count(), stats.streak);
-    ctx.active_buf.draw_mono(hud, ctx.last_widget_rect.x + ctx.last_widget_rect.w + 10.0, 14.0, ui.hex(0xE8F3EB));
+    ctx.active_buf.draw_mono(hud, ctx.last_widget_rect.x + ctx.last_widget_rect.w + 10.0, 14.0, color.rgba_hex(0xE8F3EB));
     ctx.end_area();
     ui_app.end();
 }
@@ -1625,15 +1626,15 @@ bool! init() {
     f_mono   = font.face(15, font.mono());
 
     ui.Theme th = ui_themes.dark() with {
-        bg = ui.hex(0x0D1F16),
-        panel = ui.hex(0x132B1E),
-        surface = ui.hex(0x1D3B2B),
-        surface_hover = ui.hex(0x28523C),
-        accent = ui.hex(0xE8B949),
-        accent_hover = ui.hex(0xF5CA62),
-        border = ui.hex(0x2F5943),
-        text = ui.hex(0xECF5EE),
-        text_on_accent = ui.hex(0x101812),
+        bg = color.rgba_hex(0x0D1F16),
+        panel = color.rgba_hex(0x132B1E),
+        surface = color.rgba_hex(0x1D3B2B),
+        surface_hover = color.rgba_hex(0x28523C),
+        accent = color.rgba_hex(0xE8B949),
+        accent_hover = color.rgba_hex(0xF5CA62),
+        border = color.rgba_hex(0x2F5943),
+        text = color.rgba_hex(0xECF5EE),
+        text_on_accent = color.rgba_hex(0x101812),
         radius = 6.0,
     };
     ui_app = ui_sdl.app(ui_themes.modern_painter(), th, f_ui, 1.0, f_mono);

@@ -1,3 +1,4 @@
+import "std:art/color";
 import "loki:ui";
 import "std:ui/forms";
 import "std:ui/forms_ui";
@@ -9,19 +10,19 @@ class Nowhere {
     void end_frame() {}
     void push_clip(ui.Rect r) {}
     void pop_clip() {}
-    void fill_rect(ui.Rect r, ui.Color c) {}
-    void stroke_rect(ui.Rect r, ui.Color c, float th) {}
-    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) {}
-    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) {}
-    void fill_gradient_rect(ui.Rect r, ui.Color a, ui.Color b, bool h) {}
-    void fill_circle(float x, float y, float rad, ui.Color c) {}
-    void stroke_circle(float x, float y, float rad, ui.Color c, float th) {}
-    void fill_triangle(float a, float b, float c, float d, float e, float f, ui.Color k) {}
-    void draw_line(float a, float b, float c, float d, ui.Color k) {}
-    void draw_text(string s, float x, float y, ui.Color c) { texts[s] = ui.rect(x, y, measure_text(s), 14.0); }
+    void fill_rect(ui.Rect r, color.RGBA c) {}
+    void stroke_rect(ui.Rect r, color.RGBA c, float th) {}
+    void fill_rounded_rect(ui.Rect r, float rad, color.RGBA c) {}
+    void stroke_rounded_rect(ui.Rect r, float rad, color.RGBA c, float th) {}
+    void fill_gradient_rect(ui.Rect r, color.RGBA a, color.RGBA b, bool h) {}
+    void fill_circle(float x, float y, float rad, color.RGBA c) {}
+    void stroke_circle(float x, float y, float rad, color.RGBA c, float th) {}
+    void fill_triangle(float a, float b, float c, float d, float e, float f, color.RGBA k) {}
+    void draw_line(float a, float b, float c, float d, color.RGBA k) {}
+    void draw_text(string s, float x, float y, color.RGBA c) { texts[s] = ui.rect(x, y, measure_text(s), 14.0); }
     float measure_text(string s) { return float(rune_count(s)) * 7.0; }
     float line_height() { return 14.0; }
-    void draw_image(Any image, ui.Rect dst, ui.Color tint) {}
+    void draw_image(Any image, ui.Rect dst, color.RGBA tint) {}
 }
 
 struct Login { @needed string user; @secret string password; @range(1, 9) int level; bool stay; }

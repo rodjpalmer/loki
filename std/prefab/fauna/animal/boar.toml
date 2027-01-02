@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0809080642D561A8-2803413C1E104522-74E114E55B4D63C9"
+
+[spec]
+name = "boar"
+plan = "Quadruped"
+surface = "Fur"
+seed = 1
+lod = 0
+coated = false
+length = 1.35
+height = 0.78
+width = 0.52
+neck_len = 0.6
+head_size = 0.38
+snout_len = 0.95
+tail_len = 0.5
+tail_radius = 0.022
+leg_thickness = 0.05
+wingspan = 0.0
+ears = "Pointed"
+horns = "Tusks"
+horn_size = 0.35
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = true
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Points"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.07
+shininess = 10.0
+
+[spec.primary]
+r = 0.3215686274509804
+g = 0.27450980392156865
+b = 0.23529411764705882
+
+[spec.secondary]
+r = 0.17254901960784313
+g = 0.14901960784313725
+b = 0.13333333333333333
+
+[spec.belly]
+r = 0.40784313725490196
+g = 0.35294117647058826
+b = 0.3058823529411765
+
+[spec.accent]
+r = 0.8862745098039215
+g = 0.8549019607843137
+b = 0.7686274509803922
+
+[spec.eye_color]
+r = 0.11764705882352941
+g = 0.08627450980392157
+b = 0.07058823529411765

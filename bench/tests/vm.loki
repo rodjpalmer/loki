@@ -77,6 +77,11 @@ test "isolated: std, but no other files or modules" {
     assert(refused == 12);
 }
 
+test "isolated UI uses shared art colors" {
+    string source = "import \"loki:ui\"; import \"std:art/color\"; int main() { color.RGBA c = ui.default_theme().accent; return c.to_rgb().to_rgba(int(c.a)) == c ? 1 : 0; }";
+    assert(int(try vm.exec(source, isolated())) == 1);
+}
+
 // Every file below std/ is built into the program, or a new folder is missing in STD_FOLDERS of loki/modules/vm.odin
 string[]! modules_in(string folder, string name) {
     string[] found = [];

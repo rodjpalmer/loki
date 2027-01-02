@@ -24,7 +24,7 @@ ui.Painter painter = ui_themes.painter_for(p);      // and what draws it
 | `int text_on(int color)` | black or white, whichever can be read better on it |
 | `float luminance(int color)` | how bright it is to the eye, 0 to 1 |
 | `int mix(int a, int b, float t)` | from `a` (0) to `b` (1) |
-| `Rgb rgb(int color)` | `r`, `g` and `b`, 0 to 255 |
+| `color.hex(c).red()`, `.green()`, `.blue()` | the channels of `0xRRGGBB`, 0 to 255, from [`std:art/color`](../std/art.md#stdartcolor) |
 
 ## `Palette`
 

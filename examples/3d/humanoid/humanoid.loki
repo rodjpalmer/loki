@@ -1,6 +1,6 @@
 // examples/3d/humanoid/humanoid.loki
 //
-// People from std:life/humanoid, and strangers made of three numbers by std:life/humanoid_genes: one at a time on a
+// People from std:3d/humanoid, and strangers made of three numbers by std:life/humanoid_genes: one at a time on a
 // turntable, or ten of them who walk about in a village.
 //
 //   Left / Right   the presets                     R   somebody new (village: ten others)
@@ -14,12 +14,15 @@
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
+import "loki:fs";
+import "loki:io";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
 import "std:3d/camera3d";
-import "std:life/humanoid";
+import "std:3d/humanoid";
 import "std:life/humanoid_genes";
+import prefab "std:prefab/fauna/human";
 import "std:art/shiny";
 
 enum Gait { Standing, Walking, Running }
@@ -73,7 +76,8 @@ g3d.Material grass;
 g3d.Material stone;
 
 math.Rng dice = math.rng(42);
-string[] presets = humanoid.preset_names();
+string[] presets = [];
+humanoid_genes.Genome[] starting_genomes = [];
 int which = 0;
 int lod = 0;
 Gait gait = .Standing;
@@ -94,6 +98,34 @@ Shown one;
 Shown[] crowd;
 humanoid.Agent[] walkers;
 
+string! read_description(fs.Path path) {
+    fs.File f = try path.open("r");
+    defer f.close();
+    return string(try io.read_all(f));
+}
+
+void! load_starting() {
+    string folder = "std/prefab/fauna/human";
+    for (fs.Path p : try (try fs.local(folder)).list("*.toml")) {
+        string source = folder + "/" + p.name;
+        prefab.Description d = try prefab.read(try read_description(p), source);
+        for (string name : presets) if (name == d.spec.name) return error(.Invalid, "duplicate human " + name);
+        if (d.genetics.system != "std:life/humanoid_genes")
+            return error(.Invalid, source + ": unsupported genetics system " + d.genetics.system);
+        humanoid_genes.Genome g = humanoid_genes.from_hex(d.genetics.genome) catch (e) {
+            return error("reading genome in " + source, e);
+        };
+        presets.push(d.spec.name);
+        starting_genomes.push(g);
+    }
+    if (presets.len == 0) return error(.NotFound, "no human descriptions in " + folder);
+}
+
+test "the human viewer loads named genomes from TOML" {
+    try load_starting();
+    assert(presets.len == 10 && starting_genomes.len == presets.len);
+}
+
 bool! look_at(humanoid_genes.Genome g, string name) {
     before = genome;
     genome = g;
@@ -112,7 +144,7 @@ bool! settle() {
     crowd = [];
     walkers = [];
     for (int i = 0; i < 10; i++) {
-        humanoid_genes.Genome g = i < 4 ? humanoid_genes.preset(presets[dice.next_int(0, presets.len - 1)]) : humanoid_genes.random(dice);
+        humanoid_genes.Genome g = i < 4 ? starting_genomes[dice.next_int(0, presets.len - 1)] : humanoid_genes.random(dice);
         humanoid.Human h = humanoid_genes.build(g, 1);
         vec3.Vec3 home = vec3.of((i % 5 - 2) * 1.9, 0, (i / 5) * 2.6 - 1.3);
         walkers.push(humanoid_genes.spawn_agent(g, h, home, 101 + i * 37));
@@ -122,6 +154,7 @@ bool! settle() {
 }
 
 bool! init() {
+    try load_starting();
     try window_open_3d("Loki - people", 1280, 720);
     view = try gpu.window_target(4);
     shade = try g3d.shadow_target(2048);
@@ -135,16 +168,21 @@ bool! init() {
     stone = g3d.mapped(p.color, p.normal);
     stone.specular = 0.05;
 
-    string want = sys.args().len > 0 ? sys.args()[0] : presets[0];
-    for (int i, string n : presets) if (n == want) which = i;
-    genome = humanoid_genes.preset(presets[which]);
+    string want = sys.args().len > 0 ? sys.args()[0] : "villager";
+    bool found = false;
+    for (int i, string n : presets) if (n == (want == "village" ? "villager" : want)) { which = i; found = true; }
+    if (want == "village" && !found) return error(.NotFound, "no human named villager");
+    genome = starting_genomes[which];
     village = want == "village";
     if (village) {
         try settle();
         frame_view();
     }
-    humanoid_genes.Genome start = humanoid_genes.from_hex(want) catch genome;
-    return try look_at(start, start == genome ? presets[which] : "from its genes");
+    if (found || village) return try look_at(genome, presets[which]);
+    humanoid_genes.Genome start = humanoid_genes.from_hex(want) catch (e) {
+        return error("not a human name or genome: " + want, e);
+    };
+    return try look_at(start, "from its genes");
 }
 
 void frame_view() {
@@ -169,7 +207,7 @@ bool! press(Key key) {
         case Key.C: try look_at(humanoid_genes.breed(before, genome, dice), "a child of the last two");
         case Key.Left, Key.LeftBracket, Key.Right, Key.RightBracket:
             which = (which + (key == Key.Left || key == Key.LeftBracket ? presets.len - 1 : 1)) % presets.len;
-            try look_at(humanoid_genes.preset(presets[which]), presets[which]);
+            try look_at(starting_genomes[which], presets[which]);
     }
     return true;
 }

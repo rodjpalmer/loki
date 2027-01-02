@@ -161,12 +161,12 @@ class Plant {
 // Internal helpers: color, orthonormal frames, and mesh building
 // ---------------------------------------------------------------------------
 
-color.Color _jitter_color(color.Color c, float jitter, math.Rng rng) {
+color.RGB _jitter_color(color.RGB c, float jitter, math.Rng rng) {
     if (jitter <= 0.0) return c;
     float dr = rng.next_range(-jitter, jitter);
     float dg = rng.next_range(-jitter * 0.85, jitter * 0.85);
     float db = rng.next_range(-jitter * 0.7, jitter * 0.7);
-    return color.Color{
+    return color.RGB{
         clamp(c.r + dr, 0.0, 1.0),
         clamp(c.g + dg, 0.0, 1.0),
         clamp(c.b + db, 0.0, 1.0),
@@ -187,7 +187,7 @@ class _MeshAcc {
     vec3.Vec3 bmin;
     vec3.Vec3 bmax;
 
-    int add_vert(vec3.Vec3 p, vec3.Vec3 n, float u, float v, color.Color c, float a = 1.0) {
+    int add_vert(vec3.Vec3 p, vec3.Vec3 n, float u, float v, color.RGB c, float a = 1.0) {
         int id = verts.len / 12;
         verts.push(p.x); verts.push(p.y); verts.push(p.z);
         verts.push(n.x); verts.push(n.y); verts.push(n.z);
@@ -224,7 +224,7 @@ class _MeshAcc {
     void add_double_quad(vec3.Vec3 p0, vec3.Vec3 p1, vec3.Vec3 p2, vec3.Vec3 p3,
                          float u0, float v0, float u1, float v1,
                          float u2, float v2, float u3, float v3,
-                         color.Color c) {
+                         color.RGB c) {
         vec3.Vec3 f_norm = p1.sub(p0).cross(p2.sub(p0)).normalized();
         if (f_norm.length2() < 0.000001) f_norm = vec3.up();
         vec3.Vec3 b_norm = f_norm.negated();
@@ -244,7 +244,7 @@ class _MeshAcc {
 
     void add_double_tri(vec3.Vec3 p0, vec3.Vec3 p1, vec3.Vec3 p2,
                         float u0, float v0, float u1, float v1, float u2, float v2,
-                        color.Color c) {
+                        color.RGB c) {
         vec3.Vec3 f_norm = p1.sub(p0).cross(p2.sub(p0)).normalized();
         if (f_norm.length2() < 0.000001) f_norm = vec3.up();
         vec3.Vec3 b_norm = f_norm.negated();
@@ -384,7 +384,7 @@ _Turtle _roll(_Turtle t, float rad) {
 
 // Emit a closed ring of `sides + 1` vertices (duplicated seam for clean UVs) around `pos`.
 int _emit_ring(_MeshAcc acc, vec3.Vec3 pos, vec3.Vec3 right, vec3.Vec3 side,
-               float rad, int sides, float v_uv, color.Color color) {
+               float rad, int sides, float v_uv, color.RGB color) {
     int start = acc.verts.len / 12;
     for (int i = 0; i <= sides; i++) {
         float u = float(i) / float(sides);
@@ -408,7 +408,7 @@ void _stitch_rings(_MeshAcc acc, int r0, int r1, int sides) {
 }
 
 // Cap the tip of a branch ring neatly.
-void _cap_ring(_MeshAcc acc, int ring_start, int sides, vec3.Vec3 tip_pos, vec3.Vec3 fwd, color.Color color) {
+void _cap_ring(_MeshAcc acc, int ring_start, int sides, vec3.Vec3 tip_pos, vec3.Vec3 fwd, color.RGB color) {
     int center = acc.add_vert(tip_pos, fwd, 0.5, 0.5, color);
     for (int i = 0; i < sides; i++) {
         acc.add_tri(ring_start + i, ring_start + i + 1, center);
@@ -417,8 +417,8 @@ void _cap_ring(_MeshAcc acc, int ring_start, int sides, vec3.Vec3 tip_pos, vec3.
 
 // --- Foliage style 1: Stylized low-poly clump (octahedron or subdivided UV dome) ---
 void _emit_clump(_MeshAcc acc, vec3.Vec3 center, float rad, float flat_y, int detail,
-                 color.Color c_base, color.Color c_alt, float jitter, math.Rng rng) {
-    color.Color col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
+                 color.RGB c_base, color.RGB c_alt, float jitter, math.Rng rng) {
+    color.RGB col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
     float ry = rad * (flat_y > 0.0 ? flat_y : 0.85);
     float rx = rad * rng.next_range(0.88, 1.14);
     float rz = rad * rng.next_range(0.88, 1.14);
@@ -455,7 +455,7 @@ void _emit_clump(_MeshAcc acc, vec3.Vec3 center, float rad, float flat_y, int de
             vec3.Vec3 n = vec3.of(px / max(rx, 0.001), py / max(ry, 0.001), pz / max(rz, 0.001)).normalized();
             // Subtle top-to-bottom canopy ambient occlusion gradient
             float ao = 0.78 + 0.28 * (sp * 0.5 + 0.5);
-            color.Color vc = color.Color{clamp(col.r * ao, 0.0, 1.0), clamp(col.g * ao, 0.0, 1.0), clamp(col.b * ao, 0.0, 1.0)};
+            color.RGB vc = color.RGB{clamp(col.r * ao, 0.0, 1.0), clamp(col.g * ao, 0.0, 1.0), clamp(col.b * ao, 0.0, 1.0)};
             acc.add_vert(p, n, u, float(st) / float(stacks), vc);
         }
     }
@@ -477,11 +477,11 @@ void _emit_clump(_MeshAcc acc, vec3.Vec3 center, float rad, float flat_y, int de
 
 // --- Foliage style 2: Crossed double-sided leaf cards ---
 void _emit_cards(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
-                 float size, int count, color.Color c_base, color.Color c_alt, float jitter, math.Rng rng) {
+                 float size, int count, color.RGB c_base, color.RGB c_alt, float jitter, math.Rng rng) {
     int n = count > 0 ? count : 3;
     float half = size * 0.5;
     for (int i = 0; i < n; i++) {
-        color.Color col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
+        color.RGB col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
         float ang = (float(i) / float(n)) * 3.14159265 + rng.next_range(-0.22, 0.22);
         float tilt = rng.next_range(-0.35, 0.35);
         vec3.Vec3 u_axis = right.scale(cos(ang)).add(side.scale(sin(ang))).normalized();
@@ -504,12 +504,12 @@ void _emit_cards(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right,
 // --- Foliage style 3: Arching V-folded frond ribbon (palms, ferns, willow curtains) ---
 void _emit_frond(_MeshAcc acc, vec3.Vec3 origin, vec3.Vec3 dir_in, vec3.Vec3 up_hint,
                  float length, float width, float arch, float droop, int segs,
-                 color.Color c_base, color.Color c_alt, float jitter, math.Rng rng) {
+                 color.RGB c_base, color.RGB c_alt, float jitter, math.Rng rng) {
     int n = segs >= 2 ? segs : 5;
     float flen = length * rng.next_range(0.86, 1.14);
     float fwid = width * rng.next_range(0.88, 1.12);
-    color.Color col0 = _jitter_color(c_base, jitter, rng);
-    color.Color col1 = _jitter_color(c_alt, jitter, rng);
+    color.RGB col0 = _jitter_color(c_base, jitter, rng);
+    color.RGB col1 = _jitter_color(c_alt, jitter, rng);
 
     vec3.Vec3 dir = dir_in.normalized();
     if (dir.length2() < 0.000001) dir = vec3.of(1.0, 0.0, 0.0);
@@ -545,7 +545,7 @@ void _emit_frond(_MeshAcc acc, vec3.Vec3 origin, vec3.Vec3 dir_in, vec3.Vec3 up_
         vec3.Vec3 pr = pos.along(side,  hw);
 
         if (i > 0) {
-            color.Color seg_c = col0.mix(col1, t);
+            color.RGB seg_c = col0.mix(col1, t);
             if (i < n) {
                 // Left blade half + right blade half (both double-sided)
                 acc.add_double_quad(prev_l, prev_m, pm, pl,
@@ -572,8 +572,8 @@ void _emit_frond(_MeshAcc acc, vec3.Vec3 origin, vec3.Vec3 dir_in, vec3.Vec3 up_
 
 // --- Foliage style 4: Geometric energy/crystal tip node (octahedron) ---
 void _emit_node(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
-                float size, float stretch, color.Color c_base, color.Color c_alt, float jitter, math.Rng rng) {
-    color.Color col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
+                float size, float stretch, color.RGB c_base, color.RGB c_alt, float jitter, math.Rng rng) {
+    color.RGB col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
     float r = size * rng.next_range(0.8, 1.25);
     float h = r * (stretch > 0.0 ? stretch : 1.35);
 
@@ -598,7 +598,7 @@ void _emit_node(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, 
 
         // Lower pyramid face: (b, a, bot) has outward normal (a - b) x (bot - b)
         vec3.Vec3 nl = a.sub(b).cross(bot.sub(b)).normalized();
-        color.Color dark = color.Color{col.r * 0.72, col.g * 0.72, col.b * 0.72};
+        color.RGB dark = color.RGB{col.r * 0.72, col.g * 0.72, col.b * 0.72};
         int l0 = acc.add_vert(b,   nl, 1.0, 0.0, dark);
         int l1 = acc.add_vert(a,   nl, 0.0, 0.0, dark);
         int l2 = acc.add_vert(bot, nl, 0.5, 1.0, dark);
@@ -609,9 +609,9 @@ void _emit_node(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, 
 // --- Foliage style 5: Smooth domed mushroom cap with underside gills ---
 void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side,
                float rad, float height_mul, float skirt, int detail,
-               color.Color c_base, color.Color c_alt, float jitter, math.Rng rng) {
-    color.Color cap_col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
-    color.Color gill_col = color.Color{0.88, 0.83, 0.72};
+               color.RGB c_base, color.RGB c_alt, float jitter, math.Rng rng) {
+    color.RGB cap_col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
+    color.RGB gill_col = color.RGB{0.88, 0.83, 0.72};
     float r = rad * rng.next_range(0.85, 1.18);
     float h = r * (height_mul > 0.0 ? height_mul : 0.62);
     float sk = skirt > 0.0 ? skirt : 0.14;
@@ -635,7 +635,7 @@ void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, v
             vec3.Vec3 p = center.along(radial, rr * wave).along(fwd, yy);
             vec3.Vec3 n = radial.scale(cos(angle)).add(fwd.scale(sin(angle) + 0.25)).normalized();
             float shade = 0.82 + 0.22 * t;
-            color.Color vc = color.Color{clamp(cap_col.r * shade, 0.0, 1.0), clamp(cap_col.g * shade, 0.0, 1.0), clamp(cap_col.b * shade, 0.0, 1.0)};
+            color.RGB vc = color.RGB{clamp(cap_col.r * shade, 0.0, 1.0), clamp(cap_col.g * shade, 0.0, 1.0), clamp(cap_col.b * shade, 0.0, 1.0)};
             acc.add_vert(p, n, u, t, vc);
         }
     }
@@ -654,7 +654,7 @@ void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, v
         vec3.Vec3 p = center.along(radial, r * wave).along(fwd, -r * sk);
         acc.add_vert(p, fwd.negated(), u, 0.0, gill_col);
     }
-    int g_mid = acc.add_vert(under_center, fwd.negated(), 0.5, 1.0, color.Color{0.72, 0.66, 0.55});
+    int g_mid = acc.add_vert(under_center, fwd.negated(), 0.5, 1.0, color.RGB{0.72, 0.66, 0.55});
     for (int i = 0; i < sides; i++) {
         // Reversed winding so underside faces -fwd
         acc.add_tri(g_rim + i + 1, g_rim + i, g_mid);
@@ -663,10 +663,10 @@ void _emit_cap(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, v
 
 // --- Foliage style 6: a tier of boughs that hang down all around, dark below ---
 void _emit_boughs(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right, vec3.Vec3 side, float r, float h, bool plain,
-                  color.Color c_base, color.Color c_alt, float jitter, math.Rng rng) {
-    color.Color col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
-    color.Color deep = color.Color{col.r * 0.62, col.g * 0.62, col.b * 0.62};
-    color.Color below = color.Color{col.r * 0.34, col.g * 0.34, col.b * 0.34};
+                  color.RGB c_base, color.RGB c_alt, float jitter, math.Rng rng) {
+    color.RGB col = _jitter_color(c_base.mix(c_alt, rng.next_float()), jitter, rng);
+    color.RGB deep = color.RGB{col.r * 0.62, col.g * 0.62, col.b * 0.62};
+    color.RGB below = color.RGB{col.r * 0.34, col.g * 0.34, col.b * 0.34};
     int sides = plain ? 6 : 12;                 // near, every second corner is the tip of a bough
     float phase = rng.next_range(0.0, TAU);
     vec3.Vec3 top = center.along(fwd, h);
@@ -696,7 +696,7 @@ void _emit_boughs(_MeshAcc acc, vec3.Vec3 center, vec3.Vec3 fwd, vec3.Vec3 right
 
 // Emit foliage at a turtle pose (single L or whorl W).
 int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
-                  color.Color c_base, color.Color c_alt, math.Rng rng) {
+                  color.RGB c_base, color.RGB c_alt, math.Rng rng) {
     float lod_scale = lod == 0 ? 1.0 : (lod == 1 ? 1.18 : 1.35);
     float size = (spec.leaf_size > 0.0 ? spec.leaf_size : 0.55) * lod_scale;
     int count = spec.leaf_count > 0 ? spec.leaf_count : 1;
@@ -782,7 +782,7 @@ int _emit_foliage(_MeshAcc acc, Spec spec, _Turtle t, bool whorl, int lod,
 }
 
 // Closes the open end of a branch: flat, or as a dome of one more ring
-void _end_branch(_MeshAcc acc, _Turtle t, float round, color.Color color) {
+void _end_branch(_MeshAcc acc, _Turtle t, float round, color.RGB color) {
     int ring = t.ring_start;
     vec3.Vec3 tip = t.pos;
     if (round > 0.0) {
@@ -824,10 +824,10 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
 
     vec3.Vec3 trop_dir = spec.tropism_dir.length2() > 0.0001 ? spec.tropism_dir.normalized() : vec3.up();
 
-    color.Color wood_base = color.hex(spec.wood_color != 0 ? spec.wood_color : 0x5A3D28);
-    color.Color wood_tip  = color.hex(spec.wood_tip_color != 0 ? spec.wood_tip_color : (spec.wood_color != 0 ? spec.wood_color : 0x7A5A40));
-    color.Color leaf_base = color.hex(spec.leaf_color != 0 ? spec.leaf_color : 0x2F702D);
-    color.Color leaf_alt  = color.hex(spec.leaf_color_alt != 0 ? spec.leaf_color_alt : (spec.leaf_color != 0 ? spec.leaf_color : 0x569638));
+    color.RGB wood_base = color.hex(spec.wood_color != 0 ? spec.wood_color : 0x5A3D28);
+    color.RGB wood_tip  = color.hex(spec.wood_tip_color != 0 ? spec.wood_tip_color : (spec.wood_color != 0 ? spec.wood_color : 0x7A5A40));
+    color.RGB leaf_base = color.hex(spec.leaf_color != 0 ? spec.leaf_color : 0x2F702D);
+    color.RGB leaf_alt  = color.hex(spec.leaf_color_alt != 0 ? spec.leaf_color_alt : (spec.leaf_color != 0 ? spec.leaf_color : 0x569638));
 
     _MeshAcc wood_acc = _MeshAcc{};
     _MeshAcc leaf_acc = _MeshAcc{};
@@ -870,8 +870,8 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
                 int sides = imax(min_sides, sides0 - cur.depth);
 
                 float depth_t = clamp(float(cur.depth) / 4.0, 0.0, 1.0);
-                color.Color c0 = wood_base.mix(wood_tip, depth_t);
-                color.Color c1 = wood_base.mix(wood_tip, clamp(depth_t + 0.12, 0.0, 1.0));
+                color.RGB c0 = wood_base.mix(wood_tip, depth_t);
+                color.RGB c1 = wood_base.mix(wood_tip, clamp(depth_t + 0.12, 0.0, 1.0));
 
                 vec3.Vec3 next_pos = cur.pos.along(cur.fwd, dist);
 

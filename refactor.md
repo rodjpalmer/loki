@@ -1,5 +1,101 @@
 # Procedural systems, prefabs and demos
 
+## Current direction: domain factories and genetics
+
+The user has reprioritized the refactor around domain-oriented prefab modules.
+Low-level generators remain independently usable. Parameterized factories are
+code; named instances are TOML data parsed into their inputs. Optional genetics
+must work without prefabs or named data and be separate from the low-level generator. Fauna
+includes humans, aliens and other animals under the same general conventions;
+plants, buildings and textures are separate domains. A project's own data or
+assets must not require builtin stock.
+
+Colour slice done: `std:art/color` owns normalized-float `RGB`, byte `RGBA`,
+conversions, HSV, luminance and contrast. UI, its backends and consumers use
+the shared types; `loki:themes` delegates shared calculations. In-memory UI
+embeds the same colour source, so changing it needs a rebuild. Focused colour,
+UI, isolated VM, prefab and native tests pass; Explorer's bundled tests pass
+45/45. The older `ui`, `themes` and `forms_ui` test files are blocked by the
+pre-existing `switch!` parse error in `loki:term`. Texture work remains separate.
+
+Current texture slice: make a direct picture for every `loki:texture.Pattern`;
+move named texture stock to TOML descriptions grouped by practical usage, with
+old-school work in its own group; and rebuild the Shiny example around those
+descriptions rather than biome catalogs. Keep `std:art/shiny` available to its
+existing users until their separate migrations.
+
+Basic physical environments such as land, water and air may be reusable traits,
+including combinations where appropriate. Specific biomes, habitat catalogs,
+including forest, grassland and similar categories, species selection and world
+assembly are optional policy, not core requirements.
+Existing three-bit habitat values came from the old eight-category scheme:
+preserve the bits, but do not silently reinterpret them as a new land/water/air
+encoding. The eventual trait representation and genome compatibility remain open.
+
+The existing whole-world assembler is now `std:demo/biome`, not a core life
+module. Explorer, dungeon2, the biome example and tests explicitly import it.
+Its named-content dependencies still need to be removed or made optional.
+The biome and nature-adapter tests pass with and without JIT; the biome tests
+also pass natively. Explorer's strict-bastion bundle passes all 45 tests, and
+the rebuilt embedded-VM discovery test passes.
+
+The first fauna experiment is `std:prefab/fauna/alien`: it decodes a
+versioned TOML description into an alien `Spec`. Its caller supplies
+the text and its source name; the module neither finds nor loads builtin data.
+Common fauna TOML validation is extracted into `std:prefab/fauna/schema`
+and shared by the human, alien and animal loaders.
+The 13 legacy alien specs and their experimental starting genomes have been
+converted into [`prefab/fauna/alien/`](std/prefab/fauna/alien/), not automatically bundled.
+An optional `[genetics]` table declares `system` and optionally `genome`;
+without it a prefab has no genetics. This is metadata, not an automatic import:
+the consumer chooses supported systems and must reject unsupported ones.
+Before removing the old code, tests compared all 13 TOML specs and genomes
+against it. Apps must explicitly provide their chosen data.
+
+**Alien slice:** the alien model has moved from `std:life/alien` to
+`std:3d/alien`, and experimental genetics remains at `std:life/alien_genes`
+independently of prefabs. Genetics currently imports the model for its explicit
+specification and agent conversions; separating that adapter is still open.
+Their named preset code has been removed.
+The example and tests now read the TOML stock, and documentation and embedded
+VM registration have been updated. The updated metadata and standalone
+genetics pass focused VM (including no-JIT and strict bastion) and `loki-tp`
+tests; the viewer and embedded-VM tests pass. Old imports break:
+the user has authorized breaking APIs to establish clean boundaries.
+The user considers most existing genetics poor proof-of-concept work; do not
+freeze these designs or assume preserving their behavior is the goal. Human
+genetics is the better starting point when designing the shared pattern.
+The shared fauna API, asset replacement contracts, and builtin distribution in
+bundles, workers and isolated VMs remain to be designed and verified.
+Isolated VMs currently cannot import the alien builder because `loki:sdf` is
+not available there; do not broaden isolation merely to load prefab data.
+
+**Human slice done:** `std:3d/humanoid` builds explicit specifications, and
+`std:life/humanoid_genes` works without prefabs. All ten original specs and
+genomes were converted and compared before removing their named APIs; checksums
+and genome values remain in `bench/tests/prefab_human.loki`. The shared-schema
+reader accepts optional genetics metadata. The viewer reads
+`std/prefab/fauna/human/` from the repository root; Explorer owns its nomad in
+`apps/explorer/assets/fauna/human/nomad.toml`, read with `app.assets`.
+The human tests pass in JIT, no-JIT and native modes, and Explorer's traveller
+asset has been exercised in development, bastion, a strict-bastion bundle, and
+native tests. Embedded VM module discovery passes after rebuilding.
+
+**Other fauna in progress:** all 25 old animal specs and genomes have been
+captured under `prefab/fauna/{animal,bird,fish,insect}/` and compared against
+the old implementations. Spiders are under `animal`, not `insect`. The common
+`prefab/fauna/animal` decoder uses the shared schema. Legacy catalog APIs and
+callers still exist: the files are snapshots, not yet the source of truth.
+The core-specific eight-habitat enum, built-in habitat species selection, and
+unused `random_for_habitat` have been removed. Genetic affinity bits remain as
+an application-defined integer, with no new interpretation assigned. Animal
+snapshot and standalone tests pass with JIT, without JIT, and natively; the
+existing fauna, genetics and biome regression tests also pass.
+`std:life/fauna`, `fauna_genes` and `biome` still embed and select named
+species. Explorer's birds, wildlife and nature adapter, biome construction,
+fauna examples and tests use them. Finish extracting those dependencies and
+make project-owned assets explicit.
+
 ## Aim
 
 The procedural systems have grown around examples. Separate the reusable machinery from the named things made with it, and from the choices made by a demo. Prefabs are rapid-development helpers, not a framework that a finished project must use. A game can start with the builtins, copy and change them, supply its own files or code, or use none of them.
@@ -21,12 +117,12 @@ The procedural systems have grown around examples. Separate the reusable machine
 - A file and a code helper are alternative ways of supplying data to the same system. Neither is compulsory; a generator must also accept a specification made directly in code.
 - A missing name, bad file, missing reference or invalid value is an error with useful context, not a silent default. A conspicuous pink object or diagnostic sound can be an explicit development choice.
 - Do not let a change to builtin content silently change a shipped project. A project can copy and own the data it uses; document what must also be versioned to reproduce a generated result.
-- Preserve behavior in the demos during migration. Keep existing APIs as compatibility wrappers where practical; decide removal separately rather than deleting short constructors merely to have one spelling.
+- Preserve useful demo behavior where practical. The user has authorized breaking old APIs rather than retaining compatibility wrappers that compromise the new boundaries.
 - Make changes one family at a time, with its callers, tests and documentation. Do not introduce a universal catalog, plugin system or configurable abstraction before a real use needs it.
 
 ## Inventory and boundaries
 
-First task: inventory the current sources and decide what is system, optional content or demo policy. The inventory below is complete for the initial scope; recheck names, callers and counts as each family is migrated rather than relying on old estimates.
+The inventory below describes the earlier state; recheck names, callers and counts as each family is migrated rather than relying on old estimates.
 
 | Area and sources | Reusable system | Named content or demo policy to separate | Dependencies and cautions |
 |---|---|---|---|
@@ -34,7 +130,7 @@ First task: inventory the current sources and decide what is system, optional co
 | [`std:3d/weapons`](std/3d/weapons.loki), [`weapon_models`](std/3d/weapon_models.loki) | Viewmodel pose, animation, rendering, `ModelSpec`, parts and custom draw | Named weapon models and `for_weapon`'s name-based selection | The catalog contains 50 names; some models are procedural or use callbacks. A general model needs weapon-specific muzzle position, orientation and animation information. Do not assume every model is serializable as parts. |
 | [`std:art/shiny`](std/art/shiny.loki) | `loki:texture` recipes and layer helpers, effects and parameterized maths | Named recipes, category lists, biome kits and moving/all catalogs | Preserve all fields, including normal, glow and animation behavior, and parameters such as `bricks(seed, across)`. A snapshot of default arguments is not a substitute for the parameterized function. |
 | [`std:life/fauna`](std/life/fauna.loki), [`fauna_genes`](std/life/fauna_genes.loki) | Animal building, body plans, rigging, behavior and genome operations | Named species, habitat groupings and taxon-to-preset mappings | Genome presets derive from specs; surfaces use `shiny`. Preserve seed and LOD behavior and keep custom specs and genomes usable without a catalog. |
-| [`std:life/humanoid`](std/life/humanoid.loki), [`humanoid_genes`](std/life/humanoid_genes.loki); [`alien`](std/life/alien.loki), [`alien_genes`](std/life/alien_genes.loki) | Builders, animation, genetics and configurable body parts | Named people and alien specs, aliases and starting genomes | Genome presets derive from specs; these builders also use other life and texture modules. Preserve their custom-spec paths. |
+| [`std:3d/humanoid`](std/3d/humanoid.loki), [`humanoid_genes`](std/life/humanoid_genes.loki); [`std:3d/alien`](std/3d/alien.loki), [`alien genetics`](std/life/alien_genes.loki) | Builders, animation, genetics and configurable body parts | Named people and alien specs, aliases and starting genomes | Both have separate model, optional genetics and TOML descriptions. They still use shared life and texture modules. |
 | [`std:life/foliage`](std/life/foliage.loki), [`flora_genes`](std/life/flora_genes.loki), [`tufts`](std/life/tufts.loki), [`std:3d/groundcover`](std/3d/groundcover.loki) | L-system expansion, mesh and tuft builders, genetics and cover placement | Species specs, named plant genomes and small-plant starting settings | Flora genetics uses oak, birch and other foliage specs as growth templates and modifies their rules. Separate these dependencies deliberately; do not make generation require an optional example catalog. |
 | [`std:life/texture_genes`](std/life/texture_genes.loki), [`building_genes`](std/life/building_genes.loki), [`genes`](std/life/genes.loki) | Genome encoding, mutation, breeding, material/mesh construction | Named genomes and material or culture starting points | Genome codes and their interpretation are public behavior. Both texture and building generation use `shiny`; identify algorithmic surfaces separately from optional examples. |
 | [`std:game/weather`](std/game/weather.loki), [`std:3d/player3d`](std/3d/player3d.loki) | Weather simulation and movement models | Named climates and walking, flying, racing and boating settings | Explicit custom settings must remain usable; weather state and movement logic are not prefab data. |
@@ -42,7 +138,7 @@ First task: inventory the current sources and decide what is system, optional co
 | [`std:2d/particles2d`](std/2d/particles2d.loki), [`sdl:effects`](doc/API/sdl/effects.md) | Particle simulation and rendering | Named 2D looks and 3D particle starting settings | Audit both; move only settings that can be supplied independently of the rendering algorithms. |
 | [`std:game/procgen`](std/game/procgen.loki), [`std:art/sprites`](std/art/sprites.loki) | Seeded map and sprite algorithms | Map starting settings, palettes and named sprite kinds | Most sprite shapes are code. Do not claim that every kind is a TOML recipe. |
 | [`std:3d/rig`](std/3d/rig.loki) | Rig construction, IK and gait algorithms | Parameterized body-plan starting points | Audit whether any named data is genuinely useful to extract; these are primarily builders, not a catalog of records. |
-| [`std:life/biome`](std/life/biome.loki) | Demo-oriented world assembly, not a core system | Places, matching choices and generation of a particular demo world | Explorer, the biome example, dungeon2 and tests use it. It may move to demo/shared-example code or go away. Do not design a generic biome framework to preserve it. |
+| [`std:demo/biome`](std/demo/biome.loki) | Demo-oriented world assembly, not a core system | Places, matching choices and generation of a particular demo world | Explorer, the biome example, dungeon2 and tests use it. Do not design a generic biome framework to preserve it. |
 | [`std:earth/nature`](std/earth/nature.loki) | Facts derived from real regions | Explorer's interpretation as a biome and selection of builtin plant/animal names | Separated: nature returns observations; Explorer owns the conversion. |
 
 The General MIDI instruments, UI themes and camera shots are outside the initial prefab migration. This is a scope decision, not a claim that none contain data.
@@ -58,7 +154,9 @@ Before this step, [`nature.loki`](std/earth/nature.loki) constructed a `biome.Si
 3. Update [`apps/explorer/biomes.loki`](apps/explorer/biomes.loki), any other callers, [`bench/tests/nature.loki`](bench/tests/nature.loki), relevant API/HOWTO docs and examples. Separate tests of region facts from tests of demo conversion.
 4. Verify that nature has no dependency on biome, fauna/flora prefab catalogs or demo code; an unknown observed species is retained. Test full and missing region layers, repeated observations and deterministic ordering, and the Explorer adapter's existing outputs.
 
-Do not delete or relocate biome in this step. Its consumers include [`apps/explorer`](apps/explorer), [`examples/3d/biome`](examples/3d/biome), [`apps/dungeon2`](apps/dungeon2) and tests; deal with each when its actual needs are clear.
+The later relocation of biome to `std:demo/biome` updated its consumers in
+[`apps/explorer`](apps/explorer), [`examples/3d/biome`](examples/3d/biome),
+[`apps/dungeon2`](apps/dungeon2) and tests.
 
 ## Shooter vertical slice
 
@@ -97,13 +195,13 @@ Decide the exact module names and signatures in the pilot. `.pfb` here means a p
 
 ## Migration and checks
 
-The user wants a separate investigation of the existing textures implementation before its prefab refactor. This is a sidetrack, not approval to begin that migration. The next planned implementation slice remains the shooter unless reprioritized.
-
-1. **Inventory and boundaries**: completed above; recheck each area before implementation.
-2. **Nature**: completed as above; rerun the adapter and Explorer tests with the normal runner now that the CSG reserved-name conflict is resolved.
-3. **Shooter vertical slice**: separate simulation, optional weapon/model content and demo policy; prove builtin, file and custom-code paths.
-4. **Texture pilot**: migrate a representative small group, including an animated recipe and a parameterized one. Judge the format, conversion, packaging and custom-only workflow before migrating the rest.
-5. **Other families**: migrate incrementally in dependency order. Keep genuine generator templates in the system or provide them explicitly; do not replace formulas with frozen defaults. Revisit biome only after its consumers are separated.
+The current priority is the domain-oriented prefab refactor described at the
+top of this file, beginning with fauna. The earlier shooter-first and
+texture-investigation ordering is superseded. After aliens, use human genetics
+as the stronger reference for common fauna conventions, then migrate other
+fauna, plants, buildings and textures. Separate generator templates from named
+stock; do not replace parameterized formulas with frozen defaults. Revisit
+biome after its consumers are separated.
 
 For each family:
 

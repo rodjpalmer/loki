@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B304E0469566-016D16448ECE7733-BCA64623B3C4BB31"
+
+[spec]
+name = "medusa"
+seed = 1
+lod = 0
+plan = "Medusa"
+height = 1.2
+bulk = 1.0
+limb_len = 1.1
+limb_thick = 0.0
+head_size = 1.1
+eyes = 0
+limbs = 0
+tentacles = 8
+horns = "None"
+horn_size = 0.0
+plating = 0
+glow = 0.6
+markings = 0.0
+
+[spec.skin]
+r = 0.47058823529411764
+g = 0.5882352941176471
+b = 0.7843137254901961
+
+[spec.accent]
+r = 0.7058823529411765
+g = 0.5098039215686274
+b = 0.7843137254901961
+
+[spec.glow_color]
+r = 0.5882352941176471
+g = 0.9019607843137255
+b = 1.0
+
+[spec.eye_color]
+r = 0.9411764705882353
+g = 0.9803921568627451
+b = 1.0

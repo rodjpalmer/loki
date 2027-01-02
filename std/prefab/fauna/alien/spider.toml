@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B2440333A533-016D1644AF23809B-791569ECCC1C5E54"
+
+[spec]
+name = "spider"
+seed = 1
+lod = 0
+plan = "Arachnid"
+height = 0.9
+bulk = 1.0
+limb_len = 1.15
+limb_thick = 0.8
+head_size = 0.0
+eyes = 8
+limbs = 0
+tentacles = 0
+horns = "None"
+horn_size = 0.0
+plating = 0
+glow = 0.2
+markings = 0.0
+
+[spec.skin]
+r = 0.20392156862745098
+g = 0.1803921568627451
+b = 0.20392156862745098
+
+[spec.accent]
+r = 0.47058823529411764
+g = 0.1568627450980392
+b = 0.17254901960784313
+
+[spec.glow_color]
+r = 0.7058823529411765
+g = 0.9411764705882353
+b = 0.47058823529411764
+
+[spec.eye_color]
+r = 0.8627450980392157
+g = 0.23529411764705882
+b = 0.19607843137254902

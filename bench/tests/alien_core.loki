@@ -1,0 +1,8 @@
+import "std:3d/alien";
+
+test "an alien can be built without prefab or genetics modules" {
+    alien.Spec spec = alien.Spec{.plan = .Arachnid, .seed = 3, .lod = 2, .height = 0.9, .eyes = 8};
+    alien.Alien a = alien.build(spec);
+    assert(a.total_triangles() > 0);
+    a.free();
+}

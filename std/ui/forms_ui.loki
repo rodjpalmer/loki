@@ -10,6 +10,7 @@
 //     ...
 //     if (!form.done && forms_ui.draw(ctx, form) && form.accepted) server = forms.answers(form, server);
 
+import "std:art/color";
 import "loki:ui";
 import "loki:ui_sdl";
 import "loki:ui_themes";
@@ -107,7 +108,7 @@ bool! run(forms.Form form) {
             ui_sdl.feed_event(ctx, e);
         }
         float now = time();
-        ui.Color back = ctx.theme.panel;
+        color.RGBA back = ctx.theme.panel;
         set_color(int(back.r), int(back.g), int(back.b), 255);
         clear();
         ctx.begin(window_width(), window_height(), now - last);

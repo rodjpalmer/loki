@@ -1,0 +1,60 @@
+version = 1
+
+[genetics]
+system = "std:life/humanoid_genes"
+genome = "23A881FA36F6D9C2-02B0B8AB230741BE-694AA4A34B54C441"
+
+[spec]
+name = "nomad"
+seed = 1
+lod = 0
+height = 1.76
+bulk = 0.88
+shoulder = 0.0
+hip = 0.0
+limb_len = 1.03
+limb_thick = 0.0
+head_size = 0.0
+neck_len = 0.0
+frame = "Masculine"
+stance = "Upright"
+hair = "Locks"
+beard = "Goatee"
+face = "Long"
+nose = 1.12
+eyes = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+marks = "Lined"
+makeup = "None"
+garment = "Robe"
+garment_coverage = 0.0
+fabric = "Striped"
+trim = "Hood"
+accessory = "Staff"
+
+[spec.skin]
+r = 0.6196078431372549
+g = 0.41568627450980394
+b = 0.2823529411764706
+
+[spec.hair_color]
+r = 0.13333333333333333
+g = 0.10980392156862745
+b = 0.10196078431372549
+
+[spec.eye_color]
+r = 0.23529411764705882
+g = 0.16470588235294117
+b = 0.11764705882352941
+
+[spec.garment_color]
+r = 0.807843137254902
+g = 0.7058823529411765
+b = 0.5176470588235295
+
+[spec.accent]
+r = 0.5882352941176471
+g = 0.32941176470588235
+b = 0.18823529411764706

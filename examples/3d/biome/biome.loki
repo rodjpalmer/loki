@@ -1,6 +1,6 @@
 // examples/3d/biome/biome.loki
 //
-// A random world from std:life/biome to walk through: land, water, plants, animals, a town, sky and weather.
+// A random world from std:demo/biome to walk through: land, water, plants, animals, a town, sky and weather.
 //
 //     loki examples/3d/biome/biome.loki [preset or code] [hour] [fly]          (from the repository root)
 //
@@ -22,7 +22,7 @@ import "std:3d/groundcover";
 import "std:3d/rig";
 import "std:3d/water";
 import "std:3d/world";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/building_genes";
 import "std:life/fauna";
 import "std:life/fauna_genes";

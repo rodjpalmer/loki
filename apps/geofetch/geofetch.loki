@@ -13,6 +13,7 @@
 //
 // The data comes from volunteers and public servers: take what your game needs, not whole countries.
 
+import "std:art/color";
 import "build.loki";
 import "builders.loki";
 import "loki:app";
@@ -260,7 +261,7 @@ void outline(region.Key[] keys) {
 }
 
 void area(float x, float y, float w, float h) {
-    ui.Color c = ctx.theme.panel;
+    color.RGBA c = ctx.theme.panel;
     set_color(int(c.r), int(c.g), int(c.b), 240);
     fill_rounded_rect(x, y, w, h, 8);
     ctx.begin_area(ui.rect(x, y, w, h));

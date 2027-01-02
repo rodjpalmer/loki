@@ -1,16 +1,45 @@
 // bench/tests/alien.loki
-// std:life/alien and std:life/alien_genes: alien lifeforms, and what they inherit. No window.
+// Alien lifeforms and their experimental genetics. No window.
 
+import "loki:fs";
+import "loki:io";
 import "loki:math";
 import "std:vec3";
-import "std:life/alien";
+import "std:3d/alien";
 import "std:life/alien_genes";
+import prefab "std:prefab/fauna/alien";
 import "std:life/genes";
 
+string[]! names() {
+    string[] all = [];
+    for (fs.Path p : try (try fs.local("std/prefab/fauna/alien")).list("*.toml")) all.push(p.name[:p.name.len - 5]);
+    return all;
+}
+
+prefab.Description! named(string name) {
+    string path = "std/prefab/fauna/alien/" + name + ".toml";
+    fs.File f = try (try fs.local(path)).open("r");
+    defer f.close();
+    return try prefab.read(string(try io.read_all(f)), path);
+}
+
+alien.Spec! spec(string name, int seed = 1, int lod = 0) {
+    alien.Spec s = (try named(name)).spec;
+    s.seed = seed; s.lod = lod;
+    return s;
+}
+
+alien_genes.Genome! genome(string name) {
+    prefab.Description d = try named(name);
+    if (d.genetics.system != "std:life/alien_genes") return error(.Invalid, name + ": unsupported genetics system " + d.genetics.system);
+    return try alien_genes.from_hex(d.genetics.genome);
+}
+
 test "every preset builds, animates and deforms" {
-    assert(alien.preset_names().len == 13);
-    for (string n : alien.preset_names()) {
-        alien.Alien a = alien.from_name(n, 3, 2);
+    string[] all = try names();
+    assert(all.len == 13);
+    for (string n : all) {
+        alien.Alien a = alien.build(try spec(n, 3, 2));
         assert(a.parts.len >= 1 && a.total_triangles() > 0, n + ": no body");
         a.animate(0.7, 0.8, 1.3);
         a.animate(0.7, 0.0, 1.3);
@@ -28,8 +57,8 @@ test "every preset builds, animates and deforms" {
 
 test "every body plan is distinct from the others" {
     int[] counts = [];
-    for (string n : alien.preset_names()) {
-        alien.Alien a = alien.from_name(n, 5, 2);
+    for (string n : try names()) {
+        alien.Alien a = alien.build(try spec(n, 5, 2));
         counts.push(a.total_triangles());
         a.free();
     }
@@ -38,8 +67,8 @@ test "every body plan is distinct from the others" {
 }
 
 test "building twice gives the same" {
-    alien.Alien a = alien.build(alien.spider_spec(9, 2));
-    alien.Alien b = alien.build(alien.spider_spec(9, 2));
+    alien.Alien a = alien.build(try spec("spider", 9, 2));
+    alien.Alien b = alien.build(try spec("spider", 9, 2));
     assert(a.total_triangles() == b.total_triangles());
     for (int i, alien.Part p : a.parts) for (int k, float x : p.mesh.vertices) assert(x == b.parts[i].mesh.vertices[k]);
     a.free();
@@ -48,7 +77,7 @@ test "building twice gives the same" {
 
 test "agents wander and stay near home" {
     for (string n : ["spider", "medusa", "ooze", "saurian"]) {
-        alien.Alien a = alien.from_name(n, 4, 2);
+        alien.Alien a = alien.build(try spec(n, 4, 2));
         alien.Agent ag = alien.agent(a, vec3.of(0, 0, 0), 5);
         ag.roam_radius = 3.0;
         for (int i = 0; i < 60; i += 1) ag.update(0.05);
@@ -57,17 +86,9 @@ test "agents wander and stay near home" {
     }
 }
 
-test "preset_for finds aliens by name" {
-    assert(alien.preset_for("Xenomorph") == "spider");
-    assert(alien.preset_for("jellyfish") == "medusa");
-    assert(alien.preset_for("crab") == "crab");
-    assert(alien.preset_for("dragon") == "saurian");
-    assert(alien.preset_for("Tarrasque") == "");
-}
-
 test "spec fields change the body" {
     // more eyes and plating still build; a bigger body has more of them
-    alien.Spec s = alien.grey_spec(1, 2);
+    alien.Spec s = try spec("grey", 1, 2);
     s.eyes = 6;
     s.glow = 0.8;
     alien.Alien a = alien.build(s);
@@ -90,8 +111,8 @@ test "genome round trip" {
 }
 
 test "genomes of presets build" {
-    for (string n : alien_genes.preset_names()) {
-        alien_genes.Genome g = alien_genes.preset(n);
+    for (string n : try names()) {
+        alien_genes.Genome g = try genome(n);
         alien.Alien a = alien_genes.build(g, 2);
         assert(a.parts.len >= 1 && a.total_triangles() > 0, n);
         a.free();
@@ -99,8 +120,8 @@ test "genomes of presets build" {
 }
 
 test "from_spec round trip" {
-    for (string n : alien_genes.preset_names()) {
-        alien.Spec s = alien.spec_by_name(n, 1, 0);
+    for (string n : try names()) {
+        alien.Spec s = try spec(n, 1, 0);
         alien_genes.Genome g = alien_genes.from_spec(s);
         alien.Spec back = alien_genes.to_spec(g, 2, n);
         assert(abs(back.height - s.height) < 0.12, n);
@@ -111,8 +132,8 @@ test "from_spec round trip" {
 
 test "breed, mutate and describe" {
     math.Rng rng = math.rng(5);
-    alien_genes.Genome a = alien_genes.preset("spider");
-    alien_genes.Genome b = alien_genes.preset("medusa");
+    alien_genes.Genome a = try genome("spider");
+    alien_genes.Genome b = try genome("medusa");
     alien_genes.Genome c = alien_genes.breed(a, b, rng);
     alien_genes.Genome m = alien_genes.mutate(c, rng, 0.5, true, false, 0.3);
     assert(alien_genes.describe(m).len > 10);
@@ -126,7 +147,7 @@ test "breed, mutate and describe" {
 }
 
 test "spawn_agent applies behaviour" {
-    alien_genes.Genome g = alien_genes.preset("saurian");
+    alien_genes.Genome g = try genome("saurian");
     alien.Alien a = alien_genes.build(g, 2);
     alien.Agent ag = alien_genes.spawn_agent(g, a, vec3.of(0, 0, 0), 7);
     assert(ag.speed_scale > 0.5 && ag.speed_scale < 1.7);

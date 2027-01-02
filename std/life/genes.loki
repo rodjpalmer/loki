@@ -349,7 +349,7 @@ int nearest(float x, float lo, float hi, int most) {
 
 // The colour of three genes: a @wheel for the hue, 2 bits for how strong and 3 for how light. The
 // ends are left out, so nothing is quite black, white or glaring, and all kinds of life match.
-color.Color colour(int hue, int hue_most, int sat, int val) {
+color.RGB colour(int hue, int hue_most, int sat, int val) {
     return color.hsv(float(hue) / float(hue_most + 1) * 360.0, span(sat, 3, 0.06, 0.88), span(val, 7, 0.12, 0.94));
 }
 
@@ -358,7 +358,7 @@ struct ColourGenes {
 }
 
 // The three genes nearest to a colour
-ColourGenes colour_genes(color.Color c, int hue_most) {
+ColourGenes colour_genes(color.RGB c, int hue_most) {
     color.Hsv x = c.hsv();
     return ColourGenes{
         .hue = int(x.h / 360.0 * float(hue_most + 1) + 0.5) % (hue_most + 1),

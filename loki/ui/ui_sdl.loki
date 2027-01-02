@@ -2,6 +2,7 @@
 // offscreen Texture Canvas for diegetic 3D panels, and direct batched sdl:gpu)
 // plus SDL3 event & host synchronization helpers.
 
+import "std:art/color";
 import "loki:ui";
 import "sdl:gpu";
 import "sdl:input";
@@ -21,7 +22,7 @@ void _sdl_draw_line(float x1, float y1, float x2, float y2) { draw_line(x1, y1, 
 // 1. Renderer2D — SDL3 2D Renderer (works for 2D apps & 2D HUD over 3D)
 // ---------------------------------------------------------------------------
 
-int _rgb_int(ui.Color c) { return int(c.r) << 16 | int(c.g) << 8 | int(c.b); }
+int _rgb_int(color.RGBA c) { return int(c.r) << 16 | int(c.g) << 8 | int(c.b); }
 
 class Renderer2D {
     ui.Font font;
@@ -58,13 +59,13 @@ class Renderer2D {
         }
     }
 
-    void fill_rect(ui.Rect r, ui.Color c) {
+    void fill_rect(ui.Rect r, color.RGBA c) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         _sdl_fill_rect(r.x, r.y, r.w, r.h);
     }
 
-    void stroke_rect(ui.Rect r, ui.Color c, float thickness) {
+    void stroke_rect(ui.Rect r, color.RGBA c, float thickness) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         if (thickness <= 1.1) {
@@ -74,62 +75,62 @@ class Renderer2D {
         }
     }
 
-    void fill_rounded_rect(ui.Rect r, float radius, ui.Color c) {
+    void fill_rounded_rect(ui.Rect r, float radius, color.RGBA c) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         _sdl_fill_rounded_rect(r.x, r.y, r.w, r.h, radius);
     }
 
-    void stroke_rounded_rect(ui.Rect r, float radius, ui.Color c, float thickness) {
+    void stroke_rounded_rect(ui.Rect r, float radius, color.RGBA c, float thickness) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         draw_rounded_rect(r.x, r.y, r.w, r.h, radius, thickness);
     }
 
-    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool horizontal) {
+    void fill_gradient_rect(ui.Rect r, color.RGBA c1, color.RGBA c2, bool horizontal) {
         if (r.w <= 0.0 || r.h <= 0.0) return;
         _sdl_fill_gradient_rect(r.x, r.y, r.w, r.h,
             int(c1.r), int(c1.g), int(c1.b), int(c1.a),
             int(c2.r), int(c2.g), int(c2.b), int(c2.a), horizontal);
     }
 
-    void fill_circle(float cx, float cy, float radius, ui.Color c) {
+    void fill_circle(float cx, float cy, float radius, color.RGBA c) {
         if (c.a == 0 || radius <= 0.0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         _sdl_fill_circle(cx, cy, radius);
     }
 
-    void stroke_circle(float cx, float cy, float radius, ui.Color c, float thickness) {
+    void stroke_circle(float cx, float cy, float radius, color.RGBA c, float thickness) {
         if (c.a == 0 || radius <= 0.0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         draw_circle(cx, cy, radius, thickness);
     }
 
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) {
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c) {
         if (c.a == 0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         _sdl_fill_triangle(x1, y1, x2, y2, x3, y3);
     }
 
-    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) {
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA c) {
         if (c.a == 0) return;
         set_color(int(c.r), int(c.g), int(c.b), int(c.a));
         _sdl_draw_line(x1, y1, x2, y2);
     }
 
-    void _draw_font(ui.Font f, string text, float x, float y, ui.Color c) {
+    void _draw_font(ui.Font f, string text, float x, float y, color.RGBA c) {
         if (c.a == 0 || text == "") return;
         f.draw(text, x, y, _rgb_int(c), float(c.a) / 255.0);
     }
 
-    void draw_text(string text, float x, float y, ui.Color c) { this._draw_font(this.font, text, x, y, c); }
+    void draw_text(string text, float x, float y, color.RGBA c) { this._draw_font(this.font, text, x, y, c); }
     float measure_text(string text) { return this.font.width(text); }
     float line_height() { return this.font.line_height(); }
-    void draw_mono(string text, float x, float y, ui.Color c) { this._draw_font(this.mono, text, x, y, c); }
+    void draw_mono(string text, float x, float y, color.RGBA c) { this._draw_font(this.mono, text, x, y, c); }
     float measure_mono(string text) { return this.mono.width(text); }
     float mono_line_height() { return this.mono.line_height(); }
 
-    void draw_image(Any image, ui.Rect dst, ui.Color tint) {
+    void draw_image(Any image, ui.Rect dst, color.RGBA tint) {
         if (image is Texture tex) {
             tint_texture(tex, int(tint.r), int(tint.g), int(tint.b), int(tint.a));
             draw_texture(tex, dst.x, dst.y, dst.w, dst.h);
@@ -152,7 +153,7 @@ class CanvasRenderer {
     Texture texture;
     int width;
     int height;
-    ui.Color clear_color;
+    color.RGBA clear_color;
     bool auto_clear;
     Renderer2D inner;
 
@@ -175,22 +176,22 @@ class CanvasRenderer {
 
     void push_clip(ui.Rect r) { this.inner.push_clip(r); }
     void pop_clip() { this.inner.pop_clip(); }
-    void fill_rect(ui.Rect r, ui.Color c) { this.inner.fill_rect(r, c); }
-    void stroke_rect(ui.Rect r, ui.Color c, float thickness) { this.inner.stroke_rect(r, c, thickness); }
-    void fill_rounded_rect(ui.Rect r, float radius, ui.Color c) { this.inner.fill_rounded_rect(r, radius, c); }
-    void stroke_rounded_rect(ui.Rect r, float radius, ui.Color c, float thickness) { this.inner.stroke_rounded_rect(r, radius, c, thickness); }
-    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool horizontal) { this.inner.fill_gradient_rect(r, c1, c2, horizontal); }
-    void fill_circle(float cx, float cy, float radius, ui.Color c) { this.inner.fill_circle(cx, cy, radius, c); }
-    void stroke_circle(float cx, float cy, float radius, ui.Color c, float thickness) { this.inner.stroke_circle(cx, cy, radius, c, thickness); }
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) { this.inner.fill_triangle(x1, y1, x2, y2, x3, y3, c); }
-    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) { this.inner.draw_line(x1, y1, x2, y2, c); }
-    void draw_text(string text, float x, float y, ui.Color c) { this.inner.draw_text(text, x, y, c); }
+    void fill_rect(ui.Rect r, color.RGBA c) { this.inner.fill_rect(r, c); }
+    void stroke_rect(ui.Rect r, color.RGBA c, float thickness) { this.inner.stroke_rect(r, c, thickness); }
+    void fill_rounded_rect(ui.Rect r, float radius, color.RGBA c) { this.inner.fill_rounded_rect(r, radius, c); }
+    void stroke_rounded_rect(ui.Rect r, float radius, color.RGBA c, float thickness) { this.inner.stroke_rounded_rect(r, radius, c, thickness); }
+    void fill_gradient_rect(ui.Rect r, color.RGBA c1, color.RGBA c2, bool horizontal) { this.inner.fill_gradient_rect(r, c1, c2, horizontal); }
+    void fill_circle(float cx, float cy, float radius, color.RGBA c) { this.inner.fill_circle(cx, cy, radius, c); }
+    void stroke_circle(float cx, float cy, float radius, color.RGBA c, float thickness) { this.inner.stroke_circle(cx, cy, radius, c, thickness); }
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c) { this.inner.fill_triangle(x1, y1, x2, y2, x3, y3, c); }
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA c) { this.inner.draw_line(x1, y1, x2, y2, c); }
+    void draw_text(string text, float x, float y, color.RGBA c) { this.inner.draw_text(text, x, y, c); }
     float measure_text(string text) { return this.inner.measure_text(text); }
     float line_height() { return this.inner.line_height(); }
-    void draw_mono(string text, float x, float y, ui.Color c) { this.inner.draw_mono(text, x, y, c); }
+    void draw_mono(string text, float x, float y, color.RGBA c) { this.inner.draw_mono(text, x, y, c); }
     float measure_mono(string text) { return this.inner.measure_mono(text); }
     float mono_line_height() { return this.inner.mono_line_height(); }
-    void draw_image(Any image, ui.Rect dst, ui.Color tint) { this.inner.draw_image(image, dst, tint); }
+    void draw_image(Any image, ui.Rect dst, color.RGBA tint) { this.inner.draw_image(image, dst, tint); }
 
     // Feeds normalized [0..1] UV coordinates (e.g., from a 3D panel raycast) into ctx.
     void feed_uv(ui.Context ctx, float u, float v, bool down) {
@@ -215,7 +216,7 @@ class CanvasRenderer {
     }
 }
 
-CanvasRenderer! canvas_renderer(int width, int height, ui.Font font = null, ui.Color clear_color = ui.rgba(0, 0, 0, 0), ui.Font mono = null) {
+CanvasRenderer! canvas_renderer(int width, int height, ui.Font font = null, color.RGBA clear_color = color.rgba(0, 0, 0, 0), ui.Font mono = null) {
     Texture tex = try create_canvas(width, height);
     return CanvasRenderer{
         .texture     = tex,
@@ -243,7 +244,7 @@ class GpuRenderer {
     PictureFont font;
     PictureFont mono;
     bool clear;
-    ui.Color clear_color;
+    color.RGBA clear_color;
     ui.Rect[] clip_stack;
     map[string]Texture text_cache;
     int max_cache;
@@ -282,54 +283,54 @@ class GpuRenderer {
         }
     }
 
-    void fill_rect(ui.Rect r, ui.Color c) {
+    void fill_rect(ui.Rect r, color.RGBA c) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         gpu.ui_rect(r.x, r.y, r.w, r.h, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void stroke_rect(ui.Rect r, ui.Color c, float thickness) {
+    void stroke_rect(ui.Rect r, color.RGBA c, float thickness) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         gpu.ui_rounded_outline(r.x, r.y, r.w, r.h, 0.0, thickness, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void fill_rounded_rect(ui.Rect r, float radius, ui.Color c) {
+    void fill_rounded_rect(ui.Rect r, float radius, color.RGBA c) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         gpu.ui_rounded_rect(r.x, r.y, r.w, r.h, radius, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void stroke_rounded_rect(ui.Rect r, float radius, ui.Color c, float thickness) {
+    void stroke_rounded_rect(ui.Rect r, float radius, color.RGBA c, float thickness) {
         if (c.a == 0 || r.w <= 0.0 || r.h <= 0.0) return;
         gpu.ui_rounded_outline(r.x, r.y, r.w, r.h, radius, thickness, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool horizontal) {
+    void fill_gradient_rect(ui.Rect r, color.RGBA c1, color.RGBA c2, bool horizontal) {
         if (r.w <= 0.0 || r.h <= 0.0) return;
         gpu.ui_gradient_rect(r.x, r.y, r.w, r.h,
             int(c1.r), int(c1.g), int(c1.b), int(c1.a),
             int(c2.r), int(c2.g), int(c2.b), int(c2.a), horizontal);
     }
 
-    void fill_circle(float cx, float cy, float radius, ui.Color c) {
+    void fill_circle(float cx, float cy, float radius, color.RGBA c) {
         if (c.a == 0 || radius <= 0.0) return;
         gpu.ui_circle(cx, cy, radius, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void stroke_circle(float cx, float cy, float radius, ui.Color c, float thickness) {
+    void stroke_circle(float cx, float cy, float radius, color.RGBA c, float thickness) {
         if (c.a == 0 || radius <= 0.0) return;
         gpu.ui_circle_outline(cx, cy, radius, thickness, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) {
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c) {
         if (c.a == 0) return;
         gpu.ui_triangle(x1, y1, x2, y2, x3, y3, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) {
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA c) {
         if (c.a == 0) return;
         gpu.ui_line(x1, y1, x2, y2, 1.0, int(c.r), int(c.g), int(c.b), int(c.a));
     }
 
-    void _draw_font(PictureFont f, string kind, string text, float x, float y, ui.Color c) {
+    void _draw_font(PictureFont f, string kind, string text, float x, float y, color.RGBA c) {
         if (c.a == 0 || text == "") return;
         string key = kind + text;
         Texture tex = null;
@@ -343,14 +344,14 @@ class GpuRenderer {
         gpu.ui_texture(tex, round(x), round(y), float(tex.w), float(tex.h), int(c.r), int(c.g), int(c.b), int(c.a), true);
     }
 
-    void draw_text(string text, float x, float y, ui.Color c) { this._draw_font(this.font, "p:", text, x, y, c); }
+    void draw_text(string text, float x, float y, color.RGBA c) { this._draw_font(this.font, "p:", text, x, y, c); }
     float measure_text(string text) { return this.font.width(text); }
     float line_height() { return this.font.line_height(); }
-    void draw_mono(string text, float x, float y, ui.Color c) { this._draw_font(this.mono, "m:", text, x, y, c); }
+    void draw_mono(string text, float x, float y, color.RGBA c) { this._draw_font(this.mono, "m:", text, x, y, c); }
     float measure_mono(string text) { return this.mono.width(text); }
     float mono_line_height() { return this.mono.line_height(); }
 
-    void draw_image(Any image, ui.Rect dst, ui.Color tint) {
+    void draw_image(Any image, ui.Rect dst, color.RGBA tint) {
         if (image is Texture tex) {
             gpu.ui_texture(tex, dst.x, dst.y, dst.w, dst.h,
                 int(tint.r), int(tint.g), int(tint.b), int(tint.a), true);
@@ -369,7 +370,7 @@ class GpuRenderer {
     }
 }
 
-GpuRenderer gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, ui.Color clear_color = ui.rgba(0, 0, 0, 0), PictureFont mono = null) {
+GpuRenderer gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, color.RGBA clear_color = color.rgba(0, 0, 0, 0), PictureFont mono = null) {
     if (font == null) font = builtin_font();
     return GpuRenderer{
         .target      = target,
@@ -485,7 +486,7 @@ class App {
     }
 
     void clear_bg(int delta = -12) {
-        ui.Color bg = ui.brighten(this.ctx.theme.bg, delta);
+        color.RGBA bg = color.brighten_rgba(this.ctx.theme.bg, delta);
         set_color(int(bg.r), int(bg.g), int(bg.b), 255);
         clear();
     }

@@ -1,3 +1,4 @@
+import "std:art/color";
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:term";
@@ -10,19 +11,19 @@ class MockRenderer {
     void end_frame() {}
     void push_clip(ui.Rect r) {}
     void pop_clip() {}
-    void fill_rect(ui.Rect r, ui.Color c) { draws += 1; }
-    void stroke_rect(ui.Rect r, ui.Color c, float th) { draws += 1; }
-    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) { draws += 1; }
-    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) { draws += 1; }
-    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool h) { draws += 1; }
-    void fill_circle(float cx, float cy, float rad, ui.Color c) { draws += 1; }
-    void stroke_circle(float cx, float cy, float rad, ui.Color c, float th) { draws += 1; }
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) { draws += 1; }
-    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) { draws += 1; }
-    void draw_text(string text, float x, float y, ui.Color c) { draws += 1; }
+    void fill_rect(ui.Rect r, color.RGBA c) { draws += 1; }
+    void stroke_rect(ui.Rect r, color.RGBA c, float th) { draws += 1; }
+    void fill_rounded_rect(ui.Rect r, float rad, color.RGBA c) { draws += 1; }
+    void stroke_rounded_rect(ui.Rect r, float rad, color.RGBA c, float th) { draws += 1; }
+    void fill_gradient_rect(ui.Rect r, color.RGBA c1, color.RGBA c2, bool h) { draws += 1; }
+    void fill_circle(float cx, float cy, float rad, color.RGBA c) { draws += 1; }
+    void stroke_circle(float cx, float cy, float rad, color.RGBA c, float th) { draws += 1; }
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c) { draws += 1; }
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA c) { draws += 1; }
+    void draw_text(string text, float x, float y, color.RGBA c) { draws += 1; }
     float measure_text(string text) { return float(char_count(text)) * 8.0; }
     float line_height() { return 14.0; }
-    void draw_image(Any image, ui.Rect dst, ui.Color tint) { draws += 1; }
+    void draw_image(Any image, ui.Rect dst, color.RGBA tint) { draws += 1; }
 }
 
 test "Section 1: custom_painter, multi-button mouse, and UI scale" {
@@ -59,7 +60,7 @@ test "Section 2: textbox selection, dropdown, closable window, HSV picker" {
     string s = "hello";
     if (ctx.begin_window("w", "Win", ui.rect(10, 10, 300, 320), ui.WIN_CLOSABLE)) {
         s = ctx.textbox("t1", s);
-        ui.Color c = ctx.color_picker("cp", ui.hex(0x3584E4));
+        color.RGBA c = ctx.color_picker("cp", color.rgba_hex(0x3584E4));
         assert(c.a == 255);
         ctx.end_window();
     }
@@ -202,26 +203,26 @@ class MonoMockRenderer {
     void end_frame() {}
     void push_clip(ui.Rect r) {}
     void pop_clip() {}
-    void fill_rect(ui.Rect r, ui.Color c) {}
-    void stroke_rect(ui.Rect r, ui.Color c, float th) {}
-    void fill_rounded_rect(ui.Rect r, float rad, ui.Color c) {}
-    void stroke_rounded_rect(ui.Rect r, float rad, ui.Color c, float th) {}
-    void fill_gradient_rect(ui.Rect r, ui.Color c1, ui.Color c2, bool h) {}
-    void fill_circle(float cx, float cy, float rad, ui.Color c) {}
-    void stroke_circle(float cx, float cy, float rad, ui.Color c, float th) {}
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, ui.Color c) {}
-    void draw_line(float x1, float y1, float x2, float y2, ui.Color c) {}
-    void draw_text(string text, float x, float y, ui.Color c) {
+    void fill_rect(ui.Rect r, color.RGBA c) {}
+    void stroke_rect(ui.Rect r, color.RGBA c, float th) {}
+    void fill_rounded_rect(ui.Rect r, float rad, color.RGBA c) {}
+    void stroke_rounded_rect(ui.Rect r, float rad, color.RGBA c, float th) {}
+    void fill_gradient_rect(ui.Rect r, color.RGBA c1, color.RGBA c2, bool h) {}
+    void fill_circle(float cx, float cy, float rad, color.RGBA c) {}
+    void stroke_circle(float cx, float cy, float rad, color.RGBA c, float th) {}
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c) {}
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA c) {}
+    void draw_text(string text, float x, float y, color.RGBA c) {
         this.text_calls.push(TextCall{ .text = text, .x = x, .y = y });
     }
     float measure_text(string text) { return this.font.width(text); }
     float line_height() { return this.font.line_height(); }
-    void draw_mono(string text, float x, float y, ui.Color c) {
+    void draw_mono(string text, float x, float y, color.RGBA c) {
         this.mono_calls.push(TextCall{ .text = text, .x = x, .y = y });
     }
     float measure_mono(string text) { return this.mono.width(text); }
     float mono_line_height() { return this.mono.line_height(); }
-    void draw_image(Any image, ui.Rect dst, ui.Color tint) {}
+    void draw_image(Any image, ui.Rect dst, color.RGBA tint) {}
 }
 
 test "Section 4: second mono font in markdown and terminal, seamless box joins" {

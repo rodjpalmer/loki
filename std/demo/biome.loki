@@ -1,4 +1,4 @@
-// std:life/biome - a living world from three numbers: land, ground, water, plants, animals, weather and
+// std:demo/biome - an optional example world from three numbers: land, ground, water, plants, animals, weather and
 // a town, all of which belong together. It needs no window.
 //
 //     biome.Kit k = biome.kit(biome.random(math.rng(7)));
@@ -1067,7 +1067,7 @@ Land land(Field height, float x, float z, float size, int cells, float tile = 4,
 // Another hue, by steps of 11 degrees, and lighter or darker
 int shifted(int c, int hue, float light) {
     genes.ColourGenes h = genes.colour_genes(color.hex(c), 31);
-    color.Color turned = hue == 0 ? color.hex(c) : genes.colour((h.hue + hue) & 31, 31, h.sat, h.val);
+    color.RGB turned = hue == 0 ? color.hex(c) : genes.colour((h.hue + hue) & 31, 31, h.sat, h.val);
     return turned.scaled(light).packed();
 }
 

@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B26701386842-016D1644AF8905A2-651168E3D2CB6344"
+
+[spec]
+name = "beast"
+seed = 1
+lod = 0
+plan = "Beast"
+height = 1.05
+bulk = 1.25
+limb_len = 0.0
+limb_thick = 1.15
+head_size = 0.0
+eyes = 4
+limbs = 0
+tentacles = 0
+horns = "Ram"
+horn_size = 1.1
+plating = 2
+glow = 0.15
+markings = 0.0
+
+[spec.skin]
+r = 0.4392156862745098
+g = 0.3607843137254902
+b = 0.2980392156862745
+
+[spec.accent]
+r = 0.27450980392156865
+g = 0.24313725490196078
+b = 0.22745098039215686
+
+[spec.glow_color]
+r = 0.9411764705882353
+g = 0.5882352941176471
+b = 0.23529411764705882
+
+[spec.eye_color]
+r = 0.8862745098039215
+g = 0.47058823529411764
+b = 0.17254901960784313

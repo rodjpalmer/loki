@@ -13,6 +13,7 @@
 //
 // A bundle has to ask for the hosts in its meta.toml: net = ["tile.openstreetmap.org:443"]
 
+import "std:art/color";
 import "loki:app";
 import "loki:texture";
 import "loki:ui";
@@ -391,7 +392,7 @@ class View {
         clear_clip_rect();
         draw(0, 0);
         set_target(null);
-        ctx.active_buf.draw_image(canvas, ui.rect(r.x + 1, r.y + 1, w, h), ui.rgb(255, 255, 255));
+        ctx.active_buf.draw_image(canvas, ui.rect(r.x + 1, r.y + 1, w, h), color.rgba(255, 255, 255));
         return r;
     }
 

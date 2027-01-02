@@ -17,7 +17,7 @@ class Shape {
     int[] indices;
     math.Rng dice;
 
-    int corner(vec3.Vec3 at, vec3.Vec3 normal, color.Color colour, float u, float v) {
+    int corner(vec3.Vec3 at, vec3.Vec3 normal, color.RGB colour, float u, float v) {
         for (float f : [at.x, at.y, at.z, normal.x, normal.y, normal.z, u, v, colour.r, colour.g, colour.b, 1]) vertices.push(f);
         return vertices.len / 12 - 1;
     }
@@ -26,7 +26,7 @@ class Shape {
     }
 
     // From `from`, leaning `lean` of its height to where `yaw` looks, and bowing over by `bow`.
-    void blade(vec3.Vec3 from, float yaw, float height, float width, float lean, float bow, int parts, color.Color low, color.Color high, float taper = 1) {
+    void blade(vec3.Vec3 from, float yaw, float height, float width, float lean, float bow, int parts, color.RGB low, color.RGB high, float taper = 1) {
         vec3.Vec3 way = vec3.from_angles(yaw, 0);
         vec3.Vec3 side = vec3.of(-way.z, 0, way.x);
         vec3.Vec3 normal = vec3.up().along(way, 0.35).normalized();
@@ -34,7 +34,7 @@ class Shape {
         for (int i = 0; i <= parts; i++) {
             float t = float(i) / parts;
             vec3.Vec3 at = from.along(way, height * (lean * t + bow * t * t)).along(vec3.up(), height * (t - bow * 0.45 * t * t));
-            color.Color colour = low.mix(high, t);
+            color.RGB colour = low.mix(high, t);
             float w = width * 0.5 * (1 - taper * pow(t, 1.6));
             if (i == parts && taper >= 1) { corner(at, normal, colour, 0.5, 0); break; }
             corner(at.along(side, -w), normal, colour, 0, 1 - t);
@@ -49,7 +49,7 @@ class Shape {
     }
 
     // A flat leaf or petal from one place to another.
-    void leaf(vec3.Vec3 from, vec3.Vec3 to, float width, color.Color low, color.Color high) {
+    void leaf(vec3.Vec3 from, vec3.Vec3 to, float width, color.RGB low, color.RGB high) {
         vec3.Vec3 side = to.sub(from).cross(vec3.up()).normalized().scale(width * 0.5);
         if (side.length2() == 0) side = vec3.of(width * 0.5, 0, 0);
         vec3.Vec3 middle = vec3.lerp(from, to, 0.6);
@@ -62,7 +62,7 @@ class Shape {
     }
 
     // Something thick that stands: a stem's head, an ear.
-    void spindle(vec3.Vec3 from, vec3.Vec3 to, float radius, int sides, color.Color low, color.Color high) {
+    void spindle(vec3.Vec3 from, vec3.Vec3 to, float radius, int sides, color.RGB low, color.RGB high) {
         int first = vertices.len / 12;
         for (int ring = 0; ring < 4; ring++) {
             float t = float(ring) / 3;
@@ -88,11 +88,11 @@ class Shape {
 Shape shape(int seed) { return Shape{.dice = math.rng(seed)}; }
 
 // A tuft of blades, all of them different.
-Shape tuft(int seed, int blades, float radius, float height, float width, float bow, int parts, color.Color low, color.Color high) {
+Shape tuft(int seed, int blades, float radius, float height, float width, float bow, int parts, color.RGB low, color.RGB high) {
     Shape s = shape(seed);
     for (int i = 0; i < blades; i++) {
         float h = height * s.any(0.55, 1);
-        color.Color light = high.scaled(s.any(0.82, 1.12));
+        color.RGB light = high.scaled(s.any(0.82, 1.12));
         s.blade(s.spot(radius), s.any(0, TAU), h, width, s.any(0.02, 0.22), bow * s.any(0.4, 1.3), parts, low, light);
     }
     return s;

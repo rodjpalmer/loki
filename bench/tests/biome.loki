@@ -1,7 +1,7 @@
 // bench/tests/biome.loki
-// std:life/biome: whole worlds from three numbers. No window.
+// std:demo/biome: whole worlds from three numbers. No window.
 import "loki:math";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/fauna";
 import "std:life/flora_genes";
 import "std:life/genes";

@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B304014191C0-016D16448ECB6A93-4BB66B2D4324D4CB"
+
+[spec]
+name = "watcher"
+seed = 1
+lod = 0
+plan = "Grey"
+height = 2.05
+bulk = 0.7
+limb_len = 1.12
+limb_thick = 0.7
+head_size = 1.1
+eyes = 4
+limbs = 0
+tentacles = 0
+horns = "None"
+horn_size = 0.0
+plating = 0
+glow = 0.5
+markings = 0.0
+
+[spec.skin]
+r = 0.5882352941176471
+g = 0.6196078431372549
+b = 0.6588235294117647
+
+[spec.accent]
+r = 0.3764705882352941
+g = 0.40784313725490196
+b = 0.47058823529411764
+
+[spec.glow_color]
+r = 0.5490196078431373
+g = 0.8627450980392157
+b = 1.0
+
+[spec.eye_color]
+r = 0.9019607843137255
+g = 0.9411764705882353
+b = 0.9803921568627451

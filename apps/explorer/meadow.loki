@@ -9,7 +9,7 @@ import "std:3d/groundcover";
 import "terrain";
 import "biomes";
 import "country";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/flora_genes";
 
 groundcover.Cover cover;

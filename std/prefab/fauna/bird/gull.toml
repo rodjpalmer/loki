@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0802004DB41595A1-280B4321DE1A2A93-8CDD46C56AE6E662"
+
+[spec]
+name = "gull"
+plan = "Avian"
+surface = "Feathers"
+seed = 1
+lod = 0
+coated = false
+length = 0.46
+height = 0.0
+width = 0.0
+neck_len = 0.0
+head_size = 0.18
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.0
+wingspan = 1.3
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Solid"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.14
+shininess = 18.0
+
+[spec.primary]
+r = 0.6745098039215687
+g = 0.7058823529411765
+b = 0.7372549019607844
+
+[spec.secondary]
+r = 0.2901960784313726
+g = 0.3137254901960784
+b = 0.34509803921568627
+
+[spec.belly]
+r = 0.9647058823529412
+g = 0.9647058823529412
+b = 0.9568627450980393
+
+[spec.accent]
+r = 0.9725490196078431
+g = 0.9725490196078431
+b = 0.9647058823529412
+
+[spec.eye_color]
+r = 0.9098039215686274
+g = 0.807843137254902
+b = 0.3137254901960784

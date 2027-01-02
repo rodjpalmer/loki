@@ -1,0 +1,60 @@
+version = 1
+
+[genetics]
+system = "std:life/humanoid_genes"
+genome = "C37080263750A263-03BB540AC3B54166-45106A6BD2C3F4CC"
+
+[spec]
+name = "warrior"
+seed = 1
+lod = 0
+height = 1.82
+bulk = 1.1
+shoulder = 1.1
+hip = 0.0
+limb_len = 0.0
+limb_thick = 1.1
+head_size = 0.0
+neck_len = 0.0
+frame = "Feminine"
+stance = "Proud"
+hair = "Mohawk"
+beard = "None"
+face = "Sharp"
+nose = 0.0
+eyes = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+marks = "None"
+makeup = "Stripe"
+garment = "Armour"
+garment_coverage = 0.0
+fabric = "Linen"
+trim = "Cloak"
+accessory = "Sword"
+
+[spec.skin]
+r = 0.5490196078431373
+g = 0.3607843137254902
+b = 0.25098039215686274
+
+[spec.hair_color]
+r = 0.11764705882352941
+g = 0.08627450980392157
+b = 0.08627450980392157
+
+[spec.eye_color]
+r = 0.49411764705882355
+g = 0.3058823529411765
+b = 0.1568627450980392
+
+[spec.garment_color]
+r = 0.6901960784313725
+g = 0.48627450980392156
+b = 0.27450980392156865
+
+[spec.accent]
+r = 0.20392156862745098
+g = 0.32941176470588235
+b = 0.3764705882352941

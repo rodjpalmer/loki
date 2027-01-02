@@ -12,9 +12,11 @@ import loki ".."
 @(private) THEMES_SOURCE    :: #load("themes.loki", string)
 @(private) UI_THEMES_SOURCE :: #load("ui_themes.loki", string)
 @(private) UI_SDL_SOURCE    :: #load("ui_sdl.loki", string)
+@(private) COLOR_SOURCE     :: #load("../../std/art/color.loki", string)
 
 // Registers backend-agnostic UI modules (which work without SDL3).
 register :: proc(vm: ^loki.VM) {
+	loki.vm_add_module(vm, "std:art/color", COLOR_SOURCE)
 	loki.vm_add_module(vm, "loki:themes", THEMES_SOURCE)
 	loki.vm_add_module(vm, "loki:ui", UI_SOURCE)
 	loki.vm_add_module(vm, "loki:ui_themes", UI_THEMES_SOURCE)

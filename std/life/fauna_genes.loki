@@ -118,10 +118,10 @@ struct BehaviorGenes {
     @bits(4)            int aggression;        // 35..38 0.0..1.0
     @bits(3) @choice    int diet;              // 39..41 0..7 Diet
     @bits(3) @choice    int circadian;         // 42..44 0..2 Diurnal, 3..4 Crepuscular, 5..6 Nocturnal, 7 Cathemeral
-    @bits(3) @choice    int preferred_habitat; // 45..47 0..7 fauna.Habitat
+    @bits(3) @choice    int preferred_habitat; // 45..47 application-defined affinity code
     @bits(3)            int cruise_alt;        // 48..50 1.8..7.5 m
     @bits(3) @choice    int gait_pref;         // 51..53 0..2 Walk, 3..5 Trot, 6..7 Gallop
-    @bits(3)            int thermal_pref;      // 54..56 0.0 arctic .. 1.0 desert
+    @bits(3)            int thermal_pref;      // 54..56 0.0 cold .. 1.0 hot
     @bits(3)            int vocal_pitch;       // 57..59 0.5..2.0
     @bits(4) @choice    int quirk_seed;        // 60..63 0..15
 }
@@ -270,7 +270,7 @@ fauna.Pattern pattern_from_gene(int raw) {
     return fauna.Pattern(raw & 7);
 }
 
-color.Color belly_from_gene(int tone, color.Color primary) {
+color.RGB belly_from_gene(int tone, color.RGB primary) {
     match (tone & 7) {
         case 0: return primary.scaled(0.72);
         case 1: return primary.mix(color.rgb(228, 224, 214), 0.35);
@@ -284,14 +284,14 @@ color.Color belly_from_gene(int tone, color.Color primary) {
     return color.rgb(228, 218, 196);
 }
 
-int belly_to_gene(color.Color belly, color.Color primary) {
+int belly_to_gene(color.RGB belly, color.RGB primary) {
     return nearest_colour(belly, [belly_from_gene(i, primary) for i in [0, 1, 2, 3, 4, 5, 6, 7]]);
 }
 
-int nearest_colour(color.Color c, color.Color[] from) {
+int nearest_colour(color.RGB c, color.RGB[] from) {
     int best = 0;
     float least = 1e9;
-    for (int i, color.Color o : from) {
+    for (int i, color.RGB o : from) {
         float d = c.distance(o);
         if (d < least) {
             least = d;
@@ -301,16 +301,16 @@ int nearest_colour(color.Color c, color.Color[] from) {
     return best;
 }
 
-const color.Color[] EYES = [
+const color.RGB[] EYES = [
     color.rgb(18, 16, 20), color.rgb(54, 38, 26), color.rgb(212, 148, 42), color.rgb(232, 196, 58),
     color.rgb(58, 188, 112), color.rgb(92, 182, 236), color.rgb(206, 48, 42), color.rgb(152, 86, 218)
 ];
 
-color.Color eye_from_gene(int raw) {
+color.RGB eye_from_gene(int raw) {
     return EYES[raw & 7];
 }
 
-int eye_to_gene(color.Color eye) {
+int eye_to_gene(color.RGB eye) {
     return nearest_colour(eye, EYES);
 }
 
@@ -374,10 +374,6 @@ Circadian circadian_from_gene(int raw) {
     if (r <= 4) return Circadian.Crepuscular;
     if (r <= 6) return Circadian.Nocturnal;
     return Circadian.Cathemeral;
-}
-
-fauna.Habitat habitat_from_gene(int raw) {
-    return fauna.Habitat(raw & 7);
 }
 
 rig.QuadGait gait_from_gene(int raw) {
@@ -473,11 +469,11 @@ fauna.Spec to_spec(Genome g, int lod = 0, string name = "") {
     fauna.DorsalCrest dc = crest_from_gene(b.dorsal_crest);
     fauna.TailTip ttip = tail_tip_from_gene(b.tail_tip);
 
-    color.Color primary = genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
-    color.Color secondary = genes.colour(c.secondary_hue, 15, c.secondary_sat, c.secondary_val);
-    color.Color accent = genes.colour(c.accent_hue, 15, c.accent_sat, c.accent_val);
-    color.Color belly = belly_from_gene(c.belly_tone, primary);
-    color.Color eye = eye_from_gene(c.eye_color);
+    color.RGB primary = genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
+    color.RGB secondary = genes.colour(c.secondary_hue, 15, c.secondary_sat, c.secondary_val);
+    color.RGB accent = genes.colour(c.accent_hue, 15, c.accent_sat, c.accent_val);
+    color.RGB belly = belly_from_gene(c.belly_tone, primary);
+    color.RGB eye = eye_from_gene(c.eye_color);
 
     float spec_str = genes.span(c.gloss, 7, 0.06, 0.76);
     float shiny_val = genes.span(c.gloss, 7, 10.0, 92.0);
@@ -689,7 +685,7 @@ Genome from_spec(fauna.Spec spec) {
         .aggression = 4,
         .diet = plan_id == 1 ? 2 : plan_id == 2 ? 4 : plan_id == 5 ? 3 : 1,
         .circadian = 1,
-        .preferred_habitat = plan_id == 1 ? 7 : plan_id == 2 ? 2 : 0,
+        .preferred_habitat = 0,
         .cruise_alt = 3,
         .gait_pref = 4,
         .thermal_pref = 3,
@@ -787,8 +783,8 @@ Circadian circadian(Genome g) {
     return circadian_from_gene(decode_behavior(g.behavior).circadian);
 }
 
-fauna.Habitat preferred_habitat(Genome g) {
-    return habitat_from_gene(decode_behavior(g.behavior).preferred_habitat);
+int preferred_habitat(Genome g) {
+    return decode_behavior(g.behavior).preferred_habitat;
 }
 
 float vocal_pitch(Genome g) {
@@ -842,7 +838,7 @@ float bump_strength(Genome g) {
     return genes.span(c.tex_relief, 7, 0.30, 1.15);
 }
 
-texture.Recipe base_surface_recipe(int surf_id, int seed, color.Color primary) {
+texture.Recipe base_surface_recipe(int surf_id, int seed, color.RGB primary) {
     match (surf_id) {
         case 0:  return shiny.fur(seed);
         case 1:  return shiny.feathers(seed);
@@ -865,7 +861,7 @@ texture.Recipe surface_recipe(Genome g, int seed = 0) {
     CoatGenes c = decode_coat(g.coat);
     int surf_id = resolve_surface_id(c.surface, resolve_plan_id(b.body_plan));
     int sd = seed + c.tex_seed * 13;
-    color.Color primary = genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
+    color.RGB primary = genes.colour(c.primary_hue, 31, c.primary_sat, c.primary_val);
 
     texture.Recipe r = base_surface_recipe(surf_id, sd, primary);
     float fscale = genes.span(c.tex_scale, 7, 0.55, 2.20);
@@ -1045,25 +1041,6 @@ Genome random_wild(math.Rng rng, int body_plan = -1, bool exotic_surfaces = true
     }
 
     return Genome{.body = encode_body(bg), .coat = encode_coat(cg), .behavior = base.behavior};
-}
-
-Genome random_for_habitat(fauna.Habitat h, math.Rng rng) {
-    fauna.Spec[] pool = fauna.habitat_species(h, rng.next_int(1, 9999), 0);
-    if (pool.len == 0) return random(rng);
-    fauna.Spec pick = pool[rng.next_int(0, pool.len - 1)];
-    Genome g = preset(pick.name);
-    g = mutate(g, rng, 0.14, true, false);
-    BehaviorGenes bh = decode_behavior(g.behavior);
-    bh.preferred_habitat = int(h);
-    CoatGenes cg = decode_coat(g.coat);
-    if (h == fauna.Habitat.Wetland || h == fauna.Habitat.Water) {
-        cg.tex_effects = cg.tex_effects | int(EFFECT_WET);
-    } else if (h == fauna.Habitat.Mountain && rng.next_bool()) {
-        cg.tex_effects = cg.tex_effects | int(EFFECT_SNOWY);
-    } else if (h == fauna.Habitat.Forest && rng.next_int(0, 3) == 0) {
-        cg.tex_effects = cg.tex_effects | int(EFFECT_MOSSY);
-    }
-    return Genome{.body = g.body, .coat = encode_coat(cg), .behavior = encode_behavior(bh)};
 }
 
 Genome crossover(Genome a, Genome b, math.Rng rng, bool blend_continuous = true) {

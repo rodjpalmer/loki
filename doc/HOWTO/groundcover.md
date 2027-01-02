@@ -89,8 +89,8 @@ import "std:life/tufts";
 import "std:art/color";
 
 groundcover.Plant fern() {
-    color.Color low = color.rgb(34, 58, 28);
-    color.Color high = color.rgb(92, 146, 60);
+    color.RGB low = color.rgb(34, 58, 28);
+    color.RGB high = color.rgb(92, 146, 60);
     // seed, blades, radius of the tuft, height, width, how far they bow, parts of a blade
     return groundcover.Plant{
         .near = tufts.tuft(20, 8, 0.1, 0.7, 0.16, 0.9, 5, low, high), .far = tufts.tuft(20, 5, 0.1, 0.7, 0.2, 0.8, 2, low, high),

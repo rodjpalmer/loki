@@ -64,10 +64,10 @@ void init() {
 
     ui_sdl.Renderer2D r2d = ui_sdl.renderer_2d();
     ui.Theme th = ui_themes.adwaita_dark() with {
-        bg      = ui.rgba(14, 18, 28, 225),
-        panel   = ui.rgba(22, 28, 42, 235),
-        surface = ui.rgba(34, 44, 62, 240),
-        accent  = ui.rgba(244, 178, 72, 255),
+        bg      = color.rgba(14, 18, 28, 225),
+        panel   = color.rgba(22, 28, 42, 235),
+        surface = color.rgba(34, 44, 62, 240),
+        accent  = color.rgba(244, 178, 72, 255),
         radius  = 6.0,
         row_height = 26.0,
         padding = 10.0,

@@ -13,6 +13,7 @@
 // What the mouse finds is the nearest node with an `id`, going up from the shape under it. So give an id to
 // what is one thing, such as the group of a house.
 
+import "std:art/color";
 import "loki:texture";
 import "loki:ui";
 import "loki:vector";
@@ -149,7 +150,7 @@ class View {
         input(ctx.mouse_x - room.x, ctx.mouse_y - room.y, inside, ctx.mouse_down, ctx.wheel_y, room.w, room.h);
         if (inside && can_zoom) ctx.wheel_y = 0;            // not for a scroll area around it too
         draw_in(int(room.w), int(room.h));
-        if (texture != null) ctx.active_buf.draw_image(texture, room, ui.rgb(255, 255, 255));
+        if (texture != null) ctx.active_buf.draw_image(texture, room, color.rgba(255, 255, 255));
         return r;
     }
 

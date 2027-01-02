@@ -8,6 +8,7 @@ Size: S is a session, M a few, L many.
 
 | | What | Size | Waits for |
 |---|---|:-:|---|
+| **Next** | [Prefab refactor](#prefab-refactor): separate procedural factories, optional genetics and TOML instances | L | |
 | **Next** | [General MIDI](#general-midi): the sounds by ear, and files that `apps/midi` can't play well yet | M | someone to listen |
 | | [Real places](#real-places-and-animals): fly over real ground, meshes of roads and buildings, more data | M each | |
 | | [Random biomes](#random-biomes): textures, plants, animals and sky of a world from three numbers | L, in parts of M | what is [to decide](#to-decide) |
@@ -26,6 +27,47 @@ Size: S is a session, M a few, L many.
 | **Some day** | [Cross-platform](#cross-platform): Android, iOS, and console targets via Odin + `loki-tp` + SDL3 | L | `loki-tp` static SDL3 & multi-format shaders |
 
 The zero-asset game kit is done: `apps/platformer`, `apps/roguelike` and `apps/dungeon` have no image or sound files.
+
+## Prefab refactor
+
+The current design, progress and compatibility constraints are in
+[refactor.md](refactor.md). The user has authorized breaking old APIs to make
+the boundaries clean. Keep this checklist and the detailed status there current
+as each part is actually completed.
+
+- [x] Alien vertical slice: all 13 TOML instances and experimental starting
+  genomes, `std:3d/alien`, optional fauna genetics, example, tests and docs.
+  VM/JIT, non-JIT, native and embedded-VM tests pass. The example currently
+  reads stock from the repository root; portable data packaging remains open.
+- [x] Human vertical slice: separate model and genetics, convert and compare
+  ten TOML examples, share fauna validation, and give Explorer its own nomad
+  asset. VM, no-JIT, native, bundled strict-bastion and embedded-VM tests pass.
+- [ ] Apply the same fauna conventions to animals, birds, insects and fish
+  without duplicating their shared generators. Snapshots and a reader are in
+  place, but the old named code remains in use. Untangle biome selection and
+  Explorer's species mapping from named fauna.
+- [ ] Keep basic land/water/air traits available where useful; leave specific
+  biome/habitat catalogs and species selection to optional world assembly.
+  Do not reinterpret legacy genome affinity bits without a migration.
+- [x] Move the existing whole-world biome assembler to optional
+  `std:demo/biome` and update its app and example imports.
+- [ ] Keep genetics usable without prefabs. Consider separating model-specific
+  phenotype/agent adapters from the reusable genetic operations.
+- [ ] Carry the optional prefab `[genetics]` system declaration into the other
+  domains; consumers must explicitly handle or reject the declared system.
+- [x] Consolidate shared `std:art/color` RGB/RGBA types and helpers before
+  refactoring textures; validate UI, isolated VMs and native builds.
+- [ ] Show every core texture primitive directly, migrate named materials to
+  usage-grouped TOML prefabs, and refactor the Shiny viewer to browse them.
+- [ ] Restore the older UI, theme and form test suites blocked by the
+  pre-existing `loki:term` `switch!` parser error.
+- [ ] Separate plants, buildings and textures into reusable factories and
+  optional domain genetics, with named instances in TOML.
+- [ ] Define asset replacement contracts and explicit optional-data packaging
+  for app assets, bundles, workers and native executables.
+- [ ] Audit the other procedural domains and app-specific factories; separate
+  app policy from reusable systems without requiring prefab stock.
+- [ ] Stabilize genome compatibility once the new patterns settle.
 
 ## General MIDI
 
@@ -112,7 +154,7 @@ For everything in the kit:
 - [ ] `std:composer`: loops of bass, chords, arpeggios and drums by seed, as `audio.MidiClip` layers. `tunes.loki` of the roguelike is a start, with four moods, and the dungeon uses it too; begin with one mood and listen before adding more.
 - [ ] `std:art/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:game/procgen`, second part: Wave Function Collapse.
-- [ ] People of `std:life/humanoid_genes` in the villages of `std:life/biome` and `apps/explorer`, dressed after the culture of the houses.
+- [ ] People of `std:life/humanoid_genes` in the villages of `std:demo/biome` and `apps/explorer`, dressed after the culture of the houses.
 - [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
@@ -278,7 +320,7 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **`std:life/texture_genes`**: sixteen families, `random`, `preset`, `breed`. See [the page](doc/API/std/life.md#stdlifetexture_genes).
 - [x] **`std:life/flora_genes`**: sixteen kinds, large ones for `foliage` and small ones for `groundcover`. See [the page](doc/API/std/life.md#stdlifeflora_genes).
 - [x] **`std:life/building_genes`**: sixteen uses in 32 cultures, from huts to cathedrals, with `loki:csg`. See [the page](doc/API/std/life.md#stdlifebuilding_genes).
-- [x] **`std:life/biome`**: a kit of land, water, plants, animals, weather and a town; nineteen presets, `Atlas`, and a code to share. See [the page](doc/API/std/life.md#stdlifebiome).
+- [x] **`std:demo/biome`**: a kit of land, water, plants, animals, weather and a town; nineteen presets, `Atlas`, and a code to share. See [the page](doc/API/std/life.md#stddemobiome).
 - [x] **`examples/3d/biome`**: a world to walk through; keys for a new one, mutate, breed, copy and paste the code.
 - [x] **`apps/explorer`** (it was `noise_fly`): random biomes as a world. `B` a new one, `K` copies its code, `L` goes to a copied one, `loki apps/explorer biome savanna`.
 - [x] **On the ground**: `X` in `apps/explorer` goes from flying to walking (first and third person), a car and a boat.
@@ -343,7 +385,7 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`mat
 
 ## To decide
 
-- [ ] **Random biomes,** before `std:life/biome` starts:
+- [ ] **Random biomes,** before `std:demo/biome` starts:
   1. Does a biome make its species from its three numbers, or list them? Suggested: make them, with pins for what a game wants fixed. A list would allow breeding one species inside a world, but the world becomes a file.
   2. How strange is random by default? Suggested: mostly believable, one in five alien, and a setting.
 

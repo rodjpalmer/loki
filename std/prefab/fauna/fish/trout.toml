@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0822004DA414551A-282B452DBC8159AD-A8994615CB5BAE53"
+
+[spec]
+name = "trout"
+plan = "Aquatic"
+surface = "FishScales"
+seed = 1
+lod = 0
+coated = false
+length = 0.85
+height = 0.22
+width = 0.16
+neck_len = 0.0
+head_size = 0.0
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.0
+wingspan = 0.0
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = true
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 7
+pattern = "Spotted"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.55
+shininess = 64.0
+
+[spec.primary]
+r = 0.3058823529411765
+g = 0.49411764705882355
+b = 0.3843137254901961
+
+[spec.secondary]
+r = 0.17254901960784313
+g = 0.24313725490196078
+b = 0.18823529411764706
+
+[spec.belly]
+r = 0.8627450980392157
+g = 0.8313725490196079
+b = 0.7529411764705882
+
+[spec.accent]
+r = 0.8313725490196079
+g = 0.4627450980392157
+b = 0.49411764705882355
+
+[spec.eye_color]
+r = 0.8627450980392157
+g = 0.7647058823529411
+b = 0.3058823529411765

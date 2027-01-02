@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0882004DA4D10D2D-282B4920030181E1-0F6124BC61FE4541"
+
+[spec]
+name = "ant"
+plan = "Arthropod"
+surface = "Chitin"
+seed = 1
+lod = 0
+coated = false
+length = 0.56
+height = 0.38
+width = 0.24
+neck_len = 0.0
+head_size = 0.0
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.016
+wingspan = 0.0
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = true
+elytra = false
+mane = false
+leg_pairs = 3
+spine_segments = 0
+pattern = "Solid"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.52
+shininess = 62.0
+
+[spec.primary]
+r = 0.4627450980392157
+g = 0.16470588235294117
+b = 0.10196078431372549
+
+[spec.secondary]
+r = 0.24313725490196078
+g = 0.08627450980392157
+b = 0.06274509803921569
+
+[spec.belly]
+r = 0.34509803921568627
+g = 0.11764705882352941
+b = 0.0784313725490196
+
+[spec.accent]
+r = 0.18823529411764706
+g = 0.07058823529411765
+b = 0.054901960784313725
+
+[spec.eye_color]
+r = 0.07058823529411765
+g = 0.054901960784313725
+b = 0.054901960784313725

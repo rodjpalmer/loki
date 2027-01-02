@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B2C400B66627-016D16448F239649-C6F5621AACB2A198"
+
+[spec]
+name = "ooze"
+seed = 1
+lod = 0
+plan = "Ooze"
+height = 0.8
+bulk = 1.1
+limb_len = 0.0
+limb_thick = 0.0
+head_size = 0.0
+eyes = 3
+limbs = 0
+tentacles = 0
+horns = "None"
+horn_size = 0.0
+plating = 0
+glow = 0.4
+markings = 0.0
+
+[spec.skin]
+r = 0.3764705882352941
+g = 0.5882352941176471
+b = 0.27450980392156865
+
+[spec.accent]
+r = 0.23529411764705882
+g = 0.43137254901960786
+b = 0.19607843137254902
+
+[spec.glow_color]
+r = 0.7058823529411765
+g = 0.9803921568627451
+b = 0.47058823529411764
+
+[spec.eye_color]
+r = 0.9411764705882353
+g = 0.9803921568627451
+b = 0.7843137254901961

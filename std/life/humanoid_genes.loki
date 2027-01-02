@@ -1,4 +1,4 @@
-// std:life/humanoid_genes - 192-bit 3-chromosome procedural genetics for std:life/humanoid.
+// std:life/humanoid_genes - 192-bit 3-chromosome procedural genetics for std:3d/humanoid.
 //
 // Each person is encoded in three independent 64-bit chromosomes:
 //   body     - build, proportions, age, face, hair, beard, ears, horns, skin kind, stance, marks
@@ -17,7 +17,7 @@
 import "loki:math";
 import "std:art/color";
 import "std:vec3";
-import "std:life/humanoid";
+import "std:3d/humanoid";
 import "std:life/genes";
 
 // ---------------------------------------------------------------------------
@@ -99,10 +99,10 @@ struct BehaviorGenes {
     @bits(4)            int aggression;          // 35..38 0.0..1.0
     @bits(3) @choice    int vocation;            // 39..41 0..7 exact Vocation
     @bits(3) @choice    int gait;                // 42..44 0..2 walk, 3..5 run, 6..7 sneak
-    @bits(3)            int thermal_pref;        // 45..47 0.0 arctic .. 1.0 desert
+    @bits(3)            int thermal_pref;        // 45..47 0.0 cold .. 1.0 hot
     @bits(3) @choice    int vocal_pitch;         // 48..50 0.6..2.0
     @bits(3) @choice    int diet;                // 51..53 0..7 foraging preference (described)
-    @bits(3) @choice    int habitat;             // 54..56 0..7 fauna.Habitat affinity (described)
+    @bits(3) @choice    int habitat;             // 54..56 application-defined affinity code
     @bits(3) @choice    int music;               // 57..59 0..7 taste in music (described)
     @bits(4) @choice    int quirk_seed;          // 60..63 0..15
 }
@@ -151,19 +151,19 @@ int coverage_to_gene(humanoid.Garment g, float cov) {
     return best;
 }
 
-const color.Color[] EYES = [
+const color.RGB[] EYES = [
     color.rgb(46, 34, 26), color.rgb(96, 66, 42), color.rgb(158, 122, 52), color.rgb(206, 178, 72),
     color.rgb(58, 118, 78), color.rgb(76, 96, 128), color.rgb(148, 62, 48), color.rgb(122, 96, 148)
 ];
 
-color.Color eye_from_gene(int raw) {
+color.RGB eye_from_gene(int raw) {
     return EYES[raw & 7];
 }
 
-int eye_to_gene(color.Color eye) {
+int eye_to_gene(color.RGB eye) {
     int best = 0;
     float least = 1e9;
-    for (int i, color.Color o : EYES) {
+    for (int i, color.RGB o : EYES) {
         float r = eye.r - o.r;
         float g = eye.g - o.g;
         float b = eye.b - o.b;
@@ -177,17 +177,17 @@ int eye_to_gene(color.Color eye) {
 }
 
 // From dark to light, as skin_val has them
-const color.Color[] SKINS = [
+const color.RGB[] SKINS = [
     color.rgb(72, 46, 34), color.rgb(100, 64, 46), color.rgb(130, 86, 60), color.rgb(160, 110, 76),
     color.rgb(188, 136, 100), color.rgb(212, 162, 126), color.rgb(230, 184, 152), color.rgb(242, 204, 178)
 ];
 
-color.Color natural_skin(int hue, int sat, int val) {
-    color.Color c = SKINS[val & 7];
+color.RGB natural_skin(int hue, int sat, int val) {
+    color.RGB c = SKINS[val & 7];
     float warm = (hue / 31.0 - 0.5) * 2.0;
     float grey = (c.r + c.g + c.b) / 3.0;
     float k = 0.86 + sat * 0.08;
-    return color.Color{
+    return color.RGB{
         clamp((grey + (c.r - grey) * k) * (1.0 + 0.025 * warm), 0.0, 1.0),
         clamp((grey + (c.g - grey) * k) * (1.0 - 0.020 * warm), 0.0, 1.0),
         clamp((grey + (c.b - grey) * k) * (1.0 - 0.085 * warm), 0.0, 1.0)
@@ -195,13 +195,13 @@ color.Color natural_skin(int hue, int sat, int val) {
 }
 
 // Weathered skin is darker and duller; hides can be of any colour
-color.Color skin_from_genes(LooksGenes l, int skin_kind) {
+color.RGB skin_from_genes(LooksGenes l, int skin_kind) {
     if (skin_kind >= 6) return genes.colour(l.skin_hue, 31, l.skin_sat, l.skin_val).scaled(0.9);
-    color.Color skin = natural_skin(l.skin_hue, l.skin_sat, l.skin_val);
+    color.RGB skin = natural_skin(l.skin_hue, l.skin_sat, l.skin_val);
     return skin_kind >= 4 ? skin.scaled(0.90) : skin;
 }
 
-struct HairColor { string name; color.Color color; }
+struct HairColor { string name; color.RGB color; }
 const HairColor[] HAIR = [
     {"black", color.rgb(26, 22, 22)}, {"dark brown", color.rgb(48, 34, 26)}, {"brown", color.rgb(84, 56, 38)}, {"chestnut", color.rgb(108, 62, 36)},
     {"auburn", color.rgb(122, 54, 32)}, {"red", color.rgb(172, 82, 36)}, {"light brown", color.rgb(130, 94, 60)}, {"dark blond", color.rgb(158, 122, 72)},
@@ -209,19 +209,19 @@ const HairColor[] HAIR = [
     {"white", color.rgb(222, 218, 210)}, {"blue", color.rgb(48, 78, 140)}, {"green", color.rgb(54, 110, 76)}, {"violet", color.rgb(110, 56, 122)}
 ];
 
-color.Color hair_from_genes(LooksGenes l) {
+color.RGB hair_from_genes(LooksGenes l) {
     return (HAIR[l.hair_hue & 15].color).scaled(0.82 + 0.05 * l.hair_val + 0.01 * l.hair_sat);
 }
 
 // Clothes are dyed, not painted
-color.Color dye(int hue, int sat, int val) {
-    color.Color c = genes.colour(hue, 15, sat, val);
+color.RGB dye(int hue, int sat, int val) {
+    color.RGB c = genes.colour(hue, 15, sat, val);
     float grey = c.luma();
-    return c.mix(color.Color{grey * 1.02, grey, grey * 0.92}, 0.28);
+    return c.mix(color.RGB{grey * 1.02, grey, grey * 0.92}, 0.28);
 }
 
 // The genes that dye() makes the nearest colour of
-genes.ColourGenes dye_genes(color.Color c) {
+genes.ColourGenes dye_genes(color.RGB c) {
     genes.ColourGenes best = genes.ColourGenes{};
     float least = 1e9;
     for (int h = 0; h < 16; h++) for (int s = 0; s < 4; s++) for (int v = 0; v < 8; v++) {
@@ -298,7 +298,7 @@ Genome! from_codons(string s) {
 }
 
 // ---------------------------------------------------------------------------
-// Phenotype Bridge: std:life/humanoid
+// Phenotype Bridge: std:3d/humanoid
 // ---------------------------------------------------------------------------
 
 int fold_seed(Genome g) {
@@ -339,7 +339,7 @@ humanoid.Spec to_spec(Genome g, int lod = 0, string name = "") {
     else if (age == .Youth) { tall *= 0.92; head *= 1.06; bulk *= 0.92; }
     else if (age >= .Elder) { tall *= 0.96; }
 
-    color.Color hair = hair_from_genes(l);
+    color.RGB hair = hair_from_genes(l);
     if (age >= .Elder) hair = hair.mix(color.rgb(214, 210, 202), age == .Ancient ? 0.85 : 0.5);
 
     humanoid.Garment garment = humanoid.Garment(l.garment);
@@ -501,54 +501,8 @@ BehaviorGenes default_behavior_genes(int seed) {
     };
 }
 // ---------------------------------------------------------------------------
-// Presets, and behaviour & trait accessors
+// Behaviour and trait accessors
 // ---------------------------------------------------------------------------
-
-string[] preset_names() {
-    return humanoid.preset_names();
-}
-
-u64 make_beh(int temp, int spd, int agi, int bold, int cur, int soc, int pspace, int stam, int vig, int agg, int voc, int gait, int therm, int pitch, int diet_i, int hab, int mus, int qk) {
-    return encode_behavior(BehaviorGenes{
-        .temperament = temp,
-        .speed_gene = spd,
-        .agility = agi,
-        .boldness = bold,
-        .curiosity = cur,
-        .sociality = soc,
-        .personal_space = pspace,
-        .stamina = stam,
-        .vigilance = vig,
-        .aggression = agg,
-        .vocation = voc,
-        .gait = gait,
-        .thermal_pref = therm,
-        .vocal_pitch = pitch,
-        .diet = diet_i,
-        .habitat = hab,
-        .music = mus,
-        .quirk_seed = qk
-    });
-}
-
-Genome preset(string name) {
-    string k = lower(name);
-    Genome g = from_spec(humanoid.spec_by_name(k, 1, 0));
-    u64 bh = g.behavior;
-    match (k) {
-        case "villager": bh = make_beh(1, 6, 6, 5, 6, 8, 7, 7, 6, 3, 0, 1, 3, 3, 1, 0, 3, 2);
-        case "farmer":   bh = make_beh(1, 7, 6, 6, 5, 10, 6, 10, 6, 3, 0, 1, 3, 5, 1, 1, 3, 1);
-        case "guard":    bh = make_beh(3, 8, 8, 12, 6, 9, 5, 9, 9, 9, 4, 1, 3, 1, 1, 6, 2, 5);
-        case "nomad":    bh = make_beh(1, 8, 8, 8, 9, 10, 6, 9, 6, 4, 1, 1, 5, 2, 1, 5, 4, 6);
-        case "merchant": bh = make_beh(1, 5, 5, 7, 10, 9, 5, 5, 8, 2, 2, 1, 3, 4, 3, 6, 5, 7);
-        case "beggar":   bh = make_beh(2, 5, 5, 3, 5, 4, 9, 4, 9, 3, 7, 0, 3, 5, 1, 6, 1, 9);
-        case "warrior":  bh = make_beh(4, 9, 9, 14, 7, 8, 5, 10, 7, 13, 4, 2, 3, 0, 2, 4, 2, 4);
-        case "shaman":   bh = make_beh(1, 6, 7, 9, 12, 7, 7, 7, 10, 5, 5, 1, 3, 6, 1, 0, 6, 10);
-        case "noble":    bh = make_beh(2, 5, 6, 10, 8, 8, 4, 6, 10, 6, 3, 0, 2, 2, 3, 6, 7, 3);
-        case "wildling": bh = make_beh(4, 10, 10, 11, 6, 5, 8, 11, 8, 10, 1, 2, 4, 1, 2, 0, 0, 11);
-    }
-    return g with { behavior = bh };
-}
 
 Temper temperament(Genome g) {
     return temperament_from_gene(decode_behavior(g.behavior).temperament);

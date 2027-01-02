@@ -2,6 +2,7 @@
 // Run from the repository root: loki apps/otel_watcher
 // Listen: 127.0.0.1:4318/v1/{traces,metrics,logs}
 
+import "std:art/color";
 import "loki:net";
 import "loki:ui";
 import "loki:ui_sdl";
@@ -158,7 +159,7 @@ string trace_indent(core.TraceRow row) {
     return out;
 }
 
-ui.Color trace_color(core.TraceRow row) {
+color.RGBA trace_color(core.TraceRow row) {
     string status = lower(row.status);
     if (row.status == "2" || status == "error") return ctx.theme.danger;
     if (row.status == "1" || status == "ok") return ctx.theme.success;
@@ -192,7 +193,7 @@ void draw_trace_gantt(int first) {
     for (int grid = 0; grid <= 4; grid++) {
         float x = timeline_x + timeline_w * float(grid) / 4.0;
         ctx.active_buf.draw_line(x, g.y + 28.0, x, g.y + canvas_h - 8.0,
-            ui.with_alpha(ctx.theme.border, 100));
+            color.with_alpha(ctx.theme.border, 100));
     }
 
     for (int i = first; i < session.traces.len; i++) {
@@ -201,7 +202,7 @@ void draw_trace_gantt(int first) {
         float y = g.y + 34.0 + float(visible_index) * row_h;
         if (visible_index % 2 == 1) {
             ctx.active_buf.fill_rect(ui.rect(g.x + 2.0, y - 2.0, g.w - 4.0, row_h),
-                ui.with_alpha(ctx.theme.surface, 70));
+                color.with_alpha(ctx.theme.surface, 70));
         }
         ctx.active_buf.push_clip(ui.rect(g.x + 4.0, y - 2.0, label_w - 8.0, row_h));
         ctx.active_buf.draw_text(trace_indent(row) + row.name, g.x + 8.0, y + 2.0, ctx.theme.text);
@@ -296,7 +297,7 @@ void draw_line_chart(ui.Rect r, float[] values, bool sparkline) {
     if (!sparkline) {
         for (int i = 0; i <= 4; i++) {
             float y = chart.y + chart.h * float(i) / 4.0;
-            ctx.active_buf.draw_line(chart.x, y, chart.x + chart.w, y, ui.with_alpha(ctx.theme.border, 100));
+            ctx.active_buf.draw_line(chart.x, y, chart.x + chart.w, y, color.with_alpha(ctx.theme.border, 100));
         }
     }
     if (count == 1) {
@@ -397,7 +398,7 @@ void draw_heatmap(ui.Rect r, float[] values) {
         int col = i % COLS;
         int row = i / COLS;
         float ratio = clamp((values[i] - low) / (high - low), 0.0, 1.0);
-        ui.Color color = ui.lerp_color(ctx.theme.surface, ctx.theme.accent, ratio);
+        color.RGBA color = color.lerp_rgba(ctx.theme.surface, ctx.theme.accent, ratio);
         ui.Rect cell = ui.rect(chart.x + float(col) * cell_w + 1.0,
             chart.y + float(row) * cell_h + 1.0, max(cell_w - 2.0, 1.0), max(cell_h - 2.0, 1.0));
         ctx.active_buf.fill_rect(cell, color);
@@ -474,7 +475,7 @@ bool frame(float dt) {
     }
     turn_server();
 
-    ui.Color bg = ctx.theme.bg;
+    color.RGBA bg = ctx.theme.bg;
     set_color(int(bg.r), int(bg.g), int(bg.b), 255);
     clear();
     ctx.begin(float(window_width()), float(window_height()), dt);

@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0802004DB4151511-280B432464090503-8EDB0596C355AF52"
+
+[spec]
+name = "robin"
+plan = "Avian"
+surface = "Feathers"
+seed = 1
+lod = 0
+coated = false
+length = 0.3
+height = 0.0
+width = 0.0
+neck_len = 0.0
+head_size = 0.14
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.0
+wingspan = 0.72
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Dorsal"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.14
+shininess = 18.0
+
+[spec.primary]
+r = 0.3607843137254902
+g = 0.33725490196078434
+b = 0.3137254901960784
+
+[spec.secondary]
+r = 0.22745098039215686
+g = 0.21176470588235294
+b = 0.19607843137254902
+
+[spec.belly]
+r = 0.807843137254902
+g = 0.33725490196078434
+b = 0.17254901960784313
+
+[spec.accent]
+r = 0.33725490196078434
+g = 0.3058823529411765
+b = 0.2823529411764706
+
+[spec.eye_color]
+r = 0.0784313725490196
+g = 0.07058823529411765
+b = 0.07058823529411765

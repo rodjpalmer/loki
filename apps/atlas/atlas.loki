@@ -12,6 +12,7 @@
 // What was seen once is kept and works without a network. The map comes from volunteers: please don't use it
 // to fetch whole regions. If you change this program and give it away, put your own name and address in AGENT.
 
+import "std:art/color";
 import "loki:app";
 import "loki:json";
 import "loki:sys";
@@ -154,7 +155,7 @@ void key(Key k) {
 }
 
 void area(float x, float y, float w, float h) {
-    ui.Color c = ctx.theme.panel;
+    color.RGBA c = ctx.theme.panel;
     set_color(int(c.r), int(c.g), int(c.b), 235);
     fill_rounded_rect(x, y, w, h, 8);
     ctx.begin_area(ui.rect(x, y, w, h));
@@ -210,7 +211,7 @@ void draw_profile(float w, float h) {
     float tall = max(c.high - c.low, 50) / (r.h - 14);
     for (int i, float up : profile) {
         float high = 6 + (up - c.low) / tall;
-        ctx.active_buf.fill_rect(ui.rect(r.x + 1 + i * each, r.y + r.h - 1 - high, each + 0.5, high), ui.hex(0x1c6dd0));
+        ctx.active_buf.fill_rect(ui.rect(r.x + 1 + i * each, r.y + r.h - 1 - high, each + 0.5, high), color.rgba_hex(0x1c6dd0));
     }
     ctx.end_area();
 }

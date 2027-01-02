@@ -1,7 +1,7 @@
-// std:life/humanoid - procedural 3D people, sculpted with loki:sdf in parts that each have the detail they need
+// std:3d/humanoid - procedural 3D people, sculpted with loki:sdf in parts that each have the detail they need
 // (head, hands, bare skin, hair, every piece of clothing) and bound to a 17-bone std:3d/rig skeleton.
 //
-//     humanoid.Human h = humanoid.from_name("guard", 1);      // or build(spec); lod 0 to 2
+//     humanoid.Human h = humanoid.build(spec);      // lod 0 to 2
 //     h.set_root(pos, yaw); h.animate(phase, speed, time);
 //     for (humanoid.Part p : h.parts) ...
 //
@@ -78,11 +78,11 @@ class Spec {
     Trim trim;
     Accessory accessory;
 
-    color.Color skin;
-    color.Color hair_color;
-    color.Color eye_color;
-    color.Color garment_color;
-    color.Color accent;            // trims, belts, cloaks, plumes
+    color.RGB skin;
+    color.RGB hair_color;
+    color.RGB eye_color;
+    color.RGB garment_color;
+    color.RGB accent;            // trims, belts, cloaks, plumes
 }
 
 // How long a garment is when the spec says nothing: 0 to the hips, 1 to the ground
@@ -332,7 +332,7 @@ class Sculptor {
     rig.Humanoid hum;
     math.Rng rng;
     Part[] parts;
-    color.Color skin, hair, cloth, accent, leather, metal, trousers;
+    color.RGB skin, hair, cloth, accent, leather, metal, trousers;
     bool woman;
     float s, hd, up;                    // metres per unit of a person 1.77 high; of the head; how much higher the hips are
     float wide, deep, belly, hipw, arm, leg;
@@ -466,7 +466,7 @@ class Sculptor {
     float voxel(float fine) { return fine * s * (spec.lod <= 0 ? 1.12 : spec.lod == 1 ? 1.9 : 3.4); }
 
     // Meshes what of the field is in the box; how light the corners are is their share of `c`
-    fauna.MeshData mesh(sdf.Field f, vec3.Vec3 lo, vec3.Vec3 hi, float size, color.Color c, float ao = 0.45) {
+    fauna.MeshData mesh(sdf.Field f, vec3.Vec3 lo, vec3.Vec3 hi, float size, color.RGB c, float ao = 0.45) {
         vec3.Vec3 ext = hi.sub(lo);
         int res = int(clamp(max(ext.x, max(ext.y, ext.z)) / size, 8.0, 96.0));
         fauna.MeshData m = fauna.from_sdf_mesh(sdf.mesh(f, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, res, ao, 4.0 / s));
@@ -612,10 +612,10 @@ class Sculptor {
 
     void paint_head(fauna.MeshData m) {
         float[] v = m.vertices;
-        color.Color lips = skin.mix(color.rgb(188, 74, 70).scaled(0.35 + 0.65 * skin.luma()), woman ? 0.55 : 0.38);
-        color.Color flush = skin.mix(color.rgb(206, 88, 70), 0.42);
-        color.Color dark = skin.scaled(0.42);
-        color.Color paint = accent;
+        color.RGB lips = skin.mix(color.rgb(188, 74, 70).scaled(0.35 + 0.65 * skin.luma()), woman ? 0.55 : 0.38);
+        color.RGB flush = skin.mix(color.rgb(206, 88, 70), 0.42);
+        color.RGB dark = skin.scaled(0.42);
+        color.RGB paint = accent;
         float lip = FACES[int(spec.face)].lips * (woman ? 1.18 : 1.0);
         vec3.Vec3 e = eye_at().sub(headp).scale(1.0 / hd);
         float er = eye_r() / hd;
@@ -631,7 +631,7 @@ class Sculptor {
             float z = (v[o + 2] - headp.z) / hd;
             float ax = abs(x);
             bool front = z < -0.045;
-            color.Color c = skin;
+            color.RGB c = skin;
             // blood under the skin of cheeks, nose and ears
             float warm = 0.45 * smooth(0.030, 0.0, dist3(ax - 0.042, y - 0.040, z + 0.068)) + 0.40 * smooth(0.016, 0.0, dist3(x, y - 0.036, z + 0.113)) + 0.35 * smooth(0.074, 0.086, ax);
             if (spec.marks == .Blush) warm = warm * 1.9;
@@ -700,7 +700,7 @@ class Sculptor {
             vec3.Vec3 c = vec3.of(side == 0 ? -e.x : e.x, e.y, e.z);
             int base = b.vcount;
             for (int i, float a : RING) {
-                color.Color k = color.rgb(236, 230, 224);
+                color.RGB k = color.rgb(236, 230, 224);
                 if (i <= 1) k = color.rgb(12, 10, 12);
                 else if (i <= 3) k = spec.eye_color.mix(color.rgb(255, 255, 255), i == 2 ? 0.0 : 0.22);
                 else if (i == 4) k = spec.eye_color.scaled(0.45);
@@ -1028,7 +1028,7 @@ class Sculptor {
     // Cloth that hangs from what is widest above it. Angles are from the front, in degrees; 0 to 360 closes it.
     // `folds` around it get `deep_folds` deep at the hem; the last `edge` metres have the colour of the trim
     void hang(string name, Stuff stuff, sdf.Field over, float top, float hem, float ease, float flare, float from, float to, int folds, float deep_folds,
-              color.Color c, color.Color trim, float edge, float ragged, float[] moved_by, float smoothness) {
+              color.RGB c, color.RGB trim, float edge, float ragged, float[] moved_by, float smoothness) {
         int cols = spec.lod <= 0 ? 72 : spec.lod == 1 ? 40 : 20;
         int rows = int(max(3.0, (top - hem) / s * (spec.lod <= 0 ? 24.0 : spec.lod == 1 ? 14.0 : 8.0)));
         float[] far = make(float[], cols + 1);
@@ -1075,7 +1075,7 @@ class Sculptor {
         return vec3.of(p[o], p[o + 1], p[o + 2]);
     }
 
-    void strip(fauna.MeshBuilder b, float[] p, int cols, int rows, int first, int last, color.Color c, bool inside, bool closed, float turns) {
+    void strip(fauna.MeshBuilder b, float[] p, int cols, int rows, int first, int last, color.RGB c, bool inside, bool closed, float turns) {
         int base = b.vcount;
         for (int i = first; i <= last; i++) for (int j = 0; j <= cols; j++) {
             vec3.Vec3 here = grid(p, cols, i, j);
@@ -1090,7 +1090,7 @@ class Sculptor {
             float hollow = clamp((mid.length() - here.length()) / (0.004 * s), -0.6, 1.0);
             float shade = (1.0 - 0.22 * hollow) * (inside ? 0.45 : 1.0);
             if (inside && i < rows) here = here.along(n, -0.005 * s);
-            b.vert(here, inside ? n.negated() : n, float(j) / cols * turns, here.y * 4.0 / s, color.Color{c.r * shade, c.g * shade, c.b * shade});
+            b.vert(here, inside ? n.negated() : n, float(j) / cols * turns, here.y * 4.0 / s, color.RGB{c.r * shade, c.g * shade, c.b * shade});
         }
         int row = cols + 1;
         for (int i = 0; i < last - first; i++) for (int j = 0; j < cols; j++) {
@@ -1101,7 +1101,7 @@ class Sculptor {
     }
 
     // A narrow band around the neck, where `collar` cuts what `f` is
-    void neckband(string name, sdf.Field f, sdf.Field collar, color.Color c) {
+    void neckband(string name, sdf.Field f, sdf.Field collar, color.RGB c) {
         if (spec.lod > 1) return;
         sdf.Field ring = sdf.smooth_subtract(sdf.grow(f, 0.0035 * s), sdf.grow(f, -0.012 * s), 0.002 * s);
         ring = sdf.smooth_intersect(ring, sdf.grow(collar, 0.011 * s), 0.004 * s);
@@ -1123,7 +1123,7 @@ class Sculptor {
     }
 
     // Where a part between two heights, and out to `x`, is
-    void clothes(string name, Stuff stuff, sdf.Field f, float low, float high, float x, float fine, color.Color c, int about, float smoothness) {
+    void clothes(string name, Stuff stuff, sdf.Field f, float low, float high, float x, float fine, color.RGB c, int about, float smoothness) {
         float z = 0.30 * max(1.0, max(deep, belly)) * s;
         add_skinned(name, stuff, mesh(f |> sdf.mirror_x(), vec3.of(-x, low, -z), vec3.of(x, high, z), voxel(fine), c, 0.4), bones(about), smoothness);
     }
@@ -1193,7 +1193,7 @@ class Sculptor {
         }
 
         // --- what is worn over the torso
-        color.Color dress = g == .Armour ? accent : cloth;
+        color.RGB dress = g == .Armour ? accent : cloth;
         float ease = (g == .Coat ? 0.017 : wide_sleeves ? 0.015 : 0.011) * s;
         sdf.Field collar = cap(neck.add(vec3.of(0, -0.012 * s, -0.014 * s)), neck.add(vec3.of(0, 0.10 * s, -0.012 * s)), neck_r() + 0.008 * s, neck_r() + 0.085 * s);
         if (g != .Wrap) {
@@ -1217,7 +1217,7 @@ class Sculptor {
         }
 
         // --- the skirt of it
-        color.Color rim = spec.trim == .Hem || spec.trim == .Border || g == .Ceremonial ? accent : g == .Armour ? accent.scaled(0.8) : cloth.scaled(0.72);
+        color.RGB rim = spec.trim == .Hem || spec.trim == .Border || g == .Ceremonial ? accent : g == .Armour ? accent.scaled(0.8) : cloth.scaled(0.72);
         float edge = (spec.trim == .Border || g == .Ceremonial ? 0.075 : spec.trim == .Hem ? 0.040 : g == .Rags || g == .Wrap ? 0.0 : 0.018) * s;
         int folds = g == .Armour ? 14 : g == .Coat ? 8 : g == .Dress ? 13 : g == .Rags ? 9 : 11;
         float fold = (g == .Dress ? 0.014 : wide_sleeves ? 0.013 : g == .Coat ? 0.010 : 0.008) * (spec.fabric == .Quilted || spec.fabric == .Felt ? 0.5 : 1.0) * s;
@@ -1227,7 +1227,7 @@ class Sculptor {
             g == .Armour ? leather.scaled(0.9) : dress, rim, edge, g == .Rags ? 0.05 * s : g == .Wrap ? 0.018 * s : 0.0, bones(3), 0.055);
 
         // --- the belt
-        color.Color strap = spec.trim == .Sash ? accent : leather;
+        color.RGB strap = spec.trim == .Sash ? accent : leather;
         float half = (spec.trim == .Sash ? 0.042 : 0.021) * s;
         float by = at(0, g == .Wrap ? 0.985 : waist, 0).y;
         float over = (g == .Wrap ? 0.030 : breeches ? 0.034 : 0.027) * s;
@@ -1253,14 +1253,14 @@ class Sculptor {
     }
 
     // The colours of a shirt: its trims, and buttons
-    void paint_top(fauna.MeshData m, color.Color c, float sleeves) {
+    void paint_top(fauna.MeshData m, color.RGB c, float sleeves) {
         float[] v = m.vertices;
         bool border = spec.trim == .Border || spec.garment == .Ceremonial;
         vec3.Vec3 stop = along_arm(sleeves);
         float cuff = stop.dot(arm_way());
         for (int o = 0; o < v.len; o += 12) {
             vec3.Vec3 p = vec3.of(abs(v[o]), v[o + 1], v[o + 2]);
-            color.Color k = c;
+            color.RGB k = c;
             if (border || spec.trim == .Hem) {
                 float edge = (border ? 0.055 : 0.030) * s;
                 if (p.x > sho.x) k = k.mix(accent, smooth(cuff - edge - 0.008 * s, cuff - edge, p.dot(arm_way())));
@@ -1365,7 +1365,7 @@ class Sculptor {
                 for (int o = 0; o < v.len; o += 12) {
                     float y = (v[o + 1] - headp.y) / hd;
                     float r = sqrt(sq(v[o] - headp.x) + sq(v[o + 2] - headp.z)) / hd;
-                    color.Color c = y > 0.155 && y < 0.176 && r < 0.13 ? accent : leather.mix(cloth, 0.35);
+                    color.RGB c = y > 0.155 && y < 0.176 && r < 0.13 ? accent : leather.mix(cloth, 0.35);
                     v[o + 8] *= c.r; v[o + 9] *= c.g; v[o + 10] *= c.b;
                 }
                 add_worn("hat", .Leather, m, hum.head);
@@ -1373,7 +1373,7 @@ class Sculptor {
                 bool spear = spec.accessory == .Spear;
                 float grip = 1.13 * s + (up * s);
                 float top = spear ? 0.98 : 0.72;
-                color.Color wood = leather.scaled(1.35);
+                color.RGB wood = leather.scaled(1.35);
                 fauna.MeshBuilder b = fauna.mesh_builder();
                 vec3.Vec3[] line = [];
                 float[] thick = [];
@@ -1384,7 +1384,7 @@ class Sculptor {
                     line.push(vec3.of(-0.030 * s + sin(i * 0.7) * knot, -0.103 * s + sin(i * 0.93 + 2.0) * knot, z));
                     thick.push((spear ? 0.0125 : 0.0150 + 0.0022 * sin(i * 1.7)) * s);
                 }
-                b.add_loft(line, thick, thick, spec.lod <= 0 ? 10 : 6, color.Color{wood.r, wood.g, wood.b});
+                b.add_loft(line, thick, thick, spec.lod <= 0 ? 10 : 6, color.RGB{wood.r, wood.g, wood.b});
                 add("pole", .Wood, b.build(), hum.r_hand);
                 if (!spear) {       // it ends in a crook
                     vec3.Vec3[] c = [vec3.of(-0.030, -0.103, 0.02 - top)];
@@ -1495,7 +1495,7 @@ Human build(Spec spec) {
     sk.rotate_euler(hum.r_foot, 0.0, 0.0, -LEG_SPREAD);
     sk.capture_bind_pose();
 
-    color.Color leather = color.rgb(104, 70, 44).mix(color.rgb(58, 44, 36), rng.next_float()).scaled(1.0);
+    color.RGB leather = color.rgb(104, 70, 44).mix(color.rgb(58, 44, 36), rng.next_float()).scaled(1.0);
     Sculptor m = Sculptor{
         .spec = spec, .sk = sk, .hum = hum, .rng = rng, .parts = [],
         .skin = spec.skin, .hair = spec.hair_color.scaled(rng.next_range(0.94, 1.06)), .cloth = spec.garment_color, .accent = spec.accent,
@@ -1609,89 +1609,4 @@ Agent agent(Human h, vec3.Vec3 home, int seed = 1) {
         .yaw = ang, .phase = r.next_range(0.0, TAU), .speed = 0.0, .timer = r.next_range(0.5, 2.0), .time = 0.0,
         .roam_radius = 6.0, .speed_scale = 1.0, .turn_rate = 5.5, .boldness = 0.3, .aggression = 0.2, .rng = r
     };
-}
-// ---------------------------------------------------------------------------
-// Presets
-// ---------------------------------------------------------------------------
-
-Spec villager_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "villager", .seed = seed, .lod = lod, .height = 1.74, .bulk = 1.0, .hair = .Short, .beard = .Stubble, .garment = .Tunic, .trim = .Hem, .stance = .Relaxed,
-        .skin = color.rgb(224, 172, 138), .hair_color = color.rgb(92, 62, 40), .eye_color = color.rgb(96, 70, 46), .garment_color = color.rgb(126, 128, 84), .accent = color.rgb(206, 186, 140)};
-}
-Spec farmer_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "farmer", .seed = seed, .lod = lod, .frame = .Feminine, .height = 1.66, .bulk = 1.06, .hip = 1.04, .hair = .Bun, .face = .Round, .marks = .Freckles, .garment = .Dress, .trim = .Shawl, .fabric = .Wool, .stance = .Relaxed,
-        .skin = color.rgb(236, 188, 158), .hair_color = color.rgb(150, 76, 38), .eye_color = color.rgb(78, 112, 86), .garment_color = color.rgb(98, 118, 142), .accent = color.rgb(196, 160, 108)};
-}
-Spec guard_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "guard", .seed = seed, .lod = lod, .height = 1.83, .bulk = 1.18, .shoulder = 1.08, .limb_thick = 1.08, .face = .Square, .hair = .Shaved, .beard = .Short, .garment = .Armour, .trim = .Hem, .accessory = .Spear,
-        .skin = color.rgb(206, 152, 118), .hair_color = color.rgb(52, 40, 32), .eye_color = color.rgb(70, 84, 96), .garment_color = color.rgb(150, 158, 170), .accent = color.rgb(150, 44, 44)};
-}
-Spec nomad_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "nomad", .seed = seed, .lod = lod, .height = 1.76, .bulk = 0.88, .limb_len = 1.03, .face = .Long, .nose = 1.12, .hair = .Locks, .beard = .Goatee, .marks = .Lined, .garment = .Robe, .fabric = .Striped, .trim = .Hood, .accessory = .Staff,
-        .skin = color.rgb(158, 106, 72), .hair_color = color.rgb(34, 28, 26), .eye_color = color.rgb(60, 42, 30), .garment_color = color.rgb(206, 180, 132), .accent = color.rgb(150, 84, 48)};
-}
-Spec merchant_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "merchant", .seed = seed, .lod = lod, .height = 1.70, .bulk = 1.48, .limb_thick = 1.06, .face = .Round, .nose = 1.15, .marks = .Blush, .hair = .Curly, .beard = .Moustache, .garment = .Coat, .fabric = .Silk, .trim = .Buttons, .accessory = .Satchel, .stance = .Proud,
-        .skin = color.rgb(230, 178, 144), .hair_color = color.rgb(84, 52, 34), .eye_color = color.rgb(84, 64, 42), .garment_color = color.rgb(132, 40, 52), .accent = color.rgb(216, 172, 74)};
-}
-Spec beggar_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "beggar", .seed = seed, .lod = lod, .height = 1.70, .bulk = 0.74, .limb_thick = 0.86, .face = .Long, .marks = .Lined, .hair = .Wild, .beard = .Full, .garment = .Rags, .fabric = .Patched, .stance = .Hunched,
-        .skin = color.rgb(204, 160, 130), .hair_color = color.rgb(148, 142, 132), .eye_color = color.rgb(104, 112, 116), .garment_color = color.rgb(126, 112, 92), .accent = color.rgb(92, 78, 64)};
-}
-Spec warrior_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "warrior", .seed = seed, .lod = lod, .frame = .Feminine, .height = 1.82, .bulk = 1.10, .shoulder = 1.10, .limb_thick = 1.10, .face = .Sharp, .makeup = .Stripe, .hair = .Mohawk, .garment = .Armour, .trim = .Cloak, .accessory = .Sword, .stance = .Proud,
-        .skin = color.rgb(140, 92, 64), .hair_color = color.rgb(30, 22, 22), .eye_color = color.rgb(126, 78, 40), .garment_color = color.rgb(176, 124, 70), .accent = color.rgb(52, 84, 96)};
-}
-Spec shaman_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "shaman", .seed = seed, .lod = lod, .height = 1.74, .bulk = 0.94, .face = .Rugged, .marks = .Lined, .makeup = .Chevrons, .hair = .Long, .beard = .Long, .garment = .Robe, .fabric = .Wool, .trim = .Border, .accessory = .Staff, .stance = .Hunched,
-        .skin = color.rgb(122, 80, 56), .hair_color = color.rgb(224, 220, 210), .eye_color = color.rgb(158, 122, 52), .garment_color = color.rgb(48, 86, 84), .accent = color.rgb(216, 200, 160)};
-}
-Spec noble_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "noble", .seed = seed, .lod = lod, .frame = .Feminine, .height = 1.76, .bulk = 0.96, .neck_len = 1.12, .face = .Delicate, .makeup = .Lips, .hair = .Crown, .garment = .Ceremonial, .fabric = .Silk, .trim = .Cloak, .accessory = .Necklace, .stance = .Proud,
-        .skin = color.rgb(240, 200, 172), .hair_color = color.rgb(206, 164, 84), .eye_color = color.rgb(82, 112, 150), .garment_color = color.rgb(90, 52, 122), .accent = color.rgb(214, 172, 78)};
-}
-Spec wildling_spec(int seed = 1, int lod = 0) {
-    return Spec{.name = "wildling", .seed = seed, .lod = lod, .height = 1.80, .bulk = 1.12, .shoulder = 1.06, .limb_thick = 1.06, .face = .Broad, .makeup = .Half, .hair = .Topknot, .beard = .Sides, .garment = .Wrap, .accessory = .Necklace, .stance = .Relaxed,
-        .skin = color.rgb(172, 116, 80), .hair_color = color.rgb(40, 30, 26), .eye_color = color.rgb(66, 48, 34), .garment_color = color.rgb(134, 96, 62), .accent = color.rgb(178, 66, 44)};
-}
-
-const string[] PRESETS = ["villager", "farmer", "guard", "nomad", "merchant", "beggar", "warrior", "shaman", "noble", "wildling"];
-string[] preset_names() { return PRESETS; }
-
-Spec spec_by_name(string name, int seed = 1, int lod = 0) {
-    match (lower(name)) {
-        case "villager": return villager_spec(seed, lod);
-        case "farmer":   return farmer_spec(seed, lod);
-        case "guard":    return guard_spec(seed, lod);
-        case "nomad":    return nomad_spec(seed, lod);
-        case "merchant": return merchant_spec(seed, lod);
-        case "beggar":   return beggar_spec(seed, lod);
-        case "warrior":  return warrior_spec(seed, lod);
-        case "shaman":   return shaman_spec(seed, lod);
-        case "noble":    return noble_spec(seed, lod);
-        case "wildling": return wildling_spec(seed, lod);
-    }
-    return villager_spec(seed, lod);
-}
-
-Human from_name(string name, int seed = 1, int lod = 0) {
-    return build(spec_by_name(name, seed, lod));
-}
-
-// Latin and common names to the preset that looks most like them. "": none looks like it
-const map[string]string HUMAN_TAXA = {
-    "homo sapiens": "villager", "homo": "villager", "human": "villager", "humanity": "villager",
-    "person": "villager", "people": "villager", "folk": "villager", "mortal": "villager",
-    "sapiens": "villager", "archer": "warrior", "soldier": "guard", "peasant": "farmer",
-    "traveller": "nomad", "wanderer": "nomad", "mage": "shaman", "wizard": "shaman",
-    "druid": "shaman", "king": "noble", "queen": "noble", "lord": "noble", "aristocrat": "noble",
-    "trader": "merchant", "pauper": "beggar", "outcast": "beggar",
-    "hunter": "wildling", "feral": "wildling", "barbarian": "warrior",
-};
-
-string preset_for(string taxon) {
-    string k = lower(taxon);
-    if (HUMAN_TAXA.has(k)) return HUMAN_TAXA[k];
-    for (string name : preset_names()) if (name == k) return name;
-    return "";
 }

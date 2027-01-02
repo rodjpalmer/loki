@@ -34,7 +34,7 @@ All without SDL, so they work in tests, in spawned functions and in `loki-tp`.
 | `std:life/texture_genes` | textures from 3 `u64`s | done |
 | `std:life/flora_genes` | plants from 3 `u64`s | done |
 | `std:life/building_genes` | buildings from 3 `u64`s | done |
-| `std:life/biome` | 3 `u64`s, and all of the above from them | new |
+| `std:demo/biome` | 3 `u64`s, and all of the above from them | new |
 
 A chromosome is a struct whose fields have tags, lowest bits first. Reading, writing, crossing and mutating are then the same few lines for every kind of life:
 
@@ -45,7 +45,7 @@ const genes.Locus[] FORM = genes.table(type_of(Form));
 
 What stays in each module: what a gene means (`to_spec`, `from_spec`), good random ones (`random`, `random_wild`), `similarity`, `describe`. `genes.colour` gives all of them the same range of colours.
 
-What `std:life/biome` finds there already: `preferred_habitat`, `thermal_pref`, `diet`, `circadian`, `sociality` (size of a herd), `vocal_pitch` (sounds). There is no gene for wetness; the habitat has to say it. `random_for_habitat` starts from the presets, which suits believable biomes; strange ones take `random_wild`.
+What `std:demo/biome` can use: an application-defined affinity code, `thermal_pref`, `diet`, `circadian`, `sociality` (size of a herd), and `vocal_pitch` (sounds). There is no gene for wetness; optional world assembly supplies it. Species selection belongs to the world or app, not the animal generator.
 
 ## `std:life/texture_genes`: Textures
 
@@ -59,7 +59,7 @@ Done: `form`, `leaf`, `habit`, with sixteen kinds. See [its page](API/std/life.m
 
 Done: `plan`, `style`, `skin`, with sixteen uses and 32 cultures. See [its page](API/std/life.md#stdlifebuilding_genes). For a biome: `suits(culture, warmth, water, altitude)` says who would live there, and `neighbour(g, rng)` gives more of the same town.
 
-## `std:life/biome`: All Together
+## `std:demo/biome`: All Together
 
 | `u64` | Loci |
 |---|---|
@@ -93,7 +93,7 @@ Meshes and textures are what costs, not the genes. So a kit makes them on demand
 2. **`std:life/genes`**, and `std:life/fauna_genes` on it: done.
 3. **`std:life/texture_genes`**: done.
 4. **`std:life/flora_genes`** and **`std:life/building_genes`**: done.
-5. **`std:life/biome`**: done.
+5. **`std:demo/biome`**: done.
 6. **`examples/3d/biome`**: done.
 7. **`apps/explorer`** (it was `noise_fly`): random biomes as a world, done.
 8. **Real places:** `std:earth/nature` reads region observations independently; Explorer's `nature_biome` adapter interprets them as a `biome.Site`. Its kit is the natural biome Explorer shows over the region, and its genome a biome *like* the Zugspitze anywhere.

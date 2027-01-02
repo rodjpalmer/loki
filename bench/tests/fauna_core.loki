@@ -1,0 +1,18 @@
+import "loki:math";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+
+test "custom animals and genetics need no biome or prefab data" {
+    fauna.Spec s = fauna.Spec{ .name = "custom", .plan = .Aquatic, .length = 1.0, .height = 0.3, .width = 0.2, .lod = 2 };
+    fauna.Animal a = fauna.build(s);
+    assert(a.total_triangles() > 0);
+    a.free();
+    fauna_genes.Genome g = fauna_genes.from_spec(s);
+    assert(fauna_genes.preferred_habitat(g) == 0);
+    fauna_genes.BehaviorGenes b = fauna_genes.decode_behavior(g.behavior);
+    b.preferred_habitat = 7;
+    g.behavior = fauna_genes.encode_behavior(b);
+    assert(fauna_genes.encode(fauna_genes.decode(g)) == g);
+    fauna_genes.Genome child = fauna_genes.breed(g, fauna_genes.random(math.rng(2)), math.rng(3));
+    assert(fauna_genes.encode(fauna_genes.decode(child)) == child);
+}

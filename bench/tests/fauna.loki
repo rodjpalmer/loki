@@ -110,15 +110,7 @@ test "deterministic seeding reproduces identical geometry" {
     a1.free(); a2.free(); b1.free();
 }
 
-test "habitat spawning and taxonomy mapping" {
-    fauna.Habitat[] habs = [
-        fauna.Habitat.Forest, fauna.Habitat.Grassland, fauna.Habitat.Water,
-        fauna.Habitat.Wetland, fauna.Habitat.Mountain, fauna.Habitat.Desert,
-        fauna.Habitat.Urban, fauna.Habitat.Sky
-    ];
-    for (int i = 0; i < habs.len; i += 1) {
-        assert(fauna.habitat_species(habs[i], 5, 2).len >= 3);
-    }
+test "taxonomy mapping" {
     assert(fauna.spec_for_taxon("Canidae").plan == fauna.BodyPlan.Quadruped);
     assert(fauna.spec_for_taxon("Cervidae").horns == fauna.HornStyle.Antler);
     assert(fauna.spec_for_taxon("Accipitridae").plan == fauna.BodyPlan.Avian);

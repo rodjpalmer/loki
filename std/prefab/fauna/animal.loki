@@ -1,0 +1,36 @@
+// Optional TOML descriptions for the shared animal model.
+import "std:art/color";
+import model "std:life/fauna";
+import schema "std:prefab/fauna/schema";
+
+class Description {
+    int version;
+    schema.Genetics genetics;
+    model.Spec spec;
+}
+
+Description! read(string text, string source) {
+    auto s = try schema.inspect(text, source, type_of(Description), type_of(model.Spec),
+        ["plan", "surface", "ears", "horns", "dorsal_crest", "tail_tip", "pattern"],
+        ["primary", "secondary", "belly", "accent", "eye_color"]);
+    if (!s.has("plan")) return error(.Invalid, source + ": spec.plan is required");
+    Description d = Description(try schema.decode(text, type_of(Description), source));
+    if (d.version != 1) return error(.Invalid, source + ": unsupported version " + string(d.version));
+    if (d.spec.name == "") return error(.Invalid, source + ": spec.name must not be empty");
+    if (d.spec.lod < 0 || d.spec.lod > 2) return error(.Invalid, source + ": spec.lod must be 0 to 2");
+    string[] dimensions = ["length", "height", "width", "neck_len", "head_size", "snout_len", "tail_len", "tail_radius",
+        "leg_thickness", "wingspan", "horn_size", "front_leg_scale", "hind_leg_scale", "fin_scale", "pattern_scale",
+        "pattern_contrast", "specular", "shininess"];
+    float[] sizes = [d.spec.length, d.spec.height, d.spec.width, d.spec.neck_len, d.spec.head_size, d.spec.snout_len,
+        d.spec.tail_len, d.spec.tail_radius, d.spec.leg_thickness, d.spec.wingspan, d.spec.horn_size,
+        d.spec.front_leg_scale, d.spec.hind_leg_scale, d.spec.fin_scale, d.spec.pattern_scale, d.spec.pattern_contrast,
+        d.spec.specular, d.spec.shininess];
+    for (int i, float value : sizes) try schema.dimension(value, source + ": spec." + dimensions[i]);
+    if (d.spec.leg_pairs < 0) return error(.Invalid, source + ": spec.leg_pairs must be non-negative");
+    if (d.spec.spine_segments < 0) return error(.Invalid, source + ": spec.spine_segments must be non-negative");
+    try schema.colors([d.spec.primary, d.spec.secondary, d.spec.belly, d.spec.accent, d.spec.eye_color],
+        ["primary", "secondary", "belly", "accent", "eye_color"], source);
+    return d;
+}
+
+model.Spec! decode(string text, string source) { return (try read(text, source)).spec; }

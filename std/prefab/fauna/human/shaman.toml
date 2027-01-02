@@ -1,0 +1,60 @@
+version = 1
+
+[genetics]
+system = "std:life/humanoid_genes"
+genome = "A378831236F0DA3A-0294C9195114711E-AC0E66AD3BBE4BB1"
+
+[spec]
+name = "shaman"
+seed = 1
+lod = 0
+height = 1.74
+bulk = 0.94
+shoulder = 0.0
+hip = 0.0
+limb_len = 0.0
+limb_thick = 0.0
+head_size = 0.0
+neck_len = 0.0
+frame = "Masculine"
+stance = "Hunched"
+hair = "Long"
+beard = "Long"
+face = "Rugged"
+nose = 0.0
+eyes = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+marks = "Lined"
+makeup = "Chevrons"
+garment = "Robe"
+garment_coverage = 0.0
+fabric = "Wool"
+trim = "Border"
+accessory = "Staff"
+
+[spec.skin]
+r = 0.47843137254901963
+g = 0.3137254901960784
+b = 0.2196078431372549
+
+[spec.hair_color]
+r = 0.8784313725490196
+g = 0.8627450980392157
+b = 0.8235294117647058
+
+[spec.eye_color]
+r = 0.6196078431372549
+g = 0.47843137254901963
+b = 0.20392156862745098
+
+[spec.garment_color]
+r = 0.18823529411764706
+g = 0.33725490196078434
+b = 0.32941176470588235
+
+[spec.accent]
+r = 0.8470588235294118
+g = 0.7843137254901961
+b = 0.6274509803921569

@@ -1,0 +1,40 @@
+// Optional TOML descriptions for the alien model generator. The caller chooses
+// where the text comes from; no asset directory or builtin catalog is required.
+
+import "std:art/color";
+import model "std:3d/alien";
+import schema "std:prefab/fauna/schema";
+
+class Description {
+    int version;
+    schema.Genetics genetics;
+    model.Spec spec;
+}
+
+// Parse one named instance. Seed and LOD are ordinary spec fields and can be
+// changed by the caller before building, just like a spec made in code.
+Description! read(string text, string source) {
+    auto s = try schema.inspect(text, source, type_of(Description), type_of(model.Spec),
+        ["plan", "horns"], ["skin", "accent", "glow_color", "eye_color"]);
+    if (!s.has("plan")) return error(.Invalid, source + ": spec.plan is required");
+    Any typed = try schema.decode(text, type_of(Description), source);
+    Description d = Description(typed);
+    if (d.version != 1) return error(.Invalid, source + ": unsupported version " + string(d.version));
+    if (d.spec.name == "") return error(.Invalid, source + ": spec.name must not be empty");
+    if (d.spec.lod < 0 || d.spec.lod > 2) return error(.Invalid, source + ": spec.lod must be 0 to 2");
+    string[] dimensions = ["height", "bulk", "limb_len", "limb_thick", "head_size", "horn_size"];
+    float[] sizes = [d.spec.height, d.spec.bulk, d.spec.limb_len, d.spec.limb_thick, d.spec.head_size, d.spec.horn_size];
+    for (int i, float value : sizes) try schema.dimension(value, source + ": spec." + dimensions[i]);
+    string[] counts = ["eyes", "limbs", "tentacles", "plating"];
+    int[] amounts = [d.spec.eyes, d.spec.limbs, d.spec.tentacles, d.spec.plating];
+    for (int i, int value : amounts) if (value < 0) return error(.Invalid, source + ": spec." + counts[i] + " must be non-negative");
+    if (d.spec.plating > 3) return error(.Invalid, source + ": spec.plating must be at most 3");
+    if (!(d.spec.glow >= 0.0 && d.spec.glow <= 1.0)) return error(.Invalid, source + ": spec.glow must be 0 to 1");
+    if (!(d.spec.markings >= 0.0 && d.spec.markings <= 1.0)) return error(.Invalid, source + ": spec.markings must be 0 to 1");
+    string[] colors = ["skin", "accent", "glow_color", "eye_color"];
+    color.RGB[] values = [d.spec.skin, d.spec.accent, d.spec.glow_color, d.spec.eye_color];
+    try schema.colors(values, colors, source);
+    return d;
+}
+
+model.Spec! decode(string text, string source) { return (try read(text, source)).spec; }

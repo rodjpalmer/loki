@@ -7,6 +7,7 @@
 //
 //     loki examples/ui/widgets/ui_rich_demo.loki
 
+import "std:art/color";
 import "loki:term";
 import "loki:ui";
 import "loki:ui_themes";
@@ -49,8 +50,8 @@ int tui_idx = 0;
 void apply_tui_theme(int idx) {
     tui_idx = (idx % tui_themes.len + tui_themes.len) % tui_themes.len;
     tui.Theme t = tui_themes[tui_idx];
-    shell.bg = ui.rgb(int(t.panel_bg.r), int(t.panel_bg.g), int(t.panel_bg.b));
-    shell.fg = ui.rgb(int(t.fg.r), int(t.fg.g), int(t.fg.b));
+    shell.bg = color.rgba(int(t.panel_bg.r), int(t.panel_bg.g), int(t.panel_bg.b));
+    shell.fg = color.rgba(int(t.fg.r), int(t.fg.g), int(t.fg.b));
 }
 
 void print_status() {
@@ -155,7 +156,7 @@ bool frame(float dt) {
         // Draw oscilloscope grid, animated sine wave, and user sketch directly onto ctx.active_buf
         ctx.active_buf.push_clip(cv.inset(2.0));
         if (show_grid) {
-            ui.Color gc = ui.with_alpha(ctx.theme.border, 70);
+            color.RGBA gc = color.with_alpha(ctx.theme.border, 70);
             for (int gx = 1; gx < 8; gx++) {
                 float x = cv.x + cv.w * float(gx) / 8.0;
                 ctx.active_buf.draw_line(x, cv.y, x, cv.y + cv.h, gc);

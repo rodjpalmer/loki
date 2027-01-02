@@ -1,3 +1,4 @@
+import "std:art/color";
 import "loki:themes";
 import "loki:ui";
 import "loki:ui_themes";
@@ -46,8 +47,8 @@ test "kinds, and dark or light" {
 }
 
 test "colours" {
-    themes.Rgb c = themes.rgb(0x123456);
-    assert(c.r == 0x12 && c.g == 0x34 && c.b == 0x56);
+    color.RGB c = color.hex(0x123456);
+    assert(c.red() == 0x12 && c.green() == 0x34 && c.blue() == 0x56);
     assert(themes.mix(0x000000, 0xFFFFFF, 0.0) == 0x000000);
     assert(themes.mix(0x000000, 0xFFFFFF, 1.0) == 0xFFFFFF);
     assert(themes.mix(0x204060, 0x406080, 0.5) == 0x305070);
@@ -61,8 +62,8 @@ test "each works in a terminal and in a window" {
         tui.Theme t = tui.from_palette(p);
         assert(t.name == p.name && t.fg == tui.hex(p.fg) && t.pressed_fg == tui.hex(p.pressed_fg));
         for (ui.Theme u : [ui_themes.from_palette(p), try ui_themes.by_name(p.id)]) {
-            assert(u.accent == ui.hex(p.accent) || p.id == "amiga", p.id);
-            if (u.text == ui.hex(p.fg)) readable(p, p.fg, (int(u.bg.r) << 16) | (int(u.bg.g) << 8) | int(u.bg.b), 2.8, "window");
+            assert(u.accent == color.rgba_hex(p.accent) || p.id == "amiga", p.id);
+            if (u.text == color.rgba_hex(p.fg)) readable(p, p.fg, (int(u.bg.r) << 16) | (int(u.bg.g) << 8) | int(u.bg.b), 2.8, "window");
             assert(u.row_height > 0.0 && u.checkbox_size > 0.0);
         }
         assert(ui_themes.painter_for(p).name() != "");

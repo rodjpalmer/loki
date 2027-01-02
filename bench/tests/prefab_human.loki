@@ -1,0 +1,85 @@
+import "loki:fs";
+import "loki:io";
+import "loki:json";
+import "std:3d/humanoid";
+import "std:life/humanoid_genes";
+import prefab "std:prefab/fauna/human";
+
+string! text_of(string name) {
+    fs.File file = try (try fs.local("std/prefab/fauna/human/" + name + ".toml")).open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+int checksum(string text) {
+    int h = 0;
+    for (int i = 0; i < text.len; i++) h = (h * 33 + int(text[i])) & 0xFFFFFFF;
+    return h;
+}
+
+test "human descriptions preserve original specs and genomes" {
+    string[] names = ["villager", "farmer", "guard", "nomad", "merchant", "beggar", "warrior", "shaman", "noble", "wildling"];
+    int[] original = [240134805, 229833582, 243821489, 170585825, 108056064, 162771625, 111897217, 146220625, 134619911, 254179467];
+    string[] genomes = [
+        "4360808A36F0DABA-0208C909A68D4B1E-260B641B3BC32B31",
+        "4B6C804636F11B3A-0228D11A34E15766-164D641B5352B339",
+        "0364823A3730A34B-02C8B80AB3AE469E-5589664CCACB6443",
+        "23A881FA36F6D9C2-02B0B8AB230741BE-694AA4A34B54C441",
+        "DBAC813237100434-0320F96A7F4B4B1E-7B9C65142ACD3AA9",
+        "A36882AA3650D832-02004959A46B6E92-938D639CA4A29AAA",
+        "C37080263750A263-03BB540AC3B54166-45106A6BD2C3F4CC",
+        "A378831236F0DA3A-0294C9195114711E-AC0E66AD3BBE4BB1",
+        "C37C807656F0DA52-03FAF96A59EB639B-3F9A41B53244532A",
+        "437483DA37109ACB-03C6D80A420145E6-B01188D45C2B5D54"
+    ];
+    for (int i, string name : names) {
+        prefab.Description d = try prefab.read(try text_of(name), name + ".toml");
+        assert(checksum(json.encode(d.spec)) == original[i], name);
+        assert(d.genetics.system == "std:life/humanoid_genes", name);
+        assert(d.genetics.genome == genomes[i], name);
+        assert(humanoid_genes.to_hex(try humanoid_genes.from_hex(d.genetics.genome)) == genomes[i], name);
+    }
+}
+
+test "human descriptions allow custom and non-genetic instances" {
+    string text = "version = 1\n[spec]\nname = 'project'\nhair = 'Bald'\nheight = 1.5\n";
+    prefab.Description d = try prefab.read(text, "project.toml");
+    assert(d.genetics.system == "" && d.spec.hair == .Bald && d.spec.height == 1.5);
+    d.spec.lod = 2;
+    humanoid.Human h = humanoid.build(d.spec);
+    assert(h.total_triangles() > 0);
+    h.free();
+}
+
+test "human descriptions reject invalid fields with context" {
+    string[] bad = [
+        "version = 1\n[spec]\nname = 'x'\nhair = 2\n", "spec.hair",
+        "version = 1\n[spec]\nname = 'x'\nhair = 'wrong'\n", "spec.hair",
+        "version = 1\n[spec]\nname = 'x'\nheight = -1\n", "spec.height",
+        "version = 1\n[spec]\nname = 'x'\ngarment_coverage = 1.1\n", "spec.garment_coverage",
+        "version = 1\n[spec]\nname = 'x'\n[spec.skin]\nred = 1\n", "spec.skin.red",
+        "version = 1\n[genetics]\ngenome = 'x'\n[spec]\nname = 'x'\n", "genetics.system",
+    ];
+    for (int i = 0; i < bad.len; i += 2) {
+        bool failed = false;
+        prefab.read(bad[i], "broken.toml") catch (e) {
+            failed = true;
+            assert(str_find(e.story(), "broken.toml") >= 0, e.story());
+            assert(str_find(e.story(), bad[i + 1]) >= 0, e.story());
+        };
+        assert(failed, bad[i]);
+    }
+
+}
+
+test "human decoding preserves TOML error causes" {
+    for (string text : ["version = \n", "version = 1\n[spec]\nname = 'x'\nhair = 'wrong'\n"]) {
+        bool failed = false;
+        prefab.read(text, "broken.toml") catch (e) {
+            failed = true;
+            assert(e.message == "reading broken.toml");
+            assert(e.instigator != null && e.root() == e.instigator);
+        };
+        assert(failed);
+    }
+}

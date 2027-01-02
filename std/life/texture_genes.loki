@@ -742,8 +742,8 @@ Genome like(texture.Recipe r, Family family, int style = 0, int cells = 6, int c
 // The same with the main and second colour of a recipe: its middle, and its darker half
 Genome coloured(Genome g, texture.Recipe r, int colour = -1) {
     Decoded d = decode(g);
-    color.Color main = color.hex(colour);
-    color.Color low = color.hex(colour);
+    color.RGB main = color.hex(colour);
+    color.RGB low = color.hex(colour);
     if (colour < 0) {
         texture.Image img = texture.tile(r, 32);
         main = average(img, 0.0, 9.0);
@@ -757,17 +757,17 @@ Genome coloured(Genome g, texture.Recipe r, int colour = -1) {
 }
 
 // Of the pixels whose three parts add up to lo .. hi
-color.Color average(texture.Image img, float lo, float hi) {
-    color.Color sum;
+color.RGB average(texture.Image img, float lo, float hi) {
+    color.RGB sum;
     int n = 0;
     for (int y = 0; y < img.h; y++) for (int x = 0; x < img.w; x++) {
-        color.Color c = color.hex(img.color(x, y));
+        color.RGB c = color.hex(img.color(x, y));
         float light = c.r + c.g + c.b;
         if (light < lo || light > hi) continue;
-        sum = color.Color{ sum.r + c.r, sum.g + c.g, sum.b + c.b };
+        sum = color.RGB{ sum.r + c.r, sum.g + c.g, sum.b + c.b };
         n += 1;
     }
-    return n == 0 ? sum : color.Color{ sum.r / float(n), sum.g / float(n), sum.b / float(n) };
+    return n == 0 ? sum : color.RGB{ sum.r / float(n), sum.g / float(n), sum.b / float(n) };
 }
 
 // ---------------------------------------------------------------------------

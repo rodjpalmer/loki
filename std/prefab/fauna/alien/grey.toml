@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B244003363A0-016D1644CCCB1A8B-27B4671C3BABB3B1"
+
+[spec]
+name = "grey"
+seed = 1
+lod = 0
+plan = "Grey"
+height = 1.75
+bulk = 0.84
+limb_len = 0.0
+limb_thick = 0.82
+head_size = 1.0
+eyes = 2
+limbs = 0
+tentacles = 0
+horns = "None"
+horn_size = 0.0
+plating = 0
+glow = 0.12
+markings = 0.0
+
+[spec.skin]
+r = 0.6901960784313725
+g = 0.7058823529411765
+b = 0.6901960784313725
+
+[spec.accent]
+r = 0.47058823529411764
+g = 0.49411764705882355
+b = 0.47843137254901963
+
+[spec.glow_color]
+r = 0.47058823529411764
+g = 0.7843137254901961
+b = 0.8784313725490196
+
+[spec.eye_color]
+r = 0.07058823529411765
+g = 0.0784313725490196
+b = 0.09411764705882353

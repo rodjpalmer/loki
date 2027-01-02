@@ -2,48 +2,11 @@
 // microui-style Z-ordered windows & rows, value-struct themes, pluggable
 // Painter draw plugins, and pluggable Renderer backends (2D, 3D canvas, GPU, custom).
 
+import "std:art/color";
+
 // ---------------------------------------------------------------------------
 // Core value types & enums
 // ---------------------------------------------------------------------------
-
-struct Color {
-    u8 r, g, b, a;
-}
-
-Color rgba(int r, int g, int b, int a = 255) {
-    return Color{
-        .r = u8(imin(imax(r, 0), 255)),
-        .g = u8(imin(imax(g, 0), 255)),
-        .b = u8(imin(imax(b, 0), 255)),
-        .a = u8(imin(imax(a, 0), 255)),
-    };
-}
-
-Color rgb(int r, int g, int b) {
-    return rgba(r, g, b, 255);
-}
-
-Color hex(int value, int a = 255) {
-    return rgba((value >> 16) & 255, (value >> 8) & 255, value & 255, a);
-}
-
-Color with_alpha(Color c, int a) {
-    return c with { a = u8(imin(imax(a, 0), 255)) };
-}
-
-Color lerp_color(Color a, Color b, float t) {
-    float k = clamp(t, 0.0, 1.0);
-    return rgba(
-        int(round(lerp(float(a.r), float(b.r), k))),
-        int(round(lerp(float(a.g), float(b.g), k))),
-        int(round(lerp(float(a.b), float(b.b), k))),
-        int(round(lerp(float(a.a), float(b.a), k))),
-    );
-}
-
-Color brighten(Color c, int delta) {
-    return rgba(int(c.r) + delta, int(c.g) + delta, int(c.b) + delta, int(c.a));
-}
 
 struct Rect {
     float x, y, w, h;
@@ -118,28 +81,28 @@ struct WidgetState {
 
 struct Theme {
     // Palette
-    Color bg;
-    Color panel;
-    Color surface;
-    Color surface_hover;
-    Color surface_active;
-    Color accent;
-    Color accent_hover;
-    Color accent_active;
-    Color text;
-    Color text_muted;
-    Color text_on_accent;
-    Color border;
-    Color border_focus;
-    Color title_bg;
-    Color title_bg_inactive;
-    Color title_text;
-    Color scrollbar_bg;
-    Color scrollbar_thumb;
-    Color danger;
-    Color success;
-    Color warning;
-    Color shadow;
+    color.RGBA bg;
+    color.RGBA panel;
+    color.RGBA surface;
+    color.RGBA surface_hover;
+    color.RGBA surface_active;
+    color.RGBA accent;
+    color.RGBA accent_hover;
+    color.RGBA accent_active;
+    color.RGBA text;
+    color.RGBA text_muted;
+    color.RGBA text_on_accent;
+    color.RGBA border;
+    color.RGBA border_focus;
+    color.RGBA title_bg;
+    color.RGBA title_bg_inactive;
+    color.RGBA title_text;
+    color.RGBA scrollbar_bg;
+    color.RGBA scrollbar_thumb;
+    color.RGBA danger;
+    color.RGBA success;
+    color.RGBA warning;
+    color.RGBA shadow;
 
     // Metrics
     float radius;
@@ -158,28 +121,28 @@ struct Theme {
 
 Theme default_theme() {
     return Theme{
-        .bg                = hex(0x1E2128, 245),
-        .panel             = hex(0x252932, 245),
-        .surface           = hex(0x303642, 255),
-        .surface_hover     = hex(0x3B4252, 255),
-        .surface_active    = hex(0x282D37, 255),
-        .accent            = hex(0x3584E4, 255),
-        .accent_hover      = hex(0x4A94EE, 255),
-        .accent_active     = hex(0x266CC2, 255),
-        .text              = hex(0xECEFF4, 255),
-        .text_muted        = hex(0x9AA4B2, 255),
-        .text_on_accent    = hex(0xFFFFFF, 255),
-        .border            = hex(0x454D5E, 255),
-        .border_focus      = hex(0x62A0EA, 255),
-        .title_bg          = hex(0x282C36, 255),
-        .title_bg_inactive = hex(0x22252D, 255),
-        .title_text        = hex(0xF2F4F8, 255),
-        .scrollbar_bg      = hex(0x1B1E24, 180),
-        .scrollbar_thumb   = hex(0x556075, 220),
-        .danger            = hex(0xE01B24, 255),
-        .success           = hex(0x2EC27E, 255),
-        .warning           = hex(0xE5A50A, 255),
-        .shadow            = rgba(0, 0, 0, 110),
+        .bg                = color.rgba_hex(0x1E2128, 245),
+        .panel             = color.rgba_hex(0x252932, 245),
+        .surface           = color.rgba_hex(0x303642, 255),
+        .surface_hover     = color.rgba_hex(0x3B4252, 255),
+        .surface_active    = color.rgba_hex(0x282D37, 255),
+        .accent            = color.rgba_hex(0x3584E4, 255),
+        .accent_hover      = color.rgba_hex(0x4A94EE, 255),
+        .accent_active     = color.rgba_hex(0x266CC2, 255),
+        .text              = color.rgba_hex(0xECEFF4, 255),
+        .text_muted        = color.rgba_hex(0x9AA4B2, 255),
+        .text_on_accent    = color.rgba_hex(0xFFFFFF, 255),
+        .border            = color.rgba_hex(0x454D5E, 255),
+        .border_focus      = color.rgba_hex(0x62A0EA, 255),
+        .title_bg          = color.rgba_hex(0x282C36, 255),
+        .title_bg_inactive = color.rgba_hex(0x22252D, 255),
+        .title_text        = color.rgba_hex(0xF2F4F8, 255),
+        .scrollbar_bg      = color.rgba_hex(0x1B1E24, 180),
+        .scrollbar_thumb   = color.rgba_hex(0x556075, 220),
+        .danger            = color.rgba_hex(0xE01B24, 255),
+        .success           = color.rgba_hex(0x2EC27E, 255),
+        .warning           = color.rgba_hex(0xE5A50A, 255),
+        .shadow            = color.rgba(0, 0, 0, 110),
 
         .radius            = 6.0,
         .window_radius     = 8.0,
@@ -213,24 +176,24 @@ interface Renderer {
     void end_frame();
     void push_clip(Rect r);
     void pop_clip();
-    void fill_rect(Rect r, Color c);
-    void stroke_rect(Rect r, Color c, float thickness);
-    void fill_rounded_rect(Rect r, float radius, Color c);
-    void stroke_rounded_rect(Rect r, float radius, Color c, float thickness);
-    void fill_gradient_rect(Rect r, Color c1, Color c2, bool horizontal);
-    void fill_circle(float cx, float cy, float radius, Color c);
-    void stroke_circle(float cx, float cy, float radius, Color c, float thickness);
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, Color c);
-    void draw_line(float x1, float y1, float x2, float y2, Color c);
-    void draw_text(string text, float x, float y, Color c);
+    void fill_rect(Rect r, color.RGBA c);
+    void stroke_rect(Rect r, color.RGBA c, float thickness);
+    void fill_rounded_rect(Rect r, float radius, color.RGBA c);
+    void stroke_rounded_rect(Rect r, float radius, color.RGBA c, float thickness);
+    void fill_gradient_rect(Rect r, color.RGBA c1, color.RGBA c2, bool horizontal);
+    void fill_circle(float cx, float cy, float radius, color.RGBA c);
+    void stroke_circle(float cx, float cy, float radius, color.RGBA c, float thickness);
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c);
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA c);
+    void draw_text(string text, float x, float y, color.RGBA c);
     float measure_text(string text);
     float line_height();
-    void draw_image(Any image, Rect dst, Color tint);
+    void draw_image(Any image, Rect dst, color.RGBA tint);
 }
 
 // Optional second (monospace) font backend for code blocks, inline code, and terminal widgets
 interface MonoRenderer {
-    void draw_mono(string text, float x, float y, Color c);
+    void draw_mono(string text, float x, float y, color.RGBA c);
     float measure_mono(string text);
     float mono_line_height();
 }
@@ -244,7 +207,7 @@ interface Painter {
     void draw_window(Renderer r, Theme t, Rect body, Rect titlebar, string title, bool focused, bool collapsed, bool can_collapse, bool can_resize);
     void draw_panel(Renderer r, Theme t, Rect bounds, string title);
     void draw_separator(Renderer r, Theme t, Rect bounds, bool horizontal);
-    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, Color override_color, bool has_override);
+    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, color.RGBA override_color, bool has_override);
     void draw_button(Renderer r, Theme t, Rect bounds, string label, WidgetState st);
     void draw_checkbox(Renderer r, Theme t, Rect bounds, Rect box, string label, WidgetState st);
     void draw_toggle(Renderer r, Theme t, Rect bounds, Rect track, string label, WidgetState st);
@@ -273,7 +236,7 @@ class CustomPainter {
     void(Renderer, Theme, Rect, Rect, string, bool, bool, bool, bool) on_window;
     void(Renderer, Theme, Rect, string)                               on_panel;
     void(Renderer, Theme, Rect, bool)                                 on_separator;
-    void(Renderer, Theme, Rect, string, Align, bool, Color, bool)     on_label;
+    void(Renderer, Theme, Rect, string, Align, bool, color.RGBA, bool)     on_label;
     void(Renderer, Theme, Rect, string, WidgetState)                  on_button;
     void(Renderer, Theme, Rect, Rect, string, WidgetState)            on_checkbox;
     void(Renderer, Theme, Rect, Rect, string, WidgetState)            on_toggle;
@@ -306,7 +269,7 @@ class CustomPainter {
         if (this.on_separator != null) this.on_separator(r, t, bounds, horizontal);
         else this.base.draw_separator(r, t, bounds, horizontal);
     }
-    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, Color override_color, bool has_override) {
+    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, color.RGBA override_color, bool has_override) {
         if (this.on_label != null) this.on_label(r, t, bounds, text, align, muted, override_color, has_override);
         else this.base.draw_label(r, t, bounds, text, align, muted, override_color, has_override);
     }
@@ -397,8 +360,8 @@ class DrawCmd {
     DrawOp op;
     Rect r;
     float a, b, c, d, e, f;
-    Color col;
-    Color col2;
+    color.RGBA col;
+    color.RGBA col2;
     bool flag;
     string text;
     Any image;
@@ -422,37 +385,37 @@ class DrawBuffer {
     void pop_clip() {
         this.cmds.push(DrawCmd{ .op = DrawOp.PopClip });
     }
-    void fill_rect(Rect r, Color col) {
+    void fill_rect(Rect r, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.FillRect, .r = r, .col = col });
     }
-    void stroke_rect(Rect r, Color col, float thickness) {
+    void stroke_rect(Rect r, color.RGBA col, float thickness) {
         this.cmds.push(DrawCmd{ .op = DrawOp.StrokeRect, .r = r, .col = col, .a = thickness });
     }
-    void fill_rounded_rect(Rect r, float radius, Color col) {
+    void fill_rounded_rect(Rect r, float radius, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.FillRoundedRect, .r = r, .a = radius, .col = col });
     }
-    void stroke_rounded_rect(Rect r, float radius, Color col, float thickness) {
+    void stroke_rounded_rect(Rect r, float radius, color.RGBA col, float thickness) {
         this.cmds.push(DrawCmd{ .op = DrawOp.StrokeRoundedRect, .r = r, .a = radius, .b = thickness, .col = col });
     }
-    void fill_gradient_rect(Rect r, Color c1, Color c2, bool horizontal) {
+    void fill_gradient_rect(Rect r, color.RGBA c1, color.RGBA c2, bool horizontal) {
         this.cmds.push(DrawCmd{ .op = DrawOp.FillGradientRect, .r = r, .col = c1, .col2 = c2, .flag = horizontal });
     }
-    void fill_circle(float cx, float cy, float radius, Color col) {
+    void fill_circle(float cx, float cy, float radius, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.FillCircle, .a = cx, .b = cy, .c = radius, .col = col });
     }
-    void stroke_circle(float cx, float cy, float radius, Color col, float thickness) {
+    void stroke_circle(float cx, float cy, float radius, color.RGBA col, float thickness) {
         this.cmds.push(DrawCmd{ .op = DrawOp.StrokeCircle, .a = cx, .b = cy, .c = radius, .d = thickness, .col = col });
     }
-    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, Color col) {
+    void fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.FillTriangle, .a = x1, .b = y1, .c = x2, .d = y2, .e = x3, .f = y3, .col = col });
     }
-    void draw_line(float x1, float y1, float x2, float y2, Color col) {
+    void draw_line(float x1, float y1, float x2, float y2, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.DrawLine, .a = x1, .b = y1, .c = x2, .d = y2, .col = col });
     }
-    void draw_text(string text, float x, float y, Color col) {
+    void draw_text(string text, float x, float y, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.DrawText, .text = text, .a = x, .b = y, .col = col });
     }
-    void draw_mono(string text, float x, float y, Color col) {
+    void draw_mono(string text, float x, float y, color.RGBA col) {
         this.cmds.push(DrawCmd{ .op = DrawOp.DrawMono, .text = text, .a = x, .b = y, .col = col });
     }
     float measure_text(string text) {
@@ -473,7 +436,7 @@ class DrawBuffer {
         if (this.metrics is MonoRenderer mr) return mr.mono_line_height();
         return this.metrics.line_height();
     }
-    void draw_image(Any image, Rect dst, Color tint) {
+    void draw_image(Any image, Rect dst, color.RGBA tint) {
         this.cmds.push(DrawCmd{ .op = DrawOp.DrawImage, .image = image, .r = dst, .col = tint });
     }
 
@@ -534,8 +497,8 @@ class FallbackPainter {
         }
     }
 
-    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, Color override_color, bool has_override) {
-        Color col = has_override ? override_color : (muted ? t.text_muted : t.text);
+    void draw_label(Renderer r, Theme t, Rect bounds, string text, Align align, bool muted, color.RGBA override_color, bool has_override) {
+        color.RGBA col = has_override ? override_color : (muted ? t.text_muted : t.text);
         float tw = r.measure_text(text);
         float tx = bounds.x;
         if (align == Align.Center) tx = bounds.x + (bounds.w - tw) * 0.5;
@@ -545,7 +508,7 @@ class FallbackPainter {
     }
 
     void draw_button(Renderer r, Theme t, Rect bounds, string label, WidgetState st) {
-        Color fill = st.variant == Variant.Primary ? t.accent : t.surface;
+        color.RGBA fill = st.variant == Variant.Primary ? t.accent : t.surface;
         if (st.active) fill = st.variant == Variant.Primary ? t.accent_active : t.surface_active;
         else if (st.hovered) fill = st.variant == Variant.Primary ? t.accent_hover : t.surface_hover;
         r.fill_rect(bounds, fill);
@@ -657,7 +620,7 @@ class FallbackPainter {
     }
 
     void draw_badge(Renderer r, Theme t, Rect bounds, string text, Variant variant) {
-        Color bg = t.accent;
+        color.RGBA bg = t.accent;
         if (variant == Variant.Danger) bg = t.danger;
         else if (variant == Variant.Success) bg = t.success;
         else if (variant == Variant.Secondary) bg = t.surface;
@@ -741,8 +704,8 @@ class Terminal {
     int max_lines;
     float scroll_y;
     bool auto_scroll;
-    Color bg;
-    Color fg;
+    color.RGBA bg;
+    color.RGBA fg;
 
     void write(string text) {
         if (text == "") return;
@@ -788,8 +751,8 @@ Terminal create_terminal(string prompt = "> ", int max_lines = 500) {
         .prompt      = prompt,
         .max_lines   = max_lines,
         .auto_scroll = true,
-        .bg          = hex(0x10131A, 255),
-        .fg          = hex(0xD8DEE9, 255),
+        .bg          = color.rgba_hex(0x10131A, 255),
+        .fg          = color.rgba_hex(0xD8DEE9, 255),
     };
 }
 
@@ -1171,14 +1134,14 @@ class Context {
                 float th = this.line_height() + 16.0;
                 ty -= th;
                 Rect r = Rect{ .x = this.width - tw - 16.0, .y = ty, .w = tw, .h = th };
-                Color edge = this.theme.accent;
+                color.RGBA edge = this.theme.accent;
                 if (item.variant == Variant.Success) edge = this.theme.success;
                 else if (item.variant == Variant.Danger) edge = this.theme.danger;
                 else if (item.variant == Variant.Secondary) edge = this.theme.border;
-                this.overlay_buf.fill_rounded_rect(r, this.theme.radius, with_alpha(this.theme.panel, int(235.0 * alpha)));
-                this.overlay_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 2.0, .w = 4.0, .h = max(r.h - 4.0, 0.0) }, with_alpha(edge, int(255.0 * alpha)));
-                this.overlay_buf.stroke_rounded_rect(r, this.theme.radius, with_alpha(edge, int(200.0 * alpha)), 1.0);
-                this.overlay_buf.draw_text(item.text, r.x + 12.0, r.y + (r.h - this.line_height()) * 0.5, with_alpha(this.theme.text, int(255.0 * alpha)));
+                this.overlay_buf.fill_rounded_rect(r, this.theme.radius, color.with_alpha(this.theme.panel, int(235.0 * alpha)));
+                this.overlay_buf.fill_rect(Rect{ .x = r.x, .y = r.y + 2.0, .w = 4.0, .h = max(r.h - 4.0, 0.0) }, color.with_alpha(edge, int(255.0 * alpha)));
+                this.overlay_buf.stroke_rounded_rect(r, this.theme.radius, color.with_alpha(edge, int(200.0 * alpha)), 1.0);
+                this.overlay_buf.draw_text(item.text, r.x + 12.0, r.y + (r.h - this.line_height()) * 0.5, color.with_alpha(this.theme.text, int(255.0 * alpha)));
                 ty -= 8.0;
             }
         }
@@ -1812,7 +1775,7 @@ class Context {
                 float cx = close_btn.x + close_btn.w * 0.5;
                 float cy = close_btn.y + close_btn.h * 0.5;
                 float s = 4.0;
-                Color xc = close_btn.contains(this.mouse_x, this.mouse_y) && pointer_over ? this.theme.danger : this.theme.title_text;
+                color.RGBA xc = close_btn.contains(this.mouse_x, this.mouse_y) && pointer_over ? this.theme.danger : this.theme.title_text;
                 this.active_buf.draw_line(cx - s, cy - s, cx + s, cy + s, xc);
                 this.active_buf.draw_line(cx + s, cy - s, cx - s, cy + s, xc);
                 if (can_collapse) {
@@ -1980,16 +1943,16 @@ class Context {
     void label(string text, Align align = Align.Start) {
         Rect r = this._next_rect(max(this.line_height() + 6.0, 20.0));
         this._record_last("", r);
-        this.painter.draw_label(this.active_buf, this.theme, r, text, align, false, Color{}, false);
+        this.painter.draw_label(this.active_buf, this.theme, r, text, align, false, color.RGBA{}, false);
     }
 
     void muted_label(string text, Align align = Align.Start) {
         Rect r = this._next_rect(max(this.line_height() + 6.0, 20.0));
         this._record_last("", r);
-        this.painter.draw_label(this.active_buf, this.theme, r, text, align, true, Color{}, false);
+        this.painter.draw_label(this.active_buf, this.theme, r, text, align, true, color.RGBA{}, false);
     }
 
-    void colored_label(string text, Color col, Align align = Align.Start) {
+    void colored_label(string text, color.RGBA col, Align align = Align.Start) {
         Rect r = this._next_rect(max(this.line_height() + 6.0, 20.0));
         this._record_last("", r);
         this.painter.draw_label(this.active_buf, this.theme, r, text, align, false, col, true);
@@ -2397,7 +2360,7 @@ class Context {
             int shi = imax(anchor, caret);
             float sx0 = draw_r.x + 8.0 + this.measure_text(substr(out, 0, slo));
             float sx1 = draw_r.x + 8.0 + this.measure_text(substr(out, 0, shi));
-            this.active_buf.fill_rect(Rect{ .x = sx0, .y = r.y + 3.0, .w = max(sx1 - sx0, 2.0), .h = max(r.h - 6.0, 2.0) }, with_alpha(this.theme.accent, 95));
+            this.active_buf.fill_rect(Rect{ .x = sx0, .y = r.y + 3.0, .w = max(sx1 - sx0, 2.0), .h = max(r.h - 6.0, 2.0) }, color.with_alpha(this.theme.accent, 95));
         }
         this.active_buf.pop_clip();
         return out;
@@ -2615,46 +2578,23 @@ class Context {
         }
     }
 
-    // HSV -> Color helper for color_picker
-    Color _hsv_to_rgb(float h, float s, float v, int a) {
-        float hh = wrap(h, 0.0, 1.0) * 6.0;
-        int sector = int(floor(hh)) % 6;
-        float f = hh - floor(hh);
-        float p = v * (1.0 - s);
-        float q = v * (1.0 - f * s);
-        float t = v * (1.0 - (1.0 - f) * s);
-        float rr = v; float gg = t; float bb = p;
-        match (sector) {
-            case 1: rr = q; gg = v; bb = p;
-            case 2: rr = p; gg = v; bb = t;
-            case 3: rr = p; gg = q; bb = v;
-            case 4: rr = t; gg = p; bb = v;
-            case 5: rr = v; gg = p; bb = q;
-        }
-        return rgba(int(round(rr * 255.0)), int(round(gg * 255.0)), int(round(bb * 255.0)), a);
+    // The picker keeps hue as a turn; the shared color API uses degrees.
+    color.RGBA _hsv_to_rgb(float h, float s, float v, int a) {
+        return color.hsv(h * 360.0, s, v).to_rgba(a);
     }
 
     // Interactive HSV square + Hue bar + Hex input + RGBA sliders color picker
-    Color color_picker(string id, Color col) {
+    color.RGBA color_picker(string id, color.RGBA col) {
         this.push_id(id);
         string fid = this._make_id("cp");
 
         // Convert incoming RGB to HSV if not yet stored
-        float rf = float(col.r) / 255.0;
-        float gf = float(col.g) / 255.0;
-        float bf = float(col.b) / 255.0;
-        float mx = max(rf, max(gf, bf));
-        float mn = min(rf, min(gf, bf));
-        float d = mx - mn;
+        color.Hsv incoming = col.to_rgb().hsv();
         float h = this.hsv_hues.get(fid, 0.0);
-        if (d > 0.0001) {
-            if (mx == rf) h = wrap((gf - bf) / d / 6.0, 0.0, 1.0);
-            else if (mx == gf) h = wrap(((bf - rf) / d + 2.0) / 6.0, 0.0, 1.0);
-            else h = wrap(((rf - gf) / d + 4.0) / 6.0, 0.0, 1.0);
-        }
-        float s = mx > 0.0001 ? d / mx : this.hsv_sats.get(fid, 0.0);
-        float v = mx;
-        Color out = col;
+        if (incoming.s > 0.0) h = incoming.h / 360.0;
+        float s = incoming.v > 0.0 ? incoming.s : this.hsv_sats.get(fid, 0.0);
+        float v = incoming.v;
+        color.RGBA out = col;
 
         // 1. SV square (interactive 2D picker)
         Rect sv = this._next_rect(88.0);
@@ -2680,8 +2620,8 @@ class Context {
         }
         float kx = sv.x + s * sv.w;
         float ky = sv.y + (1.0 - v) * sv.h;
-        this.active_buf.stroke_circle(kx, ky, 5.0, rgba(255, 255, 255, 255), 2.0);
-        this.active_buf.stroke_circle(kx, ky, 6.0, rgba(0, 0, 0, 200), 1.0);
+        this.active_buf.stroke_circle(kx, ky, 5.0, color.rgba(255, 255, 255, 255), 2.0);
+        this.active_buf.stroke_circle(kx, ky, 6.0, color.rgba(0, 0, 0, 200), 1.0);
 
         // 2. Hue rainbow bar
         Rect hb = this._next_rect(14.0);
@@ -2700,7 +2640,7 @@ class Context {
             this.wants_mouse = true;
         }
         float hx = hb.x + h * hb.w;
-        this.active_buf.stroke_rect(Rect{ .x = hx - 2.0, .y = hb.y - 1.0, .w = 4.0, .h = hb.h + 2.0 }, rgba(255, 255, 255, 255), 1.5);
+        this.active_buf.stroke_rect(Rect{ .x = hx - 2.0, .y = hb.y - 1.0, .w = 4.0, .h = hb.h + 2.0 }, color.rgba(255, 255, 255, 255), 1.5);
         this.hsv_hues[fid] = h;
         this.hsv_sats[fid] = s;
         this.hsv_vals[fid] = v;
@@ -2710,18 +2650,18 @@ class Context {
         int g = this.slider_int("G", int(out.g), 0, 255);
         int b = this.slider_int("B", int(out.b), 0, 255);
         int a = this.slider_int("A", int(out.a), 0, 255);
-        out = rgba(r, g, b, a);
+        out = color.rgba(r, g, b, a);
         Rect sw = this._next_rect(22.0);
         this.active_buf.fill_rounded_rect(sw, this.theme.radius, out);
         this.active_buf.stroke_rounded_rect(sw, this.theme.radius, this.theme.border, this.theme.border_width);
         string hex_str = format("#{:02X}{:02X}{:02X}", int(out.r), int(out.g), int(out.b));
-        Color txt_col = (int(out.r) * 3 + int(out.g) * 6 + int(out.b)) > 1280 ? rgba(16, 16, 16, 255) : rgba(250, 250, 250, 255);
+        color.RGBA txt_col = (int(out.r) * 3 + int(out.g) * 6 + int(out.b)) > 1280 ? color.rgba(16, 16, 16, 255) : color.rgba(250, 250, 250, 255);
         this.active_buf.draw_text(hex_str, sw.x + 8.0, sw.y + (sw.h - this.line_height()) * 0.5, txt_col);
         this.pop_id();
         return out;
     }
 
-    void image(Any tex, float height = 96.0, Color tint = Color{ .r = 255, .g = 255, .b = 255, .a = 255 }) {
+    void image(Any tex, float height = 96.0, color.RGBA tint = color.RGBA{ .r = 255, .g = 255, .b = 255, .a = 255 }) {
         Rect r = this._next_rect(height);
         this._record_last("", r);
         this.active_buf.draw_image(tex, r, tint);
@@ -2802,7 +2742,7 @@ class Context {
                 this.active_buf.fill_rect(hr, hov ? this.theme.surface_hover : this.theme.surface);
                 this.active_buf.draw_line(hr.x, hr.y + hr.h - 1.0, hr.x + hr.w, hr.y + hr.h - 1.0, this.theme.border);
                 if (c + 1 < cols) {
-                    this.active_buf.draw_line(hr.x + hr.w, hr.y + 2.0, hr.x + hr.w, hr.y + hr.h - 2.0, with_alpha(this.theme.border, 120));
+                    this.active_buf.draw_line(hr.x + hr.w, hr.y + 2.0, hr.x + hr.w, hr.y + hr.h - 2.0, color.with_alpha(this.theme.border, 120));
                 }
                 string lbl = headers[c];
                 if (sort_col == c) lbl += sort_asc ? " ^" : " v";
@@ -2843,11 +2783,11 @@ class Context {
             }
         }
         if (selected) {
-            this.active_buf.fill_rect(full, with_alpha(this.theme.accent, 90));
+            this.active_buf.fill_rect(full, color.with_alpha(this.theme.accent, 90));
         } else if (hov) {
-            this.active_buf.fill_rect(full, with_alpha(this.theme.surface_hover, 140));
+            this.active_buf.fill_rect(full, color.with_alpha(this.theme.surface_hover, 140));
         } else if (this.table_row_index % 2 == 1) {
-            this.active_buf.fill_rect(full, with_alpha(this.theme.surface, 70));
+            this.active_buf.fill_rect(full, color.with_alpha(this.theme.surface, 70));
         }
 
         // Compute column x/w
@@ -3027,7 +2967,7 @@ class Context {
     // Centered modal dialog with dimmed backdrop
     bool begin_modal(string id, string title, float w = 360.0, float h = 200.0) {
         this.active_modal_id = id;
-        this.overlay_buf.fill_rect(Rect{ .x = 0.0, .y = 0.0, .w = this.width, .h = this.height }, rgba(0, 0, 0, 145));
+        this.overlay_buf.fill_rect(Rect{ .x = 0.0, .y = 0.0, .w = this.width, .h = this.height }, color.rgba(0, 0, 0, 145));
         this.wants_mouse = true;
         float mx = max((this.width - w) * 0.5, 8.0);
         float my = max((this.height - h) * 0.5, 8.0);
@@ -3085,7 +3025,7 @@ class Context {
                     string cand = line == "" ? word : (line + " " + word);
                     if (line != "" && this.measure_text(cand) > max_w) {
                         Rect r = this._next_rect(lh);
-                        this.painter.draw_label(this.active_buf, this.theme, r, line, Align.Start, muted, Color{}, false);
+                        this.painter.draw_label(this.active_buf, this.theme, r, line, Align.Start, muted, color.RGBA{}, false);
                         line = word;
                     } else {
                         line = cand;
@@ -3095,7 +3035,7 @@ class Context {
             }
             if (line != "") {
                 Rect r = this._next_rect(lh);
-                this.painter.draw_label(this.active_buf, this.theme, r, line, Align.Start, muted, Color{}, false);
+                this.painter.draw_label(this.active_buf, this.theme, r, line, Align.Start, muted, color.RGBA{}, false);
             }
         }
     }
@@ -3279,7 +3219,7 @@ class Context {
         if (hov) {
             this.cursor = CursorHint.Pointer;
             this.wants_mouse = true;
-            this.active_buf.fill_rect(r, with_alpha(this.theme.surface_hover, 130));
+            this.active_buf.fill_rect(r, color.with_alpha(this.theme.surface_hover, 130));
             if (this.mouse_pressed) {
                 open = !open;
                 this.headers[full_id] = open;
@@ -3352,7 +3292,7 @@ class Context {
     }
 
     // Wrapped text with `code` spans in the mono font. Gives its rows, `rh` high or higher
-    Rect[] _markdown_inline(string text, Color col, float indent = 0.0, float rh = 0.0) {
+    Rect[] _markdown_inline(string text, color.RGBA col, float indent = 0.0, float rh = 0.0) {
         string[] tok_text = make(string[], 0);
         bool[] tok_code = make(bool[], 0);
         bool[] tok_space = make(bool[], 0);
@@ -3452,7 +3392,7 @@ class Context {
         return rows;
     }
 
-    void _markdown_run(Rect[] rows, string run, float x, Color col) {
+    void _markdown_run(Rect[] rows, string run, float x, color.RGBA col) {
         Rect r = rows[rows.len - 1];
         if (run != "") this.active_buf.draw_text(run, r.x + x, r.y + (r.h - this.line_height()) * 0.5, col);
     }
@@ -3497,7 +3437,7 @@ class Context {
             } else if (l.len >= 2 && l[:2] == "# ") {
                 Rect[] rows = this._markdown_inline(l[2:], this.theme.accent, 0.0, max(this.line_height() + 10.0, 26.0));
                 Rect r = rows[rows.len - 1];
-                this.active_buf.draw_line(r.x, r.y + r.h - 2.0, r.x + r.w, r.y + r.h - 2.0, with_alpha(this.theme.accent, 140));
+                this.active_buf.draw_line(r.x, r.y + r.h - 2.0, r.x + r.w, r.y + r.h - 2.0, color.with_alpha(this.theme.accent, 140));
             } else if (l.len >= 3 && l[:3] == "## ") {
                 this._markdown_inline(l[3:], this.theme.accent_hover, 0.0, max(this.line_height() + 8.0, 22.0));
             } else if (l.len >= 4 && l[:4] == "### ") {
@@ -3515,44 +3455,44 @@ class Context {
     }
 
     // ANSI 16/256 color lookup for the interactive terminal widget
-    Color _ansi16(int code) {
+    color.RGBA _ansi16(int code) {
         match (code) {
-            case 0:  return hex(0x101010);
-            case 1:  return hex(0xCC3333);
-            case 2:  return hex(0x33AA44);
-            case 3:  return hex(0xCC9922);
-            case 4:  return hex(0x3366CC);
-            case 5:  return hex(0xAA44AA);
-            case 6:  return hex(0x22AAAA);
-            case 7:  return hex(0xCCCCCC);
-            case 8:  return hex(0x666666);
-            case 9:  return hex(0xFF5555);
-            case 10: return hex(0x55FF66);
-            case 11: return hex(0xFFFF55);
-            case 12: return hex(0x5599FF);
-            case 13: return hex(0xFF66FF);
-            case 14: return hex(0x55FFFF);
-            case 15: return hex(0xFFFFFF);
+            case 0:  return color.rgba_hex(0x101010);
+            case 1:  return color.rgba_hex(0xCC3333);
+            case 2:  return color.rgba_hex(0x33AA44);
+            case 3:  return color.rgba_hex(0xCC9922);
+            case 4:  return color.rgba_hex(0x3366CC);
+            case 5:  return color.rgba_hex(0xAA44AA);
+            case 6:  return color.rgba_hex(0x22AAAA);
+            case 7:  return color.rgba_hex(0xCCCCCC);
+            case 8:  return color.rgba_hex(0x666666);
+            case 9:  return color.rgba_hex(0xFF5555);
+            case 10: return color.rgba_hex(0x55FF66);
+            case 11: return color.rgba_hex(0xFFFF55);
+            case 12: return color.rgba_hex(0x5599FF);
+            case 13: return color.rgba_hex(0xFF66FF);
+            case 14: return color.rgba_hex(0x55FFFF);
+            case 15: return color.rgba_hex(0xFFFFFF);
         }
-        return hex(0xD8DEE9);
+        return color.rgba_hex(0xD8DEE9);
     }
 
-    Color _ansi256(int n) {
+    color.RGBA _ansi256(int n) {
         if (n < 16) return this._ansi16(n);
         if (n >= 232) {
             int g = 8 + (n - 232) * 10;
-            return rgba(g, g, g, 255);
+            return color.rgba(g, g, g, 255);
         }
         int idx = n - 16;
         int r = (idx / 36) * 51;
         int g = ((idx / 6) % 6) * 51;
         int b = (idx % 6) * 51;
-        return rgba(r, g, b, 255);
+        return color.rgba(r, g, b, 255);
     }
 
-    void _draw_ansi_line(string line, float x, float y, float lh, Color def_fg, Color def_bg) {
-        Color fg = def_fg;
-        Color bg = def_bg;
+    void _draw_ansi_line(string line, float x, float y, float lh, color.RGBA def_fg, color.RGBA def_bg) {
+        color.RGBA fg = def_fg;
+        color.RGBA bg = def_bg;
         bool has_bg = false;
         bool reverse = false;
         float cx = x;
@@ -3564,8 +3504,8 @@ class Context {
                 if (i > seg_start) {
                     string seg = line[seg_start:i];
                     float sw = this._advance_mono(seg);
-                    Color efg = reverse ? bg : fg;
-                    Color ebg = reverse ? fg : bg;
+                    color.RGBA efg = reverse ? bg : fg;
+                    color.RGBA ebg = reverse ? fg : bg;
                     if (has_bg || reverse) {
                         this.active_buf.fill_rect(Rect{ .x = cx, .y = y, .w = sw, .h = lh }, ebg);
                     }
@@ -3614,10 +3554,10 @@ class Context {
                             has_bg = true;
                             k += 2;
                         } else if (c == 38 && k + 4 < nums.len && nums[k + 1] == 2) {
-                            fg = rgba(nums[k + 2], nums[k + 3], nums[k + 4], 255);
+                            fg = color.rgba(nums[k + 2], nums[k + 3], nums[k + 4], 255);
                             k += 4;
                         } else if (c == 48 && k + 4 < nums.len && nums[k + 1] == 2) {
-                            bg = rgba(nums[k + 2], nums[k + 3], nums[k + 4], 255);
+                            bg = color.rgba(nums[k + 2], nums[k + 3], nums[k + 4], 255);
                             has_bg = true;
                             k += 4;
                         }

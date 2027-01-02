@@ -1,6 +1,6 @@
 // examples/3d/alien/alien.loki
 //
-// Alien lifeforms from std:life/alien, and strangers made of three numbers by std:life/alien_genes:
+// Alien lifeforms from std:3d/alien, and strangers made by optional fauna genetics:
 // one at a time on a turntable, or ten of them loosing about in a hive.
 //
 //   Left / Right   the presets                     R   somebody new (hive: ten others)
@@ -14,12 +14,15 @@
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
+import "loki:fs";
+import "loki:io";
 import "loki:math";
 import "loki:sys";
 import "std:vec3";
 import "std:3d/camera3d";
-import "std:life/alien";
+import "std:3d/alien";
 import "std:life/alien_genes";
+import prefab "std:prefab/fauna/alien";
 import "std:art/shiny";
 
 enum Gait { Standing, Walking, Running }
@@ -73,7 +76,8 @@ g3d.Material grass;
 g3d.Material stone;
 
 math.Rng dice = math.rng(42);
-string[] presets = alien.preset_names();
+string[] presets = [];
+alien_genes.Genome[] starting_genomes = [];
 int which = 0;
 int lod = 0;
 Gait gait = .Standing;
@@ -93,6 +97,61 @@ string title = "";
 Shown one;
 Shown[] crowd;
 alien.Agent[] walkers;
+
+string! read_description(fs.Path path) {
+    fs.File f = try path.open("r");
+    defer f.close();
+    return string(try io.read_all(f));
+}
+
+alien_genes.Genome! starting_genome(prefab.Description d, string source) {
+    if (d.genetics.system != "std:life/alien_genes")
+        return error(.Invalid, source + ": unsupported genetics system " + d.genetics.system);
+    return alien_genes.from_hex(d.genetics.genome) catch (e) {
+        return error("reading genome in " + source, e);
+    };
+}
+
+void! load_starting() {
+    string folder = "std/prefab/fauna/alien";
+    fs.Path dir = try fs.local(folder);
+    for (fs.Path p : try dir.list("*.toml")) {
+        prefab.Description d = try prefab.read(try read_description(p), folder + "/" + p.name);
+        for (string name : presets) if (name == d.spec.name) return error(.Invalid, "duplicate alien " + name);
+        alien_genes.Genome g = try starting_genome(d, folder + "/" + p.name);
+        presets.push(d.spec.name);
+        starting_genomes.push(g);
+    }
+    if (presets.len == 0) return error(.NotFound, "no alien descriptions in " + folder);
+}
+
+test "the alien viewer loads named genomes from TOML" {
+    try load_starting();
+    assert(presets.len == 13 && starting_genomes.len == presets.len);
+}
+
+test "the alien viewer refuses other genetics systems" {
+    prefab.Description d = try prefab.read("version = 1\n[genetics]\nsystem = 'project:genes'\ngenome = 'wrong'\n[spec]\nname = 'project'\nplan = 'Grey'\n", "project.toml");
+    bool failed = false;
+    starting_genome(d, "project.toml") catch (e) {
+        failed = true;
+        assert(str_find(e.story(), "project.toml") >= 0);
+        assert(str_find(e.story(), "project:genes") >= 0);
+    };
+    assert(failed);
+}
+
+test "the alien viewer retains genome parse errors" {
+    prefab.Description d = try prefab.read("version = 1\n[genetics]\nsystem = 'std:life/alien_genes'\ngenome = 'wrong'\n[spec]\nname = 'project'\nplan = 'Grey'\n", "project.toml");
+    bool failed = false;
+    starting_genome(d, "project.toml") catch (e) {
+        failed = true;
+        assert(e.message == "reading genome in project.toml");
+        assert(e.instigator != null);
+    };
+    assert(failed);
+}
+
 // How high a plan's body sits above its root, so floaters are not half in the ground
 float rest_lift(alien.AlienPlan p) {
     match (p) {
@@ -125,7 +184,7 @@ bool! settle() {
     walkers = [];
     for (int i = 0; i < 10; i++) {
         alien_genes.Genome g = i < 4
-            ? alien_genes.preset(presets[dice.next_int(0, presets.len - 1)])
+            ? starting_genomes[dice.next_int(0, presets.len - 1)]
             : (i < 8 ? alien_genes.random(dice) : alien_genes.random_wild(dice));
         alien.Alien a = alien_genes.build(g, 1);
         vec3.Vec3 home = vec3.of((i % 5 - 2) * 2.0, 0, (i / 5) * 2.6 - 1.3);
@@ -136,6 +195,7 @@ bool! settle() {
 }
 
 bool! init() {
+    try load_starting();
     try window_open_3d("Loki - aliens", 1280, 720);
     view = try gpu.window_target(4);
     shade = try g3d.shadow_target(2048);
@@ -149,16 +209,21 @@ bool! init() {
     stone = g3d.mapped(p.color, p.normal);
     stone.specular = 0.05;
 
-    string want = sys.args().len > 0 ? sys.args()[0] : presets[0];
-    for (int i, string n : presets) if (n == want) which = i;
-    genome = alien_genes.preset(presets[which]);
+    string want = sys.args().len > 0 ? sys.args()[0] : "grey";
+    bool found = false;
+    for (int i, string n : presets) if (n == (want == "hive" ? "grey" : want)) { which = i; found = true; }
+    if (want == "hive" && !found) return error(.NotFound, "no alien named grey");
+    genome = starting_genomes[which];
     hive = want == "hive";
     if (hive) {
         try settle();
         frame_view();
     }
-    alien_genes.Genome start = alien_genes.from_hex(want) catch genome;
-    return try look_at(start, start == genome ? presets[which] : "from its genes");
+    if (found || hive) return try look_at(genome, presets[which]);
+    alien_genes.Genome start = alien_genes.from_hex(want) catch (e) {
+        return error("not an alien name or genome: " + want, e);
+    };
+    return try look_at(start, "from its genes");
 }
 
 void frame_view() {
@@ -182,7 +247,7 @@ bool! press(Key key) {
         case Key.C: try look_at(alien_genes.breed(before, genome, dice), "a child of the last two");
         case Key.Left, Key.LeftBracket, Key.Right, Key.RightBracket:
             which = (which + (key == Key.Left || key == Key.LeftBracket ? presets.len - 1 : 1)) % presets.len;
-            try look_at(alien_genes.preset(presets[which]), presets[which]);
+            try look_at(starting_genomes[which], presets[which]);
     }
     return true;
 }

@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0C82004DA4D5953D-281B492C0B80349D-1F59B5CEBF034641"
+
+[spec]
+name = "spider"
+plan = "Arthropod"
+surface = "Chitin"
+seed = 1
+lod = 0
+coated = false
+length = 0.68
+height = 0.62
+width = 0.36
+neck_len = 0.0
+head_size = 0.0
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.022
+wingspan = 0.0
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = true
+elytra = false
+mane = false
+leg_pairs = 4
+spine_segments = 0
+pattern = "Spotted"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.32
+shininess = 36.0
+
+[spec.primary]
+r = 0.20392156862745098
+g = 0.17254901960784313
+b = 0.18823529411764706
+
+[spec.secondary]
+r = 0.10980392156862745
+g = 0.09411764705882353
+b = 0.10980392156862745
+
+[spec.belly]
+r = 0.26666666666666666
+g = 0.2196078431372549
+b = 0.23529411764705882
+
+[spec.accent]
+r = 0.7529411764705882
+g = 0.22745098039215686
+b = 0.16470588235294117
+
+[spec.eye_color]
+r = 0.06274509803921569
+g = 0.047058823529411764
+b = 0.06274509803921569

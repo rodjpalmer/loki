@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B2840A366639-016D1644CF1486C1-E8A46023BC4B3220"
+
+[spec]
+name = "starfish"
+seed = 1
+lod = 0
+plan = "Starfish"
+height = 0.9
+bulk = 1.1
+limb_len = 0.0
+limb_thick = 0.0
+head_size = 0.0
+eyes = 6
+limbs = 6
+tentacles = 0
+horns = "None"
+horn_size = 0.0
+plating = 0
+glow = 0.3
+markings = 0.0
+
+[spec.skin]
+r = 0.7450980392156863
+g = 0.43137254901960786
+b = 0.3137254901960784
+
+[spec.accent]
+r = 0.5882352941176471
+g = 0.3137254901960784
+b = 0.23529411764705882
+
+[spec.glow_color]
+r = 0.9803921568627451
+g = 0.7450980392156863
+b = 0.43137254901960786
+
+[spec.eye_color]
+r = 0.1568627450980392
+g = 0.13333333333333333
+b = 0.11764705882352941

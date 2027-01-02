@@ -1,10 +1,10 @@
 // apps/explorer/biomes.loki
-// The biome that is flown over, a kit of std:life/biome: a random one is made from three numbers, that of a real
+// The biome that is flown over, a kit of std:demo/biome: a random one is made from three numbers, that of a real
 // place follows from its region (std:earth/nature). No graphics. Each thread has a kit of its own, made again when
 // another one is asked for; they are all the same.
 
 import "loki:math";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/fauna_genes";
 import "std:life/flora_genes";
 import "std:strings";

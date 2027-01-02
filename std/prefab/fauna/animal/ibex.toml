@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "080E982124D99DA8-2803413D248945A3-6659843E6BD34748"
+
+[spec]
+name = "ibex"
+plan = "Quadruped"
+surface = "Fur"
+seed = 1
+lod = 0
+coated = false
+length = 1.38
+height = 0.9
+width = 0.5
+neck_len = 0.9
+head_size = 0.27
+snout_len = 0.58
+tail_len = 0.25
+tail_radius = 0.035
+leg_thickness = 0.052
+wingspan = 0.0
+ears = "Long"
+horns = "Curved"
+horn_size = 2.4
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = true
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Points"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.08
+shininess = 12.0
+
+[spec.primary]
+r = 0.5254901960784314
+g = 0.4470588235294118
+b = 0.3607843137254902
+
+[spec.secondary]
+r = 0.25882352941176473
+g = 0.20392156862745098
+b = 0.16470588235294117
+
+[spec.belly]
+r = 0.7450980392156863
+g = 0.6901960784313725
+b = 0.6039215686274509
+
+[spec.accent]
+r = 0.3607843137254902
+g = 0.3137254901960784
+b = 0.25882352941176473
+
+[spec.eye_color]
+r = 0.7058823529411765
+g = 0.5490196078431373
+b = 0.23529411764705882

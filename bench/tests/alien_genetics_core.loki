@@ -1,0 +1,12 @@
+import "loki:math";
+import "std:3d/alien";
+import "std:life/alien_genes";
+
+test "alien genetics works without prefabs or named TOML stock" {
+    math.Rng rng = math.rng(7);
+    alien_genes.Genome g = alien_genes.random(rng);
+    assert(alien_genes.encode(alien_genes.decode(g)) == g);
+    alien.Alien a = alien_genes.build(g, 2);
+    assert(a.total_triangles() > 0);
+    a.free();
+}

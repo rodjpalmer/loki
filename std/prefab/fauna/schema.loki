@@ -1,0 +1,63 @@
+// Shared validation for fauna descriptions. File selection belongs to callers.
+import "loki:toml";
+import "std:art/color";
+
+struct Genetics {
+    string system;
+    string genome;
+}
+
+bool has_field(Type t, string name) {
+    for (TypeField f : t.fields) if (f.name == name) return true;
+    return false;
+}
+
+void! fields(toml.Object object, Type t, string path) {
+    for (string name, Any value : object) {
+        if (!has_field(t, name)) return error(.Invalid, path + "." + name + ": unknown field");
+    }
+}
+
+toml.Object! inspect(string text, string source, Type description, Type spec, string[] enums, string[] colors) {
+    Any raw = toml.decode(text, null) catch (e) { return error("reading " + source, e); };
+    toml.Object root = toml.Object(raw);
+    try fields(root, description, source);
+    if (!root.has("version")) return error(.Invalid, source + ": missing version");
+    if (root.has("genetics")) {
+        if (!(root["genetics"] is toml.Object)) return error(.Invalid, source + ": genetics must be a table");
+        toml.Object g = toml.Object(root["genetics"]);
+        try fields(g, type_of(Genetics), source + ": genetics");
+        if (!g.has("system")) return error(.Invalid, source + ": genetics.system is required");
+        if (!(g["system"] is string)) return error(.Invalid, source + ": genetics.system must be a string");
+        if (string(g["system"]) == "") return error(.Invalid, source + ": genetics.system must not be empty");
+    }
+    if (!root.has("spec")) return error(.Invalid, source + ": missing spec");
+    if (!(root["spec"] is toml.Object)) return error(.Invalid, source + ": spec must be a table");
+    toml.Object s = toml.Object(root["spec"]);
+    try fields(s, spec, source + ": spec");
+    if (!s.has("name")) return error(.Invalid, source + ": spec.name is required");
+    for (string name : enums) {
+        if (s.has(name) && !(s[name] is string)) return error(.Invalid, source + ": spec." + name + " must be a name");
+    }
+    for (string name : colors) {
+        if (!s.has(name)) continue;
+        if (!(s[name] is toml.Object)) return error(.Invalid, source + ": spec." + name + " must be a table");
+        try fields(toml.Object(s[name]), type_of(color.RGB), source + ": spec." + name);
+    }
+    return s;
+}
+
+Any! decode(string text, Type t, string source) {
+    return toml.decode(text, t) catch (e) { return error("reading " + source, e); };
+}
+
+void! dimension(float value, string path) {
+    if (!(value >= 0.0 && value < 1e300)) return error(.Invalid, path + " must be finite and non-negative");
+}
+
+void! colors(color.RGB[] values, string[] names, string source) {
+    for (int i, color.RGB c : values) {
+        if (!(c.r >= 0.0 && c.r <= 1.0 && c.g >= 0.0 && c.g <= 1.0 && c.b >= 0.0 && c.b <= 1.0))
+            return error(.Invalid, source + ": spec." + names[i] + " components must be 0 to 1");
+    }
+}

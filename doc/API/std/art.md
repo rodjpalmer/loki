@@ -79,12 +79,12 @@ These return a `texture.Layer`, for recipes of your own:
 import "std:art/color";
 ```
 
-A colour is an `int`, `0xRRGGBB`, to keep and to draw with: recipes, themes, sprites and materials take it. To reckon with there is `color.Color`, three floats from 0 to 1: genes and the corners of a mesh have those.
+A colour is an `int`, `0xRRGGBB`, to keep and to draw with: recipes, themes, sprites and materials take it. For calculations `color.RGB` has three floats from 0 to 1. For UI and drawing `color.RGBA` has four byte channels from 0 to 255.
 
 ```c
 int dusk = color.mix(0xFF8040, 0x203060, 0.4);
 set_color(color.red(dusk), color.green(dusk), color.blue(dusk), 255);
-color.Color c = color.hsv(210, 0.6, 0.8).scaled(0.7);
+color.RGB c = color.hsv(210, 0.6, 0.8).scaled(0.7);
 print(c.name(), c.packed());                            // blue 3761295
 ```
 
@@ -100,16 +100,25 @@ A parameter called `color` hides the module in its function. Call it `c` or `pai
 | `int grey(int c)`, `int times(int a, int b)` | without colour; `a` in the light `b` |
 | `int nearest(int[] palette, int c)` | the one of a palette that looks most like it |
 | `int red(int c)`, `green(c)`, `blue(c)` | its parts, 0 to 255 |
+| `float luminance(int c)`, `contrast(int a, int b)` | linear sRGB relative luminance and WCAG contrast ratio |
 | `string name_of(int c)` | `"dark green"`, `"brown"`, `"pale grey"` |
 
-| `struct Color { float r, g, b; }` | Notes |
+| `struct RGB { float r, g, b; }` | Notes |
 |---|---|
-| `Color rgb(int r, int g, int b)`, `hex(int c)`, `hsv(float degrees, float s, float v)` | make one: from parts of 0 to 255, from `0xRRGGBB`, or from a hue that goes round and `s` and `v` from 0 to 1 |
+| `RGB rgb(int r, int g, int b)`, `hex(int c)`, `hsv(float degrees, float s, float v)` | make one: from parts of 0 to 255, from `0xRRGGBB`, or from a hue that goes round and `s` and `v` from 0 to 1 |
 | `c.packed()`, `c.red()`, `c.green()`, `c.blue()` | as `0xRRGGBB`; its parts, 0 to 255 |
+| `c.to_rgba(int alpha = 255)` | convert to bytes with explicit alpha |
 | `c.mix(to, t)`, `c.scaled(k)` | as above |
 | `c.hsv()` | an `Hsv` with `h` in degrees, `s` and `v` |
 | `c.light()`, `c.vivid()`, `c.luma()` | its strongest part; how much colour is in it, 0 for a grey; how bright it is to the eye |
 | `c.distance(other)`, `c.name()` | how different two are; in plain words |
+
+| `struct RGBA { u8 r, g, b, a; }` | Notes |
+|---|---|
+| `rgba(int r, int g, int b, int a = 255)` | make one from clamped bytes |
+| `rgba_hex(int c, int a = 255)` | make one from `0xRRGGBB` and alpha |
+| `c.to_rgb()` | convert the colour channels to floats; alpha is not carried |
+| `with_alpha(c, a)`, `lerp_rgba(a, b, t)`, `brighten_rgba(c, delta)` | replace alpha, mix all channels, or brighten RGB while retaining alpha |
 
 ## `std:art/sprites`
 

@@ -1,0 +1,90 @@
+import "loki:fs";
+import "loki:io";
+import "loki:json";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+import prefab "std:prefab/fauna/animal";
+
+string! text_of(string path) {
+    fs.File file = try (try fs.local("std/prefab/fauna/" + path + ".toml")).open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+int checksum(string text) {
+    int h = 0;
+    for (int i = 0; i < text.len; i++) h = (h * 33 + int(text[i])) & 0xFFFFFFF;
+    return h;
+}
+
+test "animal descriptions preserve original specs and genomes" {
+    string[] paths = ["animal/wolf", "animal/deer", "animal/bear", "animal/fox", "animal/horse", "bird/eagle", "bird/crow",
+        "bird/robin", "fish/shark", "fish/trout", "fish/koi", "animal/lizard", "animal/crocodile", "animal/snake",
+        "insect/beetle", "insect/ant", "animal/spider", "animal/cow", "animal/sheep", "animal/goat", "animal/chamois",
+        "animal/ibex", "animal/boar", "bird/gull", "bird/duck"];
+    int[] original = [115908184, 6597614, 244617457, 262273043, 181794836, 185571363, 190600877, 99576682, 138523400,
+        47084674, 149165868, 261455816, 79739835, 247790481, 162089009, 158030649, 134076848, 101053216,
+        171531280, 177968157, 67822445, 214092371, 251741383, 141904594, 157726252];
+    string[] genomes = [
+        "08020871B4D959A8-28034125B2092D95-14AA0D5E636D65D9",
+        "080AD82596CD5140-2803412CBC974AC3-28EA0C0F5BE31E60",
+        "0802104532E9A5B8-2803412413098542-309204ECD61CF341",
+        "08020895A2D0D120-280B41254E118762-4AEA0CB6D4A6BF61",
+        "A80A083218CD5158-28134120108885C2-5332241DF36C3D70",
+        "0812004DA4159549-280B43258E108542-6CDE855FF6256EF2",
+        "0802004DA4151529-281B432000D068B4-791CC4B653E74EDA",
+        "0802004DB4151511-280B432464090503-8EDB0596C355AF52",
+        "0822004DA4145172-2823452474CA65B3-911A5D75FE94FE73",
+        "0822004DA414551A-282B452DBC8159AD-A8994615CB5BAE53",
+        "0822004DA4145522-282B45344E903FE2-B911448C42ECB43B",
+        "0802004D34D1951B-281B4729AB22964A-CB99A5A6351CAEC9",
+        "0842004EA4D0D173-281B473122A15128-D1896D7E4E9AFB39",
+        "1802004DA4D4CD4C-28234731291191C8-E599AD5EC68C4E49",
+        "0982004DA4D4D545-283349240941A5D1-FD11042B5C243B29",
+        "0882004DA4D10D2D-282B4920030181E1-0F6124BC61FE4541",
+        "0C82004DA4D5953D-281B492C0B80349D-1F59B5CEBF034641",
+        "0808580D24D15960-280341381C138784-22C92423CBEB2A28",
+        "080A184522D12528-2803533CB6890784-3891240E41FA0BB0",
+        "080A982524D15528-2803413936928703-48D984355356CE40",
+        "0808982124D15528-2803413CA0894643-5A69841FEB5BA7E0",
+        "080E982124D99DA8-2803413D248945A3-6659843E6BD34748",
+        "0809080642D561A8-2803413C1E104522-74E114E55B4D63C9",
+        "0802004DB41595A1-280B4321DE1A2A93-8CDD46C56AE6E662",
+        "0802004DB414D529-28134320253945A3-98CB6495D263AC4A"
+    ];
+    for (int i, string path : paths) {
+        prefab.Description d = try prefab.read(try text_of(path), path + ".toml");
+        assert(checksum(json.encode(d.spec)) == original[i], path);
+        assert(json.encode(d.spec) == json.encode(fauna.spec_by_name(d.spec.name)), path);
+        assert(d.genetics.system == "std:life/fauna_genes" && d.genetics.genome == genomes[i], path);
+        assert(d.genetics.genome == fauna_genes.to_hex(fauna_genes.preset(d.spec.name)), path);
+    }
+}
+
+test "project animals need no genetics" {
+    prefab.Description d = try prefab.read("version = 1\n[spec]\nname = 'project'\nplan = 'Aquatic'\nlength = 1.0\nheight = 0.3\nwidth = 0.2\nlod = 2\n", "project.toml");
+    assert(d.genetics.system == "");
+    fauna.Animal a = fauna.build(d.spec);
+    assert(a.total_triangles() > 0);
+    a.free();
+}
+
+test "invalid animal descriptions report source and field" {
+    string[] bad = [
+        "version = 1\n[spec]\nname = 'x'\n", "spec.plan",
+        "version = 1\n[spec]\nname = 'x'\nplan = 2\n", "spec.plan",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Avian'\nlength = -1\n", "spec.length",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Avian'\nleg_pairs = -1\n", "spec.leg_pairs",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Avian'\n[spec.primary]\nred = 1\n", "spec.primary.red",
+        "version = 1\n[genetics]\ngenome = 'x'\n[spec]\nname = 'x'\nplan = 'Avian'\n", "genetics.system"
+    ];
+    for (int i = 0; i < bad.len; i += 2) {
+        bool failed = false;
+        prefab.read(bad[i], "broken.toml") catch (e) {
+            failed = true;
+            assert(str_find(e.story(), "broken.toml") >= 0, e.story());
+            assert(str_find(e.story(), bad[i + 1]) >= 0, e.story());
+        };
+        assert(failed, bad[i]);
+    }
+}

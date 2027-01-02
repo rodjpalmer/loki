@@ -1,0 +1,60 @@
+version = 1
+
+[genetics]
+system = "std:life/humanoid_genes"
+genome = "C37C807656F0DA52-03FAF96A59EB639B-3F9A41B53244532A"
+
+[spec]
+name = "noble"
+seed = 1
+lod = 0
+height = 1.76
+bulk = 0.96
+shoulder = 0.0
+hip = 0.0
+limb_len = 0.0
+limb_thick = 0.0
+head_size = 0.0
+neck_len = 1.12
+frame = "Feminine"
+stance = "Proud"
+hair = "Crown"
+beard = "None"
+face = "Delicate"
+nose = 0.0
+eyes = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+marks = "None"
+makeup = "Lips"
+garment = "Ceremonial"
+garment_coverage = 0.0
+fabric = "Silk"
+trim = "Cloak"
+accessory = "Necklace"
+
+[spec.skin]
+r = 0.9411764705882353
+g = 0.7843137254901961
+b = 0.6745098039215687
+
+[spec.hair_color]
+r = 0.807843137254902
+g = 0.6431372549019608
+b = 0.32941176470588235
+
+[spec.eye_color]
+r = 0.3215686274509804
+g = 0.4392156862745098
+b = 0.5882352941176471
+
+[spec.garment_color]
+r = 0.35294117647058826
+g = 0.20392156862745098
+b = 0.47843137254901963
+
+[spec.accent]
+r = 0.8392156862745098
+g = 0.6745098039215687
+b = 0.3058823529411765

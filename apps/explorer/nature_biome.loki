@@ -1,7 +1,7 @@
 // The Explorer's interpretation of region observations as a biome.
 
 import "std:earth/nature";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:life/fauna";
 import "std:life/flora_genes";
 

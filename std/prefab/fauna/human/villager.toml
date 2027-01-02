@@ -1,0 +1,60 @@
+version = 1
+
+[genetics]
+system = "std:life/humanoid_genes"
+genome = "4360808A36F0DABA-0208C909A68D4B1E-260B641B3BC32B31"
+
+[spec]
+name = "villager"
+seed = 1
+lod = 0
+height = 1.74
+bulk = 1.0
+shoulder = 0.0
+hip = 0.0
+limb_len = 0.0
+limb_thick = 0.0
+head_size = 0.0
+neck_len = 0.0
+frame = "Masculine"
+stance = "Relaxed"
+hair = "Short"
+beard = "Stubble"
+face = "Oval"
+nose = 0.0
+eyes = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+marks = "None"
+makeup = "None"
+garment = "Tunic"
+garment_coverage = 0.0
+fabric = "Linen"
+trim = "Hem"
+accessory = "None"
+
+[spec.skin]
+r = 0.8784313725490196
+g = 0.6745098039215687
+b = 0.5411764705882353
+
+[spec.hair_color]
+r = 0.3607843137254902
+g = 0.24313725490196078
+b = 0.1568627450980392
+
+[spec.eye_color]
+r = 0.3764705882352941
+g = 0.27450980392156865
+b = 0.1803921568627451
+
+[spec.garment_color]
+r = 0.49411764705882355
+g = 0.5019607843137255
+b = 0.32941176470588235
+
+[spec.accent]
+r = 0.807843137254902
+g = 0.7294117647058823
+b = 0.5490196078431373

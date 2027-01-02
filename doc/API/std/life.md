@@ -1,22 +1,25 @@
 # API — Standard Library: Living Things (`std:life/*`)
 
-Animals, plants and what people build, written in Loki, in [`std/life`](../../../std/life). None of them needs a window.
+Animals, plants and what people build, written in Loki. None of the modules here needs a window.
 
 See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:game/*`)](game.md), [Earth (`std:earth/*`)](earth.md), [UI (`std:ui/*`)](ui.md), [2D (`std:2d/*`)](2d.md), [3D (`std:3d/*`)](3d.md), [Audio (`std:audio/*`)](audio.md).
 
 | Module | Description |
 |---|---|
 | [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
+| [`std:prefab/fauna/animal`](#stdprefabfaunaanimal) | optional TOML descriptions for the shared animal model |
 | [`std:life/genes`](#stdlifegenes) | how genes work for any kind of life: a struct with tags is a chromosome of 64 bits |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
-| [`std:life/humanoid`](#stdlifehumanoid) | people over `std:3d/rig` + `loki:sdf`: 10 presets, or your own from faces, hair, beards, garments, fabrics and what they carry; they walk, run and wander |
+| [`std:3d/humanoid`](#std3dhumanoid) | people over `std:3d/rig` + `loki:sdf`, with configurable faces, hair, clothing and animation |
+| [`std:prefab/fauna/human`](#stdprefabfaunahuman) | optional human TOML descriptions |
 | [`std:life/humanoid_genes`](#stdlifehumanoid_genes) | those people from three `u64`s (`body`, `looks`, `behavior`), to breed, mutate and describe |
-| [`std:life/alien`](#stdlifealien) | alien lifeforms over `std:3d/rig` + `loki:sdf`: eleven body plans from grey humanoids to starfish, oozes and medusae, 13 presets, or your own from build, eyes, limbs, horns, plating, glow and hide; they walk, fly, hover, ooze and crawl |
-| [`std:life/alien_genes`](#stdlifealien_genes) | those aliens from three `u64`s (`body`, `looks`, `behavior`), to breed, mutate, evolve and describe |
+| [`std:3d/alien`](#std3dalien) | alien model factory over `std:3d/rig` + `loki:sdf`, with eleven body plans |
+| [`std:prefab/fauna/alien`](#stdprefabfaunaalien) | optional TOML descriptions for the alien factory |
+| [`std:life/alien_genes`](#stdlifealien_genes) | experimental alien genetics, independent of prefab descriptions |
 | [`std:life/texture_genes`](#stdlifetexture_genes) | textures from three `u64`s: random ones, their children, and glowing ones from elsewhere |
 | [`std:life/flora_genes`](#stdlifeflora_genes) | plants from three `u64`s: trees, cactus, coral, grass, their children, and where they grow |
 | [`std:life/building_genes`](#stdlifebuilding_genes) | houses, shops, towers, castles and temples of 32 cultures from three `u64`s, cut with `loki:csg` |
-| [`std:life/biome`](#stdlifebiome) | whole worlds from three `u64`s: land, water, plants, animals, weather and a town that belong together |
+| [`std:demo/biome`](#stddemobiome) | whole worlds from three `u64`s: land, water, plants, animals, weather and a town that belong together |
 | [`std:life/tufts`](#stdlifetufts) | the shapes of small plants for `std:3d/groundcover` |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
@@ -31,7 +34,7 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 | API | Notes |
 |---|---|
 | `enum BodyPlan` | `Quadruped`, `Avian`, `Aquatic`, `Sprawling`, `Arthropod` |
-| `enum Pattern`, `HornStyle`, `EarStyle`, `Behavior`, `Habitat` | traits, markings, biomes, and AI states |
+| `enum Pattern`, `HornStyle`, `EarStyle`, `Behavior` | traits, markings and AI states |
 | `Spec`, `Animal`, `Part`, `MeshData` | `Animal.sk` (`rig.Rig`), `Animal.parts`, `set_root`, `animate`, `total_triangles()` |
 | `Animal build(Spec spec)` | SDF-sculpted body + smooth LBS skinning + CSG/rigid accents, deterministic `seed` and `lod` (`0`..`2`) |
 | `SurfaceKind` & `surface_recipe(kind, seed)` | `Fur`, `Feathers`, `FishScales`, `ReptileSkin`, `Chitin`, `Wool` → matching `std:art/shiny` normal-map recipe |
@@ -40,9 +43,19 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 | `texture.Recipe coat(Spec spec)` | the whole skin as one picture: surface, colours and markings. With `spec.coated = true` before `build`, the mesh keeps only belly and shade in its colours and wraps this picture once around (`Part.coated`); paint it with `textures.maps`. Without it the markings are colours of the corners, as coarse as the mesh |
 | `HornStyle`, `float horn_size` | `Curved`, `Antler`, `Tusks`, `RhinoHorn`, `Triple`, `Crown`, `Cattle`, `Hooked` |
 | 25 presets | `wolf`, `deer`, `bear`, `fox`, `horse`, `eagle`, `crow`, `robin`, `shark`, `trout`, `koi`, `lizard`, `crocodile`, `snake`, `beetle`, `ant`, `spider`, `cow`, `sheep`, `goat`, `chamois`, `ibex`, `boar`, `gull`, `duck` (+ `*_spec`, `preset_names()`, `from_name(name, seed, lod)`) |
-| `habitat_species(Habitat, seed, lod)`, `spec_for_taxon(taxon, seed, lod)` | maps biomes and GBIF/iNaturalist family names (`Canidae`, `Cervidae`, `Accipitridae`, `Salmonidae`, etc.) |
+| `spec_for_taxon(taxon, seed, lod)` | maps GBIF/iNaturalist family names (`Canidae`, `Cervidae`, `Accipitridae`, `Salmonidae`, etc.) |
 | `string preset_for(string taxon)` | the preset that looks like a latin species, genus or family, `""` if none does. `spec_for_taxon` always gives one |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
+
+## `std:prefab/fauna/animal`
+
+`animal.read(text, source)` parses a caller-supplied version-1 TOML description,
+with a `[spec]` and optional `[genetics]` table. `decode` returns the model
+spec alone. The genetic system is metadata, not an automatic import. Converted
+species descriptions are under `std/prefab/fauna/animal`, `bird`, `fish` and
+`insect`; these snapshots are not automatically bundled. The legacy named
+catalog is still used by existing fauna and biome callers while migration is
+in progress.
 
 ## `std:life/genes`
 
@@ -91,7 +104,7 @@ float size = genes.span(genes.decode<Leaf>(LEAF, child).size, 15, 0.2, 1.5);
 | `T[] evolve<T>(T[] pop, float(T) score, T(T, T) breed, rng, elite = 2)` | the next generation of anything |
 | `string to_hex(c)`, `u64[]! from_hex(s, int count)`, `to_acgt`, `from_acgt` | as text, for any number of chromosomes |
 | `float share(v, most)`, `span(v, most, lo, hi)`, `int nearest(x, lo, hi, most)` | a gene as 0 to 1, as a size, and back |
-| `color.Color colour(hue, hue_most, sat, val)`, `ColourGenes colour_genes(c, hue_most)` | the colours that all kinds of life share, of [`std:art/color`](art.md#stdartcolor) |
+| `color.RGB colour(hue, hue_most, sat, val)`, `ColourGenes colour_genes(c, hue_most)` | the colours that all kinds of life share, of [`std:art/color`](art.md#stdartcolor) |
 
 ## `std:life/fauna_genes`
 
@@ -110,20 +123,19 @@ import "std:life/fauna_genes";
 | `surface_recipe(g, seed)`, `bump_strength(g)`, `texture_key(g)` | builds `std:art/shiny` normal-map recipes with scaling, gloss, and combinable effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`); `texture_key` caches identical maps |
 | `default_behavior(g)` | what it does all day, as far as its body can: only birds flock and perch, only fish swim |
 | `spawn_agent(g, animal, home, seed)` | applies `behavior` genes (`speed_scale`, `turn_rate`, `boldness`, `aggression`, `cohesion`, `separation`, `roam_radius`, `fear_radius`, `rest_bias`, `glide_bias`, `preferred_gait`) onto `fauna.Agent` |
-| `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries |
-| `random`, `random_for_habitat`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
+| `diet`, `circadian`, `preferred_habitat`, `vocal_pitch`, `thermal_pref`, `describe`, `describe_behavior` | ecological metadata and readable summaries; habitat is an application-defined integer code. Older genomes retain codes from the previous eight-habitat scheme; no land/water/air mapping is implied |
+| `random`, `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed` | deterministic `math.Rng` variation with `lock_plan` and `exotic_surfaces` toggles |
 | `bit_distance`, `similarity`, `compatible`, `evolve_generation(pop, score, rng, ..., drama)` | Hamming distance (`0..192`), weighted phenotypic similarity (`0..1`), and elitist tournament evolution |
 
-## `std:life/humanoid`
+## `std:3d/humanoid`
 
 ```c
-import "std:life/humanoid";
+import "std:3d/humanoid";
 ```
 
 People, sculpted with `loki:sdf` onto a skeleton of `std:3d/rig`. It needs no SDL. A person is a list of parts (head, eyes, hair, hands, top, skirt, belt, boots, ...), each of one stuff, with its colours in the corners of its mesh. Skin is only made where one sees it. [examples/3d/humanoid](../../../examples/3d/humanoid/humanoid.loki) draws them.
 
 ```c
-humanoid.Human h = humanoid.from_name("guard");
 humanoid.Human own = humanoid.build(humanoid.Spec{ .height = 1.70, .frame = .Feminine, .hair = .Bun, .garment = .Dress,
     .fabric = .Checked, .trim = .Shawl, .skin = color.rgb(214, 160, 128), .hair_color = color.rgb(90, 50, 30),
     .eye_color = color.rgb(80, 110, 80), .garment_color = color.rgb(70, 96, 120), .accent = color.rgb(200, 180, 140) });
@@ -142,10 +154,18 @@ humanoid.Human own = humanoid.build(humanoid.Spec{ .height = 1.70, .frame = .Fem
 | `class Part` | `name`, `stuff`, `mesh`, `specular`, `shininess`. If `skinned`, `deform_part(i)` gives the corners for `g3d.update_mesh`; if not, draw it with the matrix of `bone` |
 | `texture.Recipe surface(Part, Spec)` | threads, hair, leather, metal: light and relief, nearly white. For `textures.maps(recipe, 256)` and `g3d.mapped` |
 | `string surface_key(Part, Spec)` | parts with the same key can share those maps |
-| `from_name(name, seed, lod)`, `spec_by_name(...)`, `preset_names()` | `villager`, `farmer`, `guard`, `nomad`, `merchant`, `beggar`, `warrior`, `shaman`, `noble`, `wildling` (and `villager_spec(seed, lod)`, ...) |
-| `string preset_for(string taxon)` | the preset for a latin or common name (`"Homo Sapiens"` → `villager`, `"wizard"` → `shaman`), `""` if none fits |
 | `rig.Humanoid human_rig(...)` | only the skeleton. The height stays right whatever the limbs are |
 | `Agent agent(Human, home, seed)` | `update(dt, ground)`: wanders near home, walks or runs, and animates |
+
+## `std:prefab/fauna/human`
+
+`human.read(text, source)` parses a caller-supplied version-1 TOML description,
+with a `[spec]` and optional `[genetics]` table, using the same validation
+conventions as [alien descriptions](#stdprefabfaunaalien). `decode` returns the
+model spec alone. The genetic system is metadata, not an automatic import.
+Ten converted examples are in [`std/prefab/fauna/human`](../../../std/prefab/fauna/human);
+they are not automatically bundled. The viewer reads them from the repository
+root. Explorer instead owns a copy of its nomad under `assets/fauna/human`.
 
 ## `std:life/humanoid_genes`
 
@@ -153,11 +173,11 @@ humanoid.Human own = humanoid.build(humanoid.Spec{ .height = 1.70, .frame = .Fem
 import "std:life/humanoid_genes";
 ```
 
-The people of `std:life/humanoid` from three `u64`s, without SDL. How genes work is in [`std:life/genes`](#stdlifegenes). Every number is a person, and `encode(decode(g)) == g`. Skin and hair have natural colours unless `skin_kind` is 6 or 7. Children are always dressed and carry no weapons.
+The people of `std:3d/humanoid` from three `u64`s, without SDL or prefab data. How genes work is in [`std:life/genes`](#stdlifegenes). Every number is a person, and `encode(decode(g)) == g`. Skin and hair have natural colours unless `skin_kind` is 6 or 7. Children are always dressed and carry no weapons.
 
 ```c
 math.Rng rng = math.rng(7);
-humanoid_genes.Genome g = humanoid_genes.breed(humanoid_genes.preset("guard"), humanoid_genes.random(rng), rng);
+humanoid_genes.Genome g = humanoid_genes.breed(humanoid_genes.random(rng), humanoid_genes.random(rng), rng);
 humanoid.Human h = humanoid_genes.build(g);
 print(humanoid_genes.describe(g));      // "Sturdy man, with a shaved head and a short beard; in steel armour, with a spear"
 ```
@@ -168,7 +188,7 @@ print(humanoid_genes.describe(g));      // "Sturdy man, with a shaved head and a
 | `BodyGenes`, `LooksGenes`, `BehaviorGenes`, `Decoded` | sizes, face, hair, beard, ears, horns, age, stance; colours, garment, fabric, trim, makeup, accessory; how they behave. `decode_body` / `encode_body` and so on, `decode` / `encode`. `BODY`, `LOOKS` and `BEHAVIOR` are their tables for `std:life/genes`; `all(g)` and `of(c)` go to three `u64`s and back |
 | `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48 hex digits (with dashes), or 96 letters of ACGT |
 | `build(g, lod)`, `to_spec(g, lod, name)` | the person, or only the `humanoid.Spec` |
-| `preset(name)`, `preset_names()`, `from_spec(spec)` | the genome nearest to a preset or a spec: sizes come back within some percent |
+| `from_spec(spec)` | the genome nearest to a supplied spec: sizes come back within some percent |
 | `random(rng, exotic)`, `random_wild(rng)` | plain people, or strange ones with horns, pointed ears and any colour of skin |
 | `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed`, `evolve_generation` | as in `fauna_genes`: the same `rng` gives the same children |
 | `bit_distance`, `similarity`, `compatible` | 0..192, 0..1 by what one sees, the same shape |
@@ -176,16 +196,17 @@ print(humanoid_genes.describe(g));      // "Sturdy man, with a shaved head and a
 | `spawn_agent(g, human, home, seed)` | a wandering `humanoid.Agent` that behaves as its genes say |
 | `describe`, `describe_behavior` | a line of text each |
 
-## `std:life/alien`
+## `std:3d/alien`
 
 ```c
-import "std:life/alien";
+import "std:3d/alien";
 ```
 
 Alien lifeforms, sculpted with `loki:sdf` onto `std:3d/rig` skeletons: eleven body plans, from a grey humanoid and a reptilian biped through a carapaced quadruped, an arachnid, a serpent, a wyvern, to a hovering medusa, an ooze, a crystal golem, a starfish and a treant. It needs no SDL. An alien is a list of parts (a body, eyes, and for a wyvern wings), each of one `stuff`, with its colours in the corners of its mesh. [examples/3d/alien](../../../examples/3d/alien/alien.loki) draws them.
 
 ```c
-alien.Alien a = alien.from_name("spider");     // or build(spec); lod 0 to 2
+alien.Spec s = alien.Spec{ .plan = .Arachnid, .seed = 1, .lod = 2, .height = 0.9, .eyes = 8 };
+alien.Alien a = alien.build(s);
 a.set_root(pos, yaw);
 a.animate(phase, speed, time);
 for (alien.Part p : a.parts) { /* skinned: g3d.update_mesh with a.deform_part(i); else draw_matrix at p.bone */ }
@@ -197,20 +218,58 @@ for (alien.Part p : a.parts) { /* skinned: g3d.update_mesh with a.deform_part(i)
 | `enum HornKind`, `Stuff` | horns; what a part is made of — `Skin`, `Chitin`, `Eyes`, `Slime`, `Crystal`, `Bark`, `Membrane`, `Horn`, `Glow` — and `surface(part, spec)` is its texture |
 | `Spec` | `plan`, proportions (`height`, `bulk`, `limb_len`, `limb_thick`, `head_size`), features (`eyes`, `limbs`, `tentacles`, `horns`, `horn_size`, `plating`, `glow`, `markings`), palette (`skin`, `accent`, `glow_color`, `eye_color`) |
 | `Alien build(Spec spec)` | the creature. `Alien` has `parts`, `sk` (`rig.Rig`), `set_root(pos, yaw, ...)`, `animate(phase, speed, time)`, `deform_part(i)`, `total_triangles()`, `free()` |
-| 13 presets | `grey`, `watcher`, `saurian`, `beast`, `spider`, `crab`, `cobra`, `wyvern`, `medusa`, `ooze`, `golem`, `starfish`, `treant` (+ `*_spec`, `preset_names()`, `spec_by_name`, `from_name`) |
-| `string preset_for(string taxon)` | the preset that looks like a common or invented name (`"Xenomorph"` → `spider`, `"jellyfish"` → `medusa`), `""` if none does |
 | `Agent agent(Alien a, vec3 home, int seed)` | `update(dt, ground)` — loiters near home, and walks, flies, hovers or oozes as its body plan does |
+
+## `std:prefab/fauna/alien`
+
+This optional module parses a caller-supplied TOML string into an alien `Spec`.
+It does not find files or load builtin stock. The version-1 description has
+`version = 1`, a `[spec]` table, and an optional `[genetics]` table. If present,
+`genetics.system` is required and `genetics.genome` is optional:
+
+```toml
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B2440333A533-016D1644AF23809B-791569ECCC1C5E54"
+[spec]
+name = "spider"
+plan = "Arachnid"
+```
+
+The system identifier is metadata, not an automatic import or dispatch. A
+consumer chooses which systems it supports and how to interpret a genome.
+Name and plan are required; unspecified fields have the same zero values as a
+code-built spec. Unknown fields, invalid values and invalid enum names are
+errors; TOML errors retain their instigator.
+
+```c
+import prefab "std:prefab/fauna/alien";
+
+prefab.Description d = try prefab.read(text, "spider.toml");
+alien.Alien a = alien.build(d.spec);
+```
+
+`decode(text, source)` returns just the `Spec`. `read(text, source)` also
+returns the optional genetics system and genome strings (empty if absent).
+The 13 converted examples are in
+[`std/prefab/fauna/alien`](../../../std/prefab/fauna/alien); apps must copy or
+otherwise supply the files they choose. They are not automatically bundled.
+The alien viewer reads that source folder from the repository root.
 
 ## `std:life/alien_genes`
 
 ```c
+import "loki:math";
+import "std:3d/alien";
 import "std:life/alien_genes";
 ```
 
-The aliens of `std:life/alien` from three `u64`s, without SDL. How genes work is in [`std:life/genes`](#stdlifegenes). Every number is a creature, and `encode(decode(g)) == g`.
+Experimental genetics for `std:3d/alien`, without SDL or prefab dependencies. It converts genomes directly to and from the model's specifications; no named catalog or TOML is needed. How genes work is in [`std:life/genes`](#stdlifegenes). Every number is a creature, and `encode(decode(g)) == g`. The genome format is not yet a stable compatibility contract.
 
 ```c
-alien_genes.Genome g = alien_genes.preset("medusa");
+math.Rng rng = math.rng(7);
+alien_genes.Genome g = alien_genes.random(rng);
 alien_genes.Genome child = alien_genes.breed(g, alien_genes.random(rng), rng);
 alien.Alien a = alien_genes.build(child);
 print(alien_genes.describe(g));         // "medusa, with 8 eyes, ... glowing ..."
@@ -222,7 +281,7 @@ print(alien_genes.describe(g));         // "medusa, with 8 eyes, ... glowing ...
 | `decode_body` / `encode_body`, `decode_looks` / `encode_looks`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless, for all 192 bits. `BODY`, `LOOKS` and `BEHAVIOR` are their tables; `all(g)` and `of(c)` go to three `u64`s and back |
 | `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48 hex digits (50 characters) and 96 bases |
 | `to_spec(g, lod, name)`, `from_spec(spec)`, `build(g, lod)` | the creature, only its `alien.Spec`, or built |
-| `preset(name)`, `preset_names()`, `random(rng, exotic)`, `random_wild(rng)` | the 13 presets, or strangers — plain or wild |
+| `random(rng, exotic)`, `random_wild(rng)` | strangers — plain or wild |
 | `crossover`, `crossover_point`, `mutate`, `mutate_bits`, `breed`, `evolve_generation` | as in `humanoid_genes`: the same `rng` gives the same children |
 | `bit_distance`, `similarity`, `compatible` | 0..192, 0..1 by what one sees, the same body plan |
 | `temperament`, `role`, `plan_of`, `eye_count`, `height`, `speed`, `boldness`, `aggression`, `sociality`, `curiosity`, `vocal_pitch`, `thermal_pref`, `glow` | single traits (`enum Temper`, `Age`, `Role`) |
@@ -332,12 +391,12 @@ Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Eart
 
 A house takes 5 to 20 ms and has 500 to 3,000 triangles, a palace up to 300 ms and 20,000: build large ones in a spawned function, or with `lod` 1. `parts` can be sent to another function, `solids` can't.
 
-## `std:life/biome`
+## `std:demo/biome`
 
 A whole world from three numbers: land, ground, water, plants, animals, weather and a town, all of which belong together. Climate and colours are handed down to the other modules of `std:life`, which make the species. No window. To walk through some: [`examples/3d/biome`](../../../examples/3d/biome/biome.loki).
 
 ```c
-import "std:life/biome";
+import "std:demo/biome";
 
 biome.Kit k = biome.kit(biome.random(math.rng(7)));
 print(biome.describe(k.genome), biome.to_code(k.genome));   // "hot savanna with ponds and a village", "1.001F..."

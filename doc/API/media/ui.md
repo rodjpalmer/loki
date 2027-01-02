@@ -12,6 +12,7 @@ Architecture is cleanly split into three decoupled layers:
 import "loki:ui";
 import "loki:ui_themes";
 import "loki:ui_sdl";
+import "std:art/color";
 ```
 
 Examples: [`examples/ui/widgets/ui_demo.loki`](../../../examples/ui/widgets/ui_demo.loki) (2D showcase + custom draw plugin) and [`examples/ui/widgets/ui_3d_demo.loki`](../../../examples/ui/widgets/ui_3d_demo.loki) (all 3 renderers in one 3D scene).
@@ -21,7 +22,6 @@ Examples: [`examples/ui/widgets/ui_demo.loki`](../../../examples/ui/widgets/ui_d
 ## Core Value Types & Enums (`loki:ui`)
 
 ```c
-struct Color { u8 r, g, b, a; }          // 4-byte inline POD
 struct Rect  { float x, y, w, h; }       // .contains(px, py), .inset(pad), .intersect(other)
 struct WidgetState { bool hovered, active, focused, disabled, checked; Variant variant; }
 
@@ -34,9 +34,9 @@ enum KeyCode    { None, Backspace, Delete, Left, Right, Up, Down, Home, End,
 
 | Helper | Notes |
 |---|---|
-| `ui.rgba(r, g, b, a = 255)`, `ui.rgb(r, g, b)` | Clamped 0..255 |
-| `ui.hex(0xRRGGBB, a = 255)` | Hex color constructor |
-| `ui.with_alpha(c, a)`, `ui.lerp_color(a, b, t)`, `ui.brighten(c, delta)` | Pure color transforms |
+| `color.rgba(r, g, b, a = 255)` | `color.RGBA`, clamped 0..255 |
+| `color.rgba_hex(0xRRGGBB, a = 255)` | Hex colour constructor |
+| `color.with_alpha(c, a)`, `color.lerp_rgba(a, b, t)`, `color.brighten_rgba(c, delta)` | Shared colour transforms |
 | `ui.rect(x, y, w, h)` | `Rect` helper |
 | `ui.default_theme()` | Balanced dark `Theme` value struct |
 | `ui.create(Renderer r, Painter p = null, Theme t = default_theme())` | Creates a `ui.Context` |
@@ -47,14 +47,14 @@ Because `Theme` is a value `struct`, you can tweak any field cleanly with `with`
 
 ```c
 ui.Theme my_theme = ui_themes.adwaita_dark() with {
-    accent = ui.hex(0xFF6B6B),
+    accent = color.rgba_hex(0xFF6B6B),
     radius = 10.0,
 };
 ctx.set_theme(my_theme);
 ```
 
 Fields:
-- **Palette (`Color`):** `bg`, `panel`, `surface`, `surface_hover`, `surface_active`, `accent`, `accent_hover`, `accent_active`, `text`, `text_muted`, `text_on_accent`, `border`, `border_focus`, `title_bg`, `title_bg_inactive`, `title_text`, `scrollbar_bg`, `scrollbar_thumb`, `danger`, `success`, `warning`, `shadow`.
+- **Palette (`color.RGBA`):** `bg`, `panel`, `surface`, `surface_hover`, `surface_active`, `accent`, `accent_hover`, `accent_active`, `text`, `text_muted`, `text_on_accent`, `border`, `border_focus`, `title_bg`, `title_bg_inactive`, `title_text`, `scrollbar_bg`, `scrollbar_thumb`, `danger`, `success`, `warning`, `shadow`.
 - **Metrics (`float`):** `radius`, `window_radius`, `border_width`, `padding`, `spacing`, `row_height`, `title_height`, `scrollbar_size`, `slider_height`, `slider_knob`, `checkbox_size`, `focus_ring`.
 
 ---
@@ -73,21 +73,21 @@ Implement these methods on any `class` to plug in a new renderer backend (2D, 3D
 
 - `begin_frame(float width, float height)`, `end_frame()`
 - `push_clip(Rect r)`, `pop_clip()`
-- `fill_rect(Rect r, Color c)`, `stroke_rect(Rect r, Color c, float thickness)`
-- `fill_rounded_rect(Rect r, float radius, Color c)`, `stroke_rounded_rect(Rect r, float radius, Color c, float thickness)`
-- `fill_gradient_rect(Rect r, Color c1, Color c2, bool horizontal)`
-- `fill_circle(float cx, float cy, float radius, Color c)`, `stroke_circle(float cx, float cy, float radius, Color c, float thickness)`
-- `fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, Color c)`
-- `draw_line(float x1, float y1, float x2, float y2, Color c)`
-- `draw_text(string text, float x, float y, Color c)`
+- `fill_rect(Rect r, color.RGBA c)`, `stroke_rect(Rect r, color.RGBA c, float thickness)`
+- `fill_rounded_rect(Rect r, float radius, color.RGBA c)`, `stroke_rounded_rect(Rect r, float radius, color.RGBA c, float thickness)`
+- `fill_gradient_rect(Rect r, color.RGBA c1, color.RGBA c2, bool horizontal)`
+- `fill_circle(float cx, float cy, float radius, color.RGBA c)`, `stroke_circle(float cx, float cy, float radius, color.RGBA c, float thickness)`
+- `fill_triangle(float x1, float y1, float x2, float y2, float x3, float y3, color.RGBA c)`
+- `draw_line(float x1, float y1, float x2, float y2, color.RGBA c)`
+- `draw_text(string text, float x, float y, color.RGBA c)`
 - `float measure_text(string text)`, `float line_height()`
-- `draw_image(Any image, Rect dst, Color tint)`
+- `draw_image(Any image, Rect dst, color.RGBA tint)`
 
 ### `ui.MonoRenderer` (optional second font interface)
 
 Implement these methods on a `Renderer` to supply a separate monospace font for Markdown fenced code blocks, inline `` `code` `` spans, and `ctx.terminal` (with exact row-height alignment so box-drawing glyphs join seamlessly across lines). Renderers that don't implement `MonoRenderer` automatically fall back to `draw_text` / `measure_text` / `line_height`.
 
-- `draw_mono(string text, float x, float y, Color c)`
+- `draw_mono(string text, float x, float y, color.RGBA c)`
 - `float measure_mono(string text)`, `float mono_line_height()`
 
 ### `ui.Painter` (separate draw plugin / theme engine)
@@ -129,7 +129,7 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 ### Widgets
 | Signature | Notes |
 |---|---|
-| `label(text, align = Start)`, `muted_label(text, align = Start)`, `colored_label(text, Color, align = Start)` | Single-line text |
+| `label(text, align = Start)`, `muted_label(text, align = Start)`, `colored_label(text, color.RGBA, align = Start)` | Single-line text |
 | `badge(text, variant = Primary)`, `separator()`, `spacer(float size = 8)` | Status pills & layout dividers |
 | `bool button(string label, Variant variant = Default)` | Supports `"Text##hidden_id"` |
 | `bool checkbox(string label, bool value)` | Returns updated `bool` |
@@ -142,8 +142,8 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 | `bool header(string label, bool default_open = false)` | Collapsible section / GTK Expander |
 | `int tabs(string id, string[] labels, int selected)` | GTK Notebook tab bar |
 | `int dropdown(string id, string[] options, int selected)` | ComboBox with deferred overlay popup |
-| `Color color_picker(string id, Color col)` | RGBA sliders + live swatch |
-| `image(Any texture, float height = 96, Color tint = white)` | Draws any backend texture |
+| `color.RGBA color_picker(string id, color.RGBA col)` | RGBA sliders + live swatch |
+| `image(Any texture, float height = 96, color.RGBA tint = white)` | Draws any backend texture |
 | `tooltip(string text)` | Deferred floating tooltip for the previous widget |
 
 ---
@@ -173,8 +173,8 @@ Useful state flags on `ctx`: `wants_mouse`, `wants_keyboard`, `wants_text_input`
 | Type / Function | Context | Notes |
 |---|---|---|
 | `ui_sdl.renderer_2d(ui.Font font = null, ui.Font mono = null)` -> `Renderer2D` | 2D windows & 2D HUD over 3D | Uses SDL3 `RenderGeometry` rounded shapes, gradients, clipping, and any `ui.Font` (`null`: the built-in 8×8 letters). Optional `mono` powers Markdown code and `ctx.terminal` with row-aligned `font.mono()` box joins |
-| `ui_sdl.canvas_renderer(int w, int h, ui.Font font = null, Color clear = transparent, ui.Font mono = null)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
-| `ui_sdl.gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, Color clear_color = transparent, PictureFont mono = null)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown). A `PictureFont` has `width`, `line_height` and `Texture! picture(string s)`: every font of SDL and `std:art/font` |
+| `ui_sdl.canvas_renderer(int w, int h, ui.Font font = null, color.RGBA clear = transparent, ui.Font mono = null)` -> `CanvasRenderer!` | Offscreen `Texture` (2D & diegetic 3D panels) | Renders UI to an offscreen `Texture` (`cr.texture`) usable on any `sdl:g3d` mesh (`g3d.textured(cr.texture)`). Includes `feed_uv(ctx, u, v, down)`, `resize(w, h)`, `free()` |
+| `ui_sdl.gpu_renderer(gpu.Target target, PictureFont font = null, bool clear = false, color.RGBA clear_color = transparent, PictureFont mono = null)` -> `GpuRenderer` | Direct `sdl:gpu` / `sdl:g3d` `Target` | Single batched GPU vertex buffer upload per frame via `gpu.begin_2d` / `gpu.end_2d`, MSAA-safe, hardware scissor clipping, bounded text-texture cache (`free()` on shutdown). A `PictureFont` has `width`, `line_height` and `Texture! picture(string s)`: every font of SDL and `std:art/font` |
 | `ui_sdl.app(Painter painter = null, Theme theme = default_theme(), ui.Font font = null, float scale = 1.0, ui.Font mono = null)` -> `App` | 2D app scaffold | Wraps `ui.Context`, `Renderer2D`, `HostSync`, and event polling |
 | `ui_sdl.feed_event(ui.Context ctx, Event ev)` | Input bridge | Translates SDL mouse, wheel, keyboard, text, and Ctrl+C/V/X/A clipboard events |
 | `ui_sdl.HostSync` (`.sync(ctx)`) | Host sync | Automatically syncs OS clipboard output, `text_input(bool)` IME state, and `sdl:input.set_cursor` |

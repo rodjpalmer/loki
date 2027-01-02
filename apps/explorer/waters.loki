@@ -12,7 +12,7 @@ import "look";
 import "skies";
 import "biomes";
 import "country";
-import "std:life/biome";
+import "std:demo/biome";
 import "std:game/weather";
 
 water.Surface surface;

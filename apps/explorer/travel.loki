@@ -7,14 +7,16 @@
 
 import "loki:csg";
 import "loki:math";
+import "loki:app";
 import "sdl:g3d";
 import "sdl:textures";
 import "std:vec3";
 import "std:audio/sfx";
 import "std:3d/camera3d";
 import "std:3d/player3d";
-import "std:life/humanoid";
+import "std:3d/humanoid";
 import "std:life/humanoid_genes";
+import human_prefab "std:prefab/fauna/human";
 import "terrain";
 import "prefabs";
 
@@ -594,6 +596,32 @@ void two(g3d.Builder b, int s, float x0, float y0, float z0, float x1, float y1,
     b.quad(s * x3, y3, z3, s * x2, y2, z2, s * x1, y1, z1, s * x0, y0, z0);
 }
 
+humanoid_genes.Genome! figure_genome(string text, string source) {
+    human_prefab.Description d = try human_prefab.read(text, source);
+    if (d.genetics.system != "std:life/humanoid_genes")
+        return error(.Invalid, source + ": unsupported genetics system " + d.genetics.system);
+    return humanoid_genes.from_hex(d.genetics.genome) catch (e) {
+        return error("reading genome in " + source, e);
+    };
+}
+
+test "the traveller comes from Explorer's own asset" {
+    string path = "fauna/human/nomad.toml";
+    humanoid_genes.Genome g = try figure_genome(string(try app.assets.read(path)), path);
+    assert(humanoid_genes.to_hex(g) == "23A881FA36F6D9C2-02B0B8AB230741BE-694AA4A34B54C441");
+}
+
+test "the traveller rejects an unsupported genetics system" {
+    string text = "version = 1\n[genetics]\nsystem = 'other'\ngenome = 'x'\n[spec]\nname = 'x'\n";
+    bool failed = false;
+    figure_genome(text, "traveller.toml") catch (e) {
+        failed = true;
+        assert(str_find(e.story(), "traveller.toml") >= 0);
+        assert(str_find(e.story(), "other") >= 0);
+    };
+    assert(failed);
+}
+
 void! dress() {
     if (car_mesh == null) {
         car_mesh = make_car(); wheel_mesh = make_wheel(); boat_mesh = make_boat();
@@ -601,7 +629,9 @@ void! dress() {
         rubber = g3d.material(255, 255, 255) with { specular = 0.15, bare = 0.8 };
     }
     if (human != null) return;
-    human = humanoid_genes.build(humanoid_genes.preset(FIGURE), 1);
+    string path = "fauna/human/nomad.toml";
+    binary data = app.assets.read(path) catch (e) { return error("reading asset " + path, e); };
+    human = humanoid_genes.build(try figure_genome(string(data), path), 1);
     map[string]textures.Maps surfaces = {};
     for (humanoid.Part p : human.parts) {
         string key = humanoid.surface_key(p, human.spec);
@@ -614,8 +644,6 @@ void! dress() {
         wears.push(m);
     }
 }
-const string FIGURE = "nomad";
-
 // Where a thing of `size` stands, given its own x, y and z
 float[] frame_of(vec3.Vec3 at, vec3.Vec3 x, vec3.Vec3 y, vec3.Vec3 z, float size) {
     return [x.x * size, x.y * size, x.z * size, 0, y.x * size, y.y * size, y.z * size, 0, z.x * size, z.y * size, z.z * size, 0, at.x, at.y, at.z, 1];

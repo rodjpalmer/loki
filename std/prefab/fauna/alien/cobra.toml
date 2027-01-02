@@ -1,0 +1,43 @@
+version = 1
+[genetics]
+system = "std:life/alien_genes"
+genome = "1086B29400366594-016D16449EB54D33-9AD689DD43A454C3"
+
+[spec]
+name = "cobra"
+seed = 1
+lod = 0
+plan = "Serpent"
+height = 1.7
+bulk = 1.0
+limb_len = 0.0
+limb_thick = 0.0
+head_size = 0.0
+eyes = 2
+limbs = 0
+tentacles = 0
+horns = "None"
+horn_size = 0.0
+plating = 1
+glow = 0.35
+markings = 0.0
+
+[spec.skin]
+r = 0.2901960784313726
+g = 0.3215686274509804
+b = 0.3764705882352941
+
+[spec.accent]
+r = 0.7058823529411765
+g = 0.7450980392156863
+b = 0.47058823529411764
+
+[spec.glow_color]
+r = 0.6274509803921569
+g = 0.9411764705882353
+b = 0.7058823529411765
+
+[spec.eye_color]
+r = 0.9019607843137255
+g = 0.7843137254901961
+b = 0.27450980392156865

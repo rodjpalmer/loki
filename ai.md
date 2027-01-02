@@ -99,8 +99,8 @@ apps/critter/
 | the real world as files for a game | `apps/geofetch/` (`preview.loki` reads every layer); a game in them: `apps/explorer/country.loki`, `settle.loki`; its animals: `wildlife.loki` |
 | walk, drive, sail and fly in one game world, with solid houses, trees, roads and water | `apps/explorer/travel.loki` |
 | a random biome as a game world: chunks from a thread, trees as copies, animals in poses | `examples/3d/biome/biome.loki` (small); `apps/explorer/wilds.loki`, `growth.loki` |
-| 3D people: presets, random ones, a village | `examples/3d/humanoid/humanoid.loki` (small); `std/life/humanoid.loki`, `std/life/humanoid_genes.loki` |
-| 3D aliens: eleven body plans from genomes, a hive of them | `examples/3d/alien/alien.loki` (small); `std/life/alien.loki`, `std/life/alien_genes.loki` |
+| 3D people: TOML examples, random ones, a village | `examples/3d/humanoid/humanoid.loki` (small); `std/3d/humanoid.loki`, `std/life/humanoid_genes.loki` |
+| 3D aliens: eleven body plans from genomes, a hive of them | `examples/3d/alien/alien.loki`; `std/3d/alien.loki`, `std/life/alien_genes.loki` |
 | play or show `.mid` files | `apps/midi/` (`song.loki` reads one: channels, bars, lyrics; `midi.loki` window) |
 | windows with buttons and sliders | `examples/ui/widgets/ui_demo.loki` |
 | command-line tool | `examples/cli/term/cli.loki`, `examples/cli/words/` |

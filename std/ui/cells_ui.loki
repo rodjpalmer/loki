@@ -10,6 +10,7 @@
 // With something around it, draw a `View` by yourself: `view.show(grid)` in each frame, then
 // `view.draw(x, y)`, or `view.widget(ctx)` between the other widgets of loki:ui.
 
+import "std:art/color";
 import "loki:ui";
 import "std:ui/cells";
 import "std:art/font";
@@ -71,7 +72,7 @@ class View {
         if (texture == null) return r;
         float k = min(1.0, r.w / float(width()));
         ui.Rect at = ui.rect(r.x + (r.w - width() * k) / 2.0, r.y, width() * k, height() * k);
-        ctx.active_buf.draw_image(texture, at, ui.rgb(255, 255, 255));
+        ctx.active_buf.draw_image(texture, at, color.rgba(255, 255, 255));
         return at;
     }
     void free() { if (texture != null) free_texture(texture); texture = null; }

@@ -1,0 +1,99 @@
+import "loki:fs";
+import "loki:io";
+import "loki:json";
+import "std:3d/alien";
+import "std:life/alien_genes";
+import prefab "std:prefab/fauna/alien";
+
+string! text_of(string name) {
+    fs.File file = try (try fs.local("std/prefab/fauna/alien/" + name + ".toml")).open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+int checksum(string text) {
+    int h = 0;
+    for (int i = 0; i < text.len; i++) h = (h * 33 + int(text[i])) & 0xFFFFFFF;
+    return h;
+}
+
+test "TOML descriptions preserve the original alien specs" {
+    string[] names = ["grey", "watcher", "saurian", "beast", "spider", "crab", "cobra", "wyvern", "medusa", "ooze", "golem", "starfish", "treant"];
+    int[] original = [36349491, 146760656, 129570614, 157275700, 34323330, 194204944, 99913891, 256465046, 185107367, 67088926, 261907287, 154024950, 83904190];
+    for (int i, string name : names) {
+        prefab.Description d = try prefab.read(try text_of(name), name + ".toml");
+        assert(checksum(json.encode(d.spec)) == original[i], name);
+        assert(d.genetics.system == "std:life/alien_genes", name);
+        assert(alien_genes.to_hex(try alien_genes.from_hex(d.genetics.genome)) == d.genetics.genome, name);
+    }
+    alien.Spec s = try prefab.decode(try text_of("spider"), "spider.toml");
+    int[] triangles = [17752, 17240, 9764];
+    for (int lod : 0..3) {
+        s.seed = 9; s.lod = lod;
+        alien.Alien a = alien.build(s);
+        assert(a.total_triangles() == triangles[lod], string(lod));
+        a.free();
+    }
+}
+
+test "project descriptions build from caller-supplied data" {
+    string text = "version = 1\n[spec]\nname = 'project'\nplan = 'Grey'\nheight = 1.5\nglow = 0.0\n";
+    prefab.Description d = try prefab.read(text, "project.toml");
+    assert(d.genetics.system == "" && d.genetics.genome == "");
+    alien.Spec s = d.spec;
+    assert(s.name == "project" && s.plan == .Grey && s.glow == 0.0);
+    s.lod = 2;
+    alien.Alien a = alien.build(s);
+    assert(a.total_triangles() > 0);
+    a.free();
+}
+
+test "genetics is optional and its system is caller-selected" {
+    string spec = "\n[spec]\nname = 'project'\nplan = 'Grey'\n";
+    prefab.Description d = try prefab.read("version = 1\n[genetics]\nsystem = 'project:genes'\ngenome = 'custom'\n" + spec, "project.toml");
+    assert(d.genetics.system == "project:genes" && d.genetics.genome == "custom");
+    d = try prefab.read("version = 1\n[genetics]\nsystem = 'project:genes'\n" + spec, "project.toml");
+    assert(d.genetics.system == "project:genes" && d.genetics.genome == "");
+}
+
+test "invalid descriptions report the source and field" {
+    string[] bad = [
+        "version = 1\n[spec]\nname = 'x'\n", "spec.plan",
+        "version = 2\n[spec]\nname = 'x'\nplan = 'Grey'\n", "version",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Wrong'\n", "spec.plan",
+        "version = 1\n[spec]\nname = 'x'\nplan = 42\n", "spec.plan",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Grey'\nheight = -1\n", "spec.height",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Grey'\nglow = nan\n", "spec.glow",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Grey'\nheigth = 1\n", "heigth",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Grey'\n[spec.skin]\nred = 1\n", "spec.skin.red",
+        "version = 1\ngenome = 'abc'\n[spec]\nname = 'x'\nplan = 'Grey'\n", "genome",
+        "version = 1\ngenetics = 'custom'\n[spec]\nname = 'x'\nplan = 'Grey'\n", "genetics",
+        "version = 1\n[genetics]\ngenome = 'abc'\n[spec]\nname = 'x'\nplan = 'Grey'\n", "genetics.system",
+        "version = 1\n[genetics]\nsystem = ''\n[spec]\nname = 'x'\nplan = 'Grey'\n", "genetics.system",
+        "version = 1\n[genetics]\nsystem = 123\n[spec]\nname = 'x'\nplan = 'Grey'\n", "genetics.system",
+        "version = 1\n[genetics]\nsystem = 'custom'\ngenmoe = 'x'\n[spec]\nname = 'x'\nplan = 'Grey'\n", "genetics.genmoe",
+    ];
+    for (int i = 0; i < bad.len; i += 2) {
+        bool failed = false;
+        prefab.decode(bad[i], "broken.toml") catch (e) {
+            failed = true;
+            assert(str_find(e.story(), "broken.toml") >= 0, e.story());
+            assert(str_find(e.story(), bad[i + 1]) >= 0, e.story());
+        };
+        assert(failed, bad[i]);
+    }
+}
+
+test "TOML parse and type errors keep their instigator" {
+    for (string text : ["version = \n", "version = 1\n[spec]\nname = 'x'\nplan = 'Wrong'\n"]) {
+        bool failed = false;
+        prefab.decode(text, "broken.toml") catch (e) {
+            failed = true;
+            assert(e.message == "reading broken.toml");
+            assert(e.instigator != null && e.kind == e.instigator.kind);
+            assert(e.root() == e.instigator);
+        };
+        assert(failed);
+    }
+}
+

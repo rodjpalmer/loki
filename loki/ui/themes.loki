@@ -6,6 +6,8 @@
 //     tui.Theme in_terminal = tui.from_palette(p);
 //     ui.Theme in_window = ui_themes.from_palette(p);
 
+import "std:art/color";
+
 enum Kind { Modern, Classic, Contrast }
 enum Border { Single, Double, Rounded, Heavy }
 
@@ -40,39 +42,14 @@ struct Palette {
     bool dark() { return luminance(bg) < luminance(fg); }
 }
 
-struct Rgb { int r, g, b; }
-
-// 0 to 255 each, for functions that take three numbers
-Rgb rgb(int color) { return Rgb{ .r = (color >> 16) & 255, .g = (color >> 8) & 255, .b = color & 255 }; }
-
 // From a (0.0) to b (1.0)
-int mix(int a, int b, float t) {
-    Rgb x = rgb(a);
-    Rgb y = rgb(b);
-    float k = clamp(t, 0.0, 1.0);
-    int r = int(round(lerp(float(x.r), float(y.r), k)));
-    int g = int(round(lerp(float(x.g), float(y.g), k)));
-    int c = int(round(lerp(float(x.b), float(y.b), k)));
-    return (r << 16) | (g << 8) | c;
-}
-
-float _light(int part) {
-    float x = float(part) / 255.0;
-    return x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4);
-}
+int mix(int a, int b, float t) { return color.mix(a, b, t); }
 
 // How bright a colour is to the eye: 0.0 black, 1.0 white
-float luminance(int color) {
-    Rgb c = rgb(color);
-    return 0.2126 * _light(c.r) + 0.7152 * _light(c.g) + 0.0722 * _light(c.b);
-}
+float luminance(int c) { return color.luminance(c); }
 
 // How well one can be read on the other: 1.0 not at all, 4.5 well, 21.0 black on white
-float contrast(int a, int b) {
-    float x = luminance(a);
-    float y = luminance(b);
-    return (max(x, y) + 0.05) / (min(x, y) + 0.05);
-}
+float contrast(int a, int b) { return color.contrast(a, b); }
 
 // Black or white, whichever can be read on this colour
 int text_on(int color) { return contrast(color, 0xFFFFFF) >= contrast(color, 0x000000) ? 0xFFFFFF : 0x000000; }
