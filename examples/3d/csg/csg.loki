@@ -73,15 +73,15 @@ g3d.Model parts_to_model(csg.MeshData[] parts) {
 csg.Solid build_monument() {
     csg.Solid core = csg.box(1.5, 1.5, 1.5, "steel")
         |> csg.difference(csg.sphere(0.95, 18, "brass"))
-        |> csg.union(csg.cylinder(0.32, 2.2, 20, "brass"))
-        |> csg.union(csg.cylinder(0.32, 2.2, 20, "brass") |> csg.rotate(90, 0, 0))
-        |> csg.union(csg.cylinder(0.32, 2.2, 20, "brass") |> csg.rotate(0, 0, 90));
+        |> csg.shape_union(csg.cylinder(0.32, 2.2, 20, "brass"))
+        |> csg.shape_union(csg.cylinder(0.32, 2.2, 20, "brass") |> csg.rotate(90, 0, 0))
+        |> csg.shape_union(csg.cylinder(0.32, 2.2, 20, "brass") |> csg.rotate(0, 0, 90));
 
     float[] hex = csg.circle(0.55, 6);
     csg.Solid spire = csg.linear_extrude(hex, 1.4, 90.0, 0.35, 12, "spire")
         |> csg.translate(0, 1.45, 0);
 
-    return csg.union(core, spire) |> csg.box_uv(1.0);
+    return csg.shape_union(core, spire) |> csg.box_uv(1.0);
 }
 
 // How the hero moves. The numbers of std:3d/player3d are for wide open places; this is a room.

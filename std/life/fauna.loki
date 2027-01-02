@@ -520,7 +520,7 @@ Part make_antlers_part(int bone, float hs, Spec spec) {
             csg.sphere(hs * 0.04, seg) |> csg.translate(sx * hs * 0.78, hs * 1.15, hs * 0.12),
             csg.sphere(hs * 0.022, seg) |> csg.translate(sx * hs * 1.18, hs * 1.44, -hs * 0.18)
         ]);
-        csg.Solid full = csg.union_all([stem, tine1, tine2]) |> csg.paint("antler", r, g, b, 255);
+        csg.Solid full = csg.shape_union_all([stem, tine1, tine2]) |> csg.paint("antler", r, g, b, 255);
         csg.free_solid(stem); csg.free_solid(tine1); csg.free_solid(tine2);
         mb.add_csg_solid(full);
     }

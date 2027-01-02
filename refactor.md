@@ -49,7 +49,7 @@ The General MIDI instruments, UI themes and camera shots are outside the initial
 
 ## First implementation: nature independent of biome
 
-Done: `std:earth/nature` returns observations, and Explorer's `nature_biome` adapter makes its own `biome.Site`. `nature.site` is now fallible and `nature.kit` was removed. The independent nature tests passed in both VM modes and with `loki-tp` (11/11). The existing CSG `union` keyword conflict blocks the normal runner from loading biome; adapter tests passed in both VM modes (16/16) and Explorer checks passed using a session-only compatibility build, not a repository fix.
+Done: `std:earth/nature` returns observations, and Explorer's `nature_biome` adapter makes its own `biome.Site`. `nature.site` is now fallible and `nature.kit` was removed. The independent nature tests passed in both VM modes and with `loki-tp` (11/11). The CSG API now uses `shape_union` and `shape_union_all`, removing the reserved `union` name collision; rerun the normal Explorer adapter and biome suite.
 
 Before this step, [`nature.loki`](std/earth/nature.loki) constructed a `biome.Site`, exposed `kit`, and used `flora_genes.preset_for` and `fauna.preset_for` while reading observations. The latter could discard observations that had no matching builtin and replaced animal identities with prefab names. That was inappropriate for a source of facts.
 
@@ -100,7 +100,7 @@ Decide the exact module names and signatures in the pilot. `.pfb` here means a p
 The user wants a separate investigation of the existing textures implementation before its prefab refactor. This is a sidetrack, not approval to begin that migration. The next planned implementation slice remains the shooter unless reprioritized.
 
 1. **Inventory and boundaries**: completed above; recheck each area before implementation.
-2. **Nature**: completed as above; rerun the adapter and Explorer tests with the normal runner when the existing CSG keyword conflict is resolved.
+2. **Nature**: completed as above; rerun the adapter and Explorer tests with the normal runner now that the CSG reserved-name conflict is resolved.
 3. **Shooter vertical slice**: separate simulation, optional weapon/model content and demo policy; prove builtin, file and custom-code paths.
 4. **Texture pilot**: migrate a representative small group, including an animated recipe and a parameterized one. Judge the format, conversion, packaging and custom-only workflow before migrating the rest.
 5. **Other families**: migrate incrementally in dependency order. Keep genuine generator templates in the system or provide them explicitly; do not replace formulas with frozen defaults. Revisit biome only after its consumers are separated.

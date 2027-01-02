@@ -63,7 +63,7 @@ test "3D convex hull, intersection, mirror, linear_extrude (concave + twisted), 
 }
 
 test "OBJ and binary STL export produce valid files" {
-    csg.Solid s = csg.cube(2.0, "stone") |> csg.union(csg.sphere(1.2, 10, "gold"));
+    csg.Solid s = csg.cube(2.0, "stone") |> csg.shape_union(csg.sphere(1.2, 10, "gold"));
     csg.MeshData flat = csg.to_mesh_data(s);
     assert(flat.triangle_count > 20, "expected > 20 triangles");
 

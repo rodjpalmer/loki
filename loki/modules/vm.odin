@@ -293,6 +293,7 @@ STD_FOLDERS := [?]Std_Folder{
 	{"game/",  #load_directory("../../std/game")},
 	{"earth/", #load_directory("../../std/earth")},
 	{"ui/",    #load_directory("../../std/ui")},
+	{"otel/",  #load_directory("../../std/otel")},
 }
 
 add_std :: proc(vm: ^loki.VM) {

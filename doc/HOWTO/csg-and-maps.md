@@ -19,7 +19,7 @@ void! main() {
     ]);
 
     csg.Solid part = flange
-        |> csg.union(csg.cylinder(0.95, 1.8, 24, "brass") |> csg.translate(0, 0.9, 0))
+        |> csg.shape_union(csg.cylinder(0.95, 1.8, 24, "brass") |> csg.translate(0, 0.9, 0))
         |> csg.difference(csg.cylinder(0.55, 2.6, 24, "brass") |> csg.translate(0, 0.9, 0))
         |> csg.difference(csg.cylinder(0.24, 1.0, 14, "steel") |> csg.translate(-1.6, 0, 0))
         |> csg.difference(csg.cylinder(0.24, 1.0, 14, "steel") |> csg.translate( 1.6, 0, 0));

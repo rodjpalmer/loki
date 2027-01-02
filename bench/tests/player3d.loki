@@ -12,7 +12,7 @@ csg.Solid yard;
 // A floor at 0, a wall at z = -10, ledges, a roof to crouch under, stairs, a long wall for running
 player3d.World place() {
     if (yard == null) {
-        yard = csg.union_all([
+        yard = csg.shape_union_all([
             csg.box(120, 1, 120) |> csg.translate(0, -0.5, 0),
             csg.box(8, 6, 1) |> csg.translate(0, 3, -10.5),             // a wall
             csg.box(6, 2, 6) |> csg.translate(20, 1, -10),              // a ledge, 2 high
@@ -216,8 +216,8 @@ test "stairs, up and down" {
 }
 
 test "stairs that stand on the game's own land, at any speed" {
-    csg.Solid s = csg.union(csg.box(4, 0.4, 2) |> csg.translate(0, 0.2, -4), csg.box(4, 0.8, 4) |> csg.translate(0, 0.4, -7));
-    s = csg.union(s, csg.box(4, 1.4, 4) |> csg.translate(10, 0.7, -5));
+    csg.Solid s = csg.shape_union(csg.box(4, 0.4, 2) |> csg.translate(0, 0.2, -4), csg.box(4, 0.8, 4) |> csg.translate(0, 0.4, -7));
+    s = csg.shape_union(s, csg.box(4, 1.4, 4) |> csg.translate(10, 0.7, -5));
     player3d.World w = player3d.on_solid(s);
     player3d.Mover solid = w.move;
     w.move = (p, v, radius, height, dt, step) => {
@@ -367,7 +367,7 @@ test "ladders" {
 
 player3d.Walker swimmer(player3d.Walking can, float y = -4) {
     // a pool from the surface at 0 down to -8, with a shore at z < -10
-    csg.Solid pool = csg.union_all([csg.box(60, 1, 60) |> csg.translate(0, -8.5, 0), csg.box(60, 10, 10) |> csg.translate(0, -4.8, -15)]);
+    csg.Solid pool = csg.shape_union_all([csg.box(60, 1, 60) |> csg.translate(0, -8.5, 0), csg.box(60, 10, 10) |> csg.translate(0, -4.8, -15)]);
     player3d.World w = player3d.on_solid(pool);
     w.water = p => p.z > -10 ? 0.0 : player3d.NOWHERE;
     return player3d.walker(can, w, vec3.of(0, y, 0));

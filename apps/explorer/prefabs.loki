@@ -96,7 +96,7 @@ csg.Solid turn(csg.Solid s, float pitch, float yaw, float roll) {
 }
 
 csg.Solid add(csg.Solid a, csg.Solid b) {
-    csg.Solid out = csg.union(a, b);
+    csg.Solid out = csg.shape_union(a, b);
     csg.free_solid(a); csg.free_solid(b);
     return out;
 }

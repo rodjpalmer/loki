@@ -1,4 +1,4 @@
-// loki/csg/module.odin:
+ÿþ// loki/csg/module.odin:
 // Loki module `import "loki:csg";` exposing:
 // - OpenSCAD-inspired CSG modeling (primitives, 2D->3D extrude/revolve, pipeable
 //   transforms, f64 BSP booleans, 3D convex hull)

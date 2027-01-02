@@ -62,7 +62,7 @@ bool! init() {
     // four walls with a gate, and pillars
     yard = csg.box(16, 3, 16) |> csg.difference(csg.box(15, 4, 15)) |> csg.difference(csg.box(3, 4, 4) |> csg.translate(0, 0, -8));
     for (int i = 0; i < 4; i++) {
-        yard = csg.union(yard, csg.box(1.2, 3, 1.2) |> csg.translate(i % 2 == 0 ? -3.5 : 3.5, 0, i < 2 ? -3.0 : 3.0));
+        yard = csg.shape_union(yard, csg.box(1.2, 3, 1.2) |> csg.translate(i % 2 == 0 ? -3.5 : 3.5, 0, i < 2 ? -3.0 : 3.0));
     }
     yard = csg.translate(yard, 0, 1.5, 0);
     csg.MeshData[] parts = csg.to_parts(yard);

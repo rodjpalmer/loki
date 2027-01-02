@@ -51,7 +51,7 @@ csg.Solid factory() {
     csg.Solid s = csg.box(12, 8, 9, "wall") |> csg.translate(0, 4, 0);
     s = csg.difference(s, csg.box(11, 8, 8, "wall") |> csg.translate(0, 4.6, 0));
     for (int i = 0; i < 4; i++) s = csg.difference(s, csg.box(1.6, 2.4, 12, "trim") |> csg.translate(-4.2 + float(i) * 2.8, 4, 0));
-    s = csg.union(s, csg.frustum(1.2, 0.8, 16, 14, "pipe") |> csg.translate(4, 8, 2));
+    s = csg.shape_union(s, csg.frustum(1.2, 0.8, 16, 14, "pipe") |> csg.translate(4, 8, 2));
     s = csg.difference(s, csg.cylinder(0.6, 20, 14, "pipe") |> csg.translate(4, 10, 2));
     return csg.difference(s, csg.cylinder(1.8, 6, 16, "trim") |> csg.rotate(90, 0, 0) |> csg.translate(0, 1, 4));
 }
@@ -70,19 +70,19 @@ test "primitives are closed and have the right volume" {
 test "two boxes that overlap" {
     csg.Solid a = csg.cube(2);
     csg.Solid b = at(csg.cube(2), 1, 1, 1);
-    assert(about(volume(csg.union(a, b)), 15) && about(volume(csg.difference(a, b)), 7) && about(volume(csg.intersection(a, b)), 1));
-    for (csg.Solid s : [csg.union(a, b), csg.difference(a, b), csg.intersection(a, b)]) assert(open_edges(s) == 0, format("{} open edges", open_edges(s)));
+    assert(about(volume(csg.shape_union(a, b)), 15) && about(volume(csg.difference(a, b)), 7) && about(volume(csg.intersection(a, b)), 1));
+    for (csg.Solid s : [csg.shape_union(a, b), csg.difference(a, b), csg.intersection(a, b)]) assert(open_edges(s) == 0, format("{} open edges", open_edges(s)));
     assert(triangles(csg.intersection(a, b)) == 12, "a box again");
 }
 test "solids that only touch" {
     csg.Solid a = csg.cube(2);
     csg.Solid beside = at(csg.cube(2), 2, 0, 0);
-    assert(triangles(csg.union(a, beside)) == 20, "the texture of the second starts anew, so its sides stay apart");
-    csg.Solid both = csg.union(a, csg.box_uv(beside));
+    assert(triangles(csg.shape_union(a, beside)) == 20, "the texture of the second starts anew, so its sides stay apart");
+    csg.Solid both = csg.shape_union(a, csg.box_uv(beside));
     assert(about(volume(both), 16) && open_edges(both) == 0);
     assert(triangles(both) == 12, format("one long box: {} triangles", triangles(both)));
     assert(about(volume(csg.difference(a, beside)), 8) && about(volume(csg.intersection(a, beside)), 0));
-    assert(about(volume(csg.union(a, a)), 8) && triangles(csg.union(a, a)) == 12, "with itself");
+    assert(about(volume(csg.shape_union(a, a)), 8) && triangles(csg.shape_union(a, a)) == 12, "with itself");
     assert(about(volume(csg.difference(a, a)), 0) && about(volume(csg.intersection(a, a)), 8));
     csg.Solid flush = csg.difference(a, at(csg.box(1, 1, 2), 0, 0.5, 0));       // a groove, level with the top
     assert(about(volume(flush), 6) && open_edges(flush) == 0);
@@ -90,11 +90,11 @@ test "solids that only touch" {
 test "one inside another, and nothing at all" {
     csg.Solid a = csg.cube(4);
     csg.Solid b = csg.cube(2);
-    assert(about(volume(csg.union(a, b)), 64) && triangles(csg.union(a, b)) == 12);
+    assert(about(volume(csg.shape_union(a, b)), 64) && triangles(csg.shape_union(a, b)) == 12);
     assert(about(volume(csg.difference(a, b)), 56) && triangles(csg.difference(a, b)) == 24, "a hollow box");
     assert(about(volume(csg.intersection(a, b)), 8) && csg.difference(b, a).polygons == 0);
     csg.Solid far = at(b, 20, 0, 0);
-    assert(about(volume(csg.union(b, far)), 16) && csg.intersection(b, far).polygons == 0 && about(volume(csg.difference(b, far)), 8));
+    assert(about(volume(csg.shape_union(b, far)), 16) && csg.intersection(b, far).polygons == 0 && about(volume(csg.difference(b, far)), 8));
 }
 test "round solids with many faces" {
     csg.Solid ball = csg.sphere(1, 28);
@@ -102,11 +102,11 @@ test "round solids with many faces" {
     csg.Solid block = csg.cube(4);
     csg.Solid hole = csg.difference(block, ball);
     assert(about(volume(hole), 64 - v), format("{} and not {}", volume(hole), 64 - v));
-    assert(about(volume(csg.intersection(block, ball)), v) && about(volume(csg.union(block, ball)), 64));
+    assert(about(volume(csg.intersection(block, ball)), v) && about(volume(csg.shape_union(block, ball)), 64));
     csg.Solid half = csg.difference(ball, at(csg.cube(4), 0, 2, 0));
     assert(about(volume(half), v / 2) && open_edges(half) == 0, format("{} of {}, {} open edges", volume(half), v, open_edges(half)));
     csg.Solid lens = csg.intersection(ball, at(ball, 0.9, 0.2, 0.1));
-    float sum = volume(csg.union(ball, at(ball, 0.9, 0.2, 0.1))) + volume(lens);
+    float sum = volume(csg.shape_union(ball, at(ball, 0.9, 0.2, 0.1))) + volume(lens);
     assert(about(sum, 2 * v), format("{} and not {}", sum, 2 * v));
 }
 test "a building: many cuts, few triangles, no cracks" {
@@ -135,7 +135,7 @@ test "materials, colours and textures stay where they were" {
         if (red && abs(m.vertices[i + 4]) < 0.5) assert(abs(m.vertices[i + 7] - y) < 0.001, "the texture moved");
     }
     // two materials side by side are not made one
-    csg.Solid two = csg.union(csg.cube(2, "a"), at(csg.cube(2, "b"), 2, 0, 0));
+    csg.Solid two = csg.shape_union(csg.cube(2, "a"), at(csg.cube(2, "b"), 2, 0, 0));
     assert(csg.to_parts(two).len == 2 && about(volume(two), 16) && open_edges(two) == 0);
 }
 test "simplify joins what is flat" {
@@ -190,7 +190,7 @@ test "a ball is pushed out the shortest way" {
 }
 test "walking" {
     csg.Solid room = csg.difference(csg.box(20, 6, 20), at(csg.box(18, 6, 18), 0, 1, 0))         // the floor is at -2
-        |> csg.union(at(csg.box(2, 0.4, 18), 4, -1.8, 0));                                       // and a step at x 3
+        |> csg.shape_union(at(csg.box(2, 0.4, 18), 4, -1.8, 0));                                       // and a step at x 3
     csg.Slide p = csg.Slide{.x = 0, .y = -1, .z = 0, .vx = 4, .vy = 0};
     float high = -9;
     for (int i = 0; i < 240; i++) {

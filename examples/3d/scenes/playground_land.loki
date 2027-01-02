@@ -64,15 +64,15 @@ csg.Solid block(float x, float y, float z, float w, float h, float d) { return c
 
 void build() {
     csg.Solid s = block(14, 0, -14, 6, 2.4, 6);                                     // stairs up to a platform
-    for (int i = 0; i < 5; i++) s = csg.union(s, block(14, 0, -10.6 + i * 0.8, 6, 2.0 - i * 0.4, 0.8));
-    s = csg.union(s, block(14, 0, -19.5, 6, 4.4, 5));                               // a ledge to climb from there
-    s = csg.union(s, block(0, 0, -16, 6, 1, 3));                                    // one to jump on
-    s = csg.union(s, block(0, 0, -20.5, 6, 2, 6));                                  // and one to climb
-    s = csg.union(s, block(-9, 0, -14, 0.6, 7, 12));                                // two walls
-    s = csg.union(s, block(-5.5, 0, -14, 0.6, 7, 12));
-    s = csg.union(s, block(16, 0, 6, 5, 2.5, 5) |> csg.difference(block(16, -0.1, 6, 3, 1.3, 6)));      // a low gate
-    s = csg.union(s, block(4, 0, 22, 4, 8, 4));                                     // a tower with a ladder
-    s = csg.union(s, block(LAKE.x, -6, LAKE.z - 8, 3, 6, 10));                      // a jetty to dive from
+    for (int i = 0; i < 5; i++) s = csg.shape_union(s, block(14, 0, -10.6 + i * 0.8, 6, 2.0 - i * 0.4, 0.8));
+    s = csg.shape_union(s, block(14, 0, -19.5, 6, 4.4, 5));                               // a ledge to climb from there
+    s = csg.shape_union(s, block(0, 0, -16, 6, 1, 3));                                    // one to jump on
+    s = csg.shape_union(s, block(0, 0, -20.5, 6, 2, 6));                                  // and one to climb
+    s = csg.shape_union(s, block(-9, 0, -14, 0.6, 7, 12));                                // two walls
+    s = csg.shape_union(s, block(-5.5, 0, -14, 0.6, 7, 12));
+    s = csg.shape_union(s, block(16, 0, 6, 5, 2.5, 5) |> csg.difference(block(16, -0.1, 6, 3, 1.3, 6)));      // a low gate
+    s = csg.shape_union(s, block(4, 0, 22, 4, 8, 4));                                     // a tower with a ladder
+    s = csg.shape_union(s, block(LAKE.x, -6, LAKE.z - 8, 3, 6, 10));                      // a jetty to dive from
     things = s;
 }
 bool on_ladder(vec3.Vec3 p) { return abs(p.x - 4) < 0.6 && p.z > 19 && p.z < 20.2 && p.y < 8.1; }

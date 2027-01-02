@@ -577,7 +577,7 @@ void section(Mason m, Body b, int first, int last, string material, int colour) 
         csg.Solid[] holes = [];
         for (int side = 0; side < 4; side++) for (int f = first; f < last; f++) holes = openings(m, b, side, f, w, d, holes);
         if (holes.len > 0) {
-            csg.Solid h = csg.union_all(holes);
+            csg.Solid h = csg.shape_union_all(holes);
             for (csg.Solid one : holes) csg.free_solid(one);
             s = cut(s, h);
         }
@@ -1069,7 +1069,7 @@ void workshop(Mason m, float w, float d) {
         for (int i = 0; i < 4; i++) {
             float a = 25.0 + i * 90.0;
             float reach = h * 0.72;
-            csg.Solid arm = csg.union(put(csg.box(0.12, reach, 0.12, "trim"), 0, reach * 0.5, 0), put(csg.box(0.9, reach * 0.78, 0.05, "trim"), 0.45, reach * 0.56, 0));
+            csg.Solid arm = csg.shape_union(put(csg.box(0.12, reach, 0.12, "trim"), 0, reach * 0.5, 0), put(csg.box(0.9, reach * 0.78, 0.05, "trim"), 0.45, reach * 0.56, 0));
             m.keep(put(turn(arm, 0, 0, a), 0, h - 0.4, z), "trim", color.mix(m.trim, 0xF0E8D8, 0.5));
         }
         return;

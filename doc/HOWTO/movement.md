@@ -23,7 +23,7 @@ camera3d.Rig rig = camera3d.rig();
 bool! init() {
     try window_open_3d("Walk", 960, 600);
     view = try gpu.window_target(4);
-    csg.Solid level = csg.box(30, 1, 30) |> csg.translate(0, -0.5, 0) |> csg.union(csg.box(4, 1.5, 4) |> csg.translate(0, 0.75, -8));
+    csg.Solid level = csg.box(30, 1, 30) |> csg.translate(0, -0.5, 0) |> csg.shape_union(csg.box(4, 1.5, 4) |> csg.translate(0, 0.75, -8));
     csg.MeshData mesh = csg.to_parts(level)[0];
     room = g3d.mesh(mesh.vertices, mesh.indices);
     hero = player3d.walker(player3d.first_person(), player3d.on_solid(level), vec3.of(0, 0, 5));

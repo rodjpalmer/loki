@@ -49,11 +49,11 @@ Right-handed Y-up coordinates (matching `sdl:g3d`), angles in degrees. All trans
 | `Solid mirror(Solid s, float nx, float ny, float nz)` | Mirrors across plane through origin (flips winding to stay outward) |
 | `Solid paint(Solid s, string material, int r = 255, int g = 255, int b = 255, int a = 255)` | Tags material name and vertex color tint |
 | `Solid box_uv(Solid s, float scale = 1.0)` | Recomputes planar/box UVs across all faces |
-| `Solid union(Solid a, Solid b)` | Boolean union `A ∪ B` |
+| `Solid shape_union(Solid a, Solid b)` | Boolean union `A ∪ B` |
 | `Solid difference(Solid a, Solid b)` | Boolean subtraction `A \ B` |
 | `Solid intersection(Solid a, Solid b)` | Boolean intersection `A ∩ B` |
 | `Solid simplify(Solid s)` | The same shape in fewer polygons: joins neighbours that lie in one plane and have the same material, colour and texture mapping. The booleans, `hull` and the ends of `linear_extrude` do it by themselves; use it on a `polyhedron` or a solid from a map |
-| `Solid union_all(Solid[] solids)` | Merges an array of solids |
+| `Solid shape_union_all(Solid[] solids)` | Merges an array of solids |
 | `Solid hull(Solid[] solids)` | Exact 3D convex hull wrapping all input solids |
 | `void free_solid(Solid s)` | Releases a solid handle |
 
