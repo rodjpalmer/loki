@@ -14,7 +14,7 @@ See also: [Core (`std:*`)](core.md), [Life (`std:life/*`)](life.md), [Art (`std:
 | [`std:earth/places`](#stdearthplaces) | finds places by their names |
 | [`std:earth/slippy`](#stdearthslippy) | a map of the world to drag and zoom, with pins and tracks |
 | [`std:earth/region`](../media/regions.md) | pieces of the real world for games, from files that `apps/geofetch` makes |
-| [`std:earth/nature`](#stdearthnature) | what grows and lives in such a piece, as a biome |
+| [`std:earth/nature`](#stdearthnature) | observations of climate, ground, plants and animals in a region |
 
 ## `std:earth/geo`
 
@@ -118,19 +118,20 @@ A [bundle](../runtime/fenrir.md) has to ask for the hosts in its `meta.toml`, fo
 
 ## `std:earth/nature`
 
-What grows and lives in a region of [`std:earth/region`](../media/regions.md), as a biome of [`std:life/biome`](life.md#stdlifebiome). Needs no window and no network.
+Observations from a region of [`std:earth/region`](../media/regions.md). Needs no window, network, biome or builtin models.
 
 ```c
 region.Region r = try region.open("zugspitze");
-biome.Kit k = nature.kit(r);
-for (biome.Plant p : k.trees) print(p.name, p.tall);        // Picea abies 27, Fagus sylvatica 25...
-biome.Kit like = biome.kit(biome.genome_at(nature.site(r)));     // an invented land with this climate, to walk in
+nature.Site s = try nature.site(r);
+for (nature.Observation p : s.plants) print(p.latin, p.genus, p.family, p.seen);
 ```
 
 | Signature | Notes |
 |---|---|
-| `biome.Kit kit(region.Region r)` | climate, trees and shrubs by their species, animals, weather. The land of the kit is invented: that of the region comes from the region |
-| `biome.Site site(region.Region r)` | what the kit follows from, to change something first |
+| `Site! site(region.Region r)` | observations from the region; returns an error if a listed chunk or its layer cannot be read |
+| `Site` | `name`, `latitude`, `longitude`; `altitude`, `relief`; ground shares `water`, `woods`, `fields`, `towns`; `sea`; flags `has_heights`, `has_cover`, `has_water`, `has_species`, `has_animals`; `Climate[] climates`; `Observation[] plants`, `animals` |
+| `Observation` | source `chunk`, `kind`, `latin`, `genus`, `family`, `seen`; missing `seen` is NaN |
+| `Climate` | source `chunk` and `warm`, `rain`, `wind`, `cloud` arrays; missing values are NaN |
 | `LAYERS` | the layers it reads besides `heights`, `cover` and `water`, for `r.credits()`: `climate`, `species`, `animals` |
 
-Heights and land cover come from the chunk where the region starts, the other layers from all chunks. What a region doesn't have is guessed from latitude, height and climate, so it works with a simple region too; `--layer species=gbif` of `apps/geofetch` adds the real species. It takes about 0.3 s for 24 chunks.
+Heights and land cover come from the starting chunk, or the first if it is absent. Other observations come from all chunks, in the region's chunk and row order; repeated and unrecognized species are retained. Empty arrays and the flags distinguish missing layers from observations. Nothing is guessed or mapped to a model. `--layer species=gbif` of `apps/geofetch` adds species observations. Explorer's `nature_biome` adapter makes its own model choices and climate estimates.

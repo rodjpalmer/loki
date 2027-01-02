@@ -373,7 +373,7 @@ for (biome.Spot s : k.trees_in(cx, cz)) plant(k.trees[s.species].genome, s.x, s.
 
 `float[] places(spots, species, look)` makes the numbers for `g3d.copies`. `Land land(height, x, z, size, cells, tile, share, lift)` is a mesh of any land.
 
-**Real places:** a `Site` says what is known of a place on Earth. [`std:earth/nature`](earth.md#stdearthnature) fills one in from a region; by hand:
+**Real places:** a `Site` is the biome's interpretation of a place on Earth. [`std:earth/nature`](earth.md#stdearthnature) supplies independent region observations; Explorer's `nature_biome` adapter turns them into a biome site. One can also be made by hand:
 
 ```c
 biome.Site s = biome.Site{ .name = "Lapland", .latitude = 68, .altitude = 300, .relief = 300, .woods = 0.4, .water = 0.05 };

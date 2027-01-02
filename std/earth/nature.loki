@@ -1,64 +1,90 @@
-// std:earth/nature - what grows and lives in a real place. It reads a region of std:earth/region, as apps/geofetch
-// makes them, and gives a biome of std:life/biome: the climate, the trees by their species, the animals that people
-// have seen. What a region has no layer for is guessed from its latitude and its height. It needs no window.
+// std:earth/nature - observations of a real place, from a region of std:earth/region.
+// It needs no window or network and does not choose models or invent missing observations.
 //
 //     region.Region r = try region.open("zugspitze");
-//     biome.Kit k = nature.kit(r);                    // k.trees, k.animals, k.weather...
-//     biome.Genome g = biome.genome_at(nature.site(r));       // a world like it, to walk in anywhere
+//     nature.Site s = try nature.site(r);
+//     for (nature.Observation p : s.plants) print(p.latin, p.family, p.seen);
 
 import "std:earth/region";
-import "std:life/biome";
-import "std:life/fauna";
-import "std:life/flora_genes";
 import "std:strings";
 
-const string[] LAYERS = ["climate", "species", "animals"];      // of a region that say more, for its credits
+const string[] LAYERS = ["climate", "species", "animals"];
 
-biome.Kit kit(region.Region r) { return biome.kit_at(site(r)); }
+struct Observation {
+    region.Key chunk;
+    string kind, latin, genus, family;
+    float seen;                         // NaN if not recorded
+}
 
-// Heights and ground come from the chunk where the region starts, the rest from all of them
-biome.Site site(region.Region r) {
-    biome.Site s = biome.Site{ .name = r.name, .latitude = r.start.lat, .warm = [], .rain = [], .plants = [], .animals = [] };
-    region.Chunk home = r.chunk(region.key_of(r.start));
-    if (home == null && r.plan.chunks.len > 0) home = chunk_of(r, r.plan.chunks[0]);
-    if (home != null) {
-        ground(s, home);
-        r.forget(home.key);
-    }
-    map[string]float plants = {};
-    map[string]float animals = {};
+class Climate {
+    region.Key chunk;
+    float[] warm, rain, wind, cloud;    // one value per row; NaN if not recorded
+}
+
+class Site {
+    string name;
+    float latitude, longitude;
+    bool has_heights, has_cover, has_water;
+    float altitude, relief;             // mean and range of heights in the starting chunk, metres
+    float water, woods, fields, towns;  // shares of its cover, 0 to 1
+    bool sea;
+    bool has_species, has_animals;
+    Climate[] climates;
+    Observation[] plants, animals;      // rows in region chunk order, including repeated observations
+}
+
+region.Key! key(string name) {
+    string[] p = strings.split(name, "_");
+    if (p.len != 2) return error(.Invalid, "region.toml: a chunk should be like 474_109");
+    return region.Key{try parse_int(p[0]), try parse_int(p[1])};
+}
+
+// Heights and ground come from the starting chunk (or the first); other observations come from all chunks.
+Site! site(region.Region r) {
+    Site s = Site{ .name = r.name, .latitude = r.start.lat, .longitude = r.start.lon,
+                   .climates = [], .plants = [], .animals = [] };
+    region.Key home = region.key_of(r.start);
+    bool has_home = false;
+    for (string name : r.plan.chunks) if (try key(name) == home) has_home = true;
+    if (!has_home && r.plan.chunks.len > 0) home = try key(r.plan.chunks[0]);
     for (string name : r.plan.chunks) {
-        region.Chunk c = chunk_of(r, name);
-        if (c == null) continue;
-        if (c.has("climate") && s.warm.len == 0) climate(s, c);
-        if (c.has("species")) count(plants, c.things("species") catch null, true);
-        if (c.has("animals")) count(animals, c.things("animals") catch null, false);
-        r.forget(c.key);
+        region.Key k = try key(name);
+        string file = region.file_name(k);
+        region.Chunk c = r.loaded.has(file) ? r.loaded[file] : null;
+        if (c == null) c = try region.read(try r.reader(file));
+        if (k == home) try ground(s, c);
+        if (c.has("climate")) s.climates.push(try climate(c));
+        if (c.has("species")) {
+            s.has_species = true;
+            s.plants = observe(s.plants, try c.things("species"), k);
+        }
+        if (c.has("animals")) {
+            s.has_animals = true;
+            s.animals = observe(s.animals, try c.things("animals"), k);
+        }
     }
-    s.plants = most(plants);
-    s.animals = most(animals);
     return s;
 }
 
-region.Chunk chunk_of(region.Region r, string name) {
-    string[] p = strings.split(name, "_");
-    return p.len != 2 ? null : r.chunk(region.Key{parse_int(p[0]) catch 0, parse_int(p[1]) catch 0});
-}
-
-void ground(biome.Site s, region.Chunk c) {
-    region.Grid h = c.grid("heights") catch null;
-    if (h != null && h.values.len > 0) {
-        float sum = 0.0;
-        for (f32 v : h.values) sum += float(v);
-        s.altitude = max(sum / h.values.len, 0.0);
-        s.relief = h.high - h.low;
+void! ground(Site s, region.Chunk c) {
+    if (c.has("heights")) {
+        region.Grid h = try c.grid("heights");
+        if (h.values.len > 0) {
+            float sum = 0.0;
+            for (f32 v : h.values) sum += float(v);
+            s.has_heights = true;
+            s.altitude = sum / h.values.len;
+            s.relief = h.high - h.low;
+        }
     }
     if (c.has("water")) {
-        region.Things t = c.things("water") catch null;
-        if (t != null) for (int i = 0; i < t.count; i++) if (t.kind(i) == "sea") s.sea = true;
+        s.has_water = true;
+        region.Things t = try c.things("water");
+        for (int i = 0; i < t.count; i++) if (t.kind(i) == "sea") s.sea = true;
     }
-    region.Things t = c.has("cover") ? c.things("cover") catch null : null;
-    if (t == null) return;
+    if (!c.has("cover")) return;
+    s.has_cover = true;
+    region.Things t = try c.things("cover");
     const int N = 48;
     f32[] cells = region.painted(t, N, N).values;
     float one = 1.0 / float(N * N);
@@ -70,49 +96,22 @@ void ground(biome.Site s, region.Chunk c) {
     }
 }
 
-void climate(biome.Site s, region.Chunk c) {
-    region.Things t = c.things("climate") catch return;
-    if (t.count != 12) return;
-    float[] wind = [];
-    float[] cloud = [];
-    for (int m = 0; m < 12; m++) {
-        s.warm.push(t.number(m, "warm"));
-        s.rain.push(t.number(m, "rain"));
-        wind.push(t.number(m, "wind"));
-        cloud.push(t.number(m, "cloud"));
-    }
-    for (int m = 0; m < 12; m++) if (s.warm[m] != s.warm[m] || s.rain[m] != s.rain[m]) { s.warm = []; s.rain = []; return; }
-    s.wind = biome.average(wind);
-    s.cloud = biome.average(cloud);
-}
-
-// How often each was reported. Plants: only trees and shrubs, by what they look like
-void count(map[string]float all, region.Things t, bool plants) {
-    if (t == null) return;
+Climate! climate(region.Chunk c) {
+    region.Things t = try c.things("climate");
+    Climate out = Climate{ .chunk = c.key, .warm = [], .rain = [], .wind = [], .cloud = [] };
     for (int i = 0; i < t.count; i++) {
-        string kind = t.kind(i);
-        if (plants && kind != "needle" && kind != "leaf" && kind != "palm" && kind != "shrub") continue;
-        string name = t.text(i, "latin");
-        if (plants && flora_genes.preset_for(name) == "") name = t.text(i, "family");
-        else if (!plants) name = found(t, i);
-        if (name == "") continue;
-        float seen = t.number(i, "seen");
-        if (!(seen > 0.0)) seen = 1.0;
-        if (kind == "shrub") seen *= 0.25;              // a wood is made of trees
-        all[name] = (all.has(name) ? all[name] : 0.0) + seen;
+        out.warm.push(t.number(i, "warm"));
+        out.rain.push(t.number(i, "rain"));
+        out.wind.push(t.number(i, "wind"));
+        out.cloud.push(t.number(i, "cloud"));
     }
-}
-string found(region.Things t, int i) {
-    for (string word : ["latin", "genus", "family"]) {
-        string name = fauna.preset_for(t.text(i, word));
-        if (name != "") return name;
-    }
-    return "";
+    return out;
 }
 
-// The names, the most common first; those that are equal by the alphabet, so that it is always the same
-string[] most(map[string]float all) {
-    string[] names = all.keys();
-    sort(names, bool(string a, string b) => all[a] > all[b] || (all[a] == all[b] && a < b));
-    return names;
+Observation[] observe(Observation[] out, region.Things t, region.Key k) {
+    for (int i = 0; i < t.count; i++) out.push(Observation{
+        .chunk = k, .kind = t.kind(i), .latin = t.text(i, "latin"), .genus = t.text(i, "genus"),
+        .family = t.text(i, "family"), .seen = t.number(i, "seen")
+    });
+    return out;
 }

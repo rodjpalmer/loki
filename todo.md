@@ -283,7 +283,7 @@ Three `u64`s are a whole living world: ground, rock, water, plants, animals and 
 - [x] **`apps/explorer`** (it was `noise_fly`): random biomes as a world. `B` a new one, `K` copies its code, `L` goes to a copied one, `loki apps/explorer biome savanna`.
 - [x] **On the ground**: `X` in `apps/explorer` goes from flying to walking (first and third person), a car and a boat.
 - [ ] **More on the ground**: doors and rooms in the houses, somebody to meet, a figure of one's own (three numbers), a crouch and a jump of the figure, a car and a boat to choose, other traffic, waves on the lakes of real land, bridges, a finer texture for roads, and a figure that is made in another thread (it takes 0.4 s the first time).
-- [x] **Real places**: `std:earth/nature` makes a kit from a region of `apps/geofetch` (climate, woods, land cover, species and animals). `apps/explorer` shows it over real land, and `K` copies the code of a random biome *like* the Zugspitze.
+- [x] **Real places**: `std:earth/nature` reads observations from a region of `apps/geofetch`; Explorer's `nature_biome` adapter makes its kit. `apps/explorer` shows it over real land, and `K` copies the code of a random biome *like* the Zugspitze.
 - [ ] **Houses of the place** (S to M): walls and roofs of real houses in the style of their country. A region doesn't say which of the 32 cultures of `std:life/building_genes` built there; latitude and longitude could.
 
 Meshes and textures cost, not genes: make them when they are needed, in spawned functions, with a coarse stand-in first, shared by key, and with poses made ahead (moving the bones of every bird took 15 ms a frame).

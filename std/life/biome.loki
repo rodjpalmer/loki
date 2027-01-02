@@ -771,8 +771,7 @@ building_genes.Culture people(Kit k, math.Rng rng) {
 // Real places
 // ---------------------------------------------------------------------------
 
-// What is known of a place on Earth. What isn't, follows from its latitude and its height: leave lists empty,
-// and shares below 0. std:earth/nature fills one in from a region
+// What the biome uses of a place on Earth. What isn't known follows from its latitude and height.
 class Site {
     string name;
     float latitude;

@@ -10,6 +10,7 @@ import "loki:app";
 import "loki:math";
 import "std:earth/region";
 import "std:earth/geo";
+import "std:earth/nature";
 import "std:strings";
 import "std:art/color";
 
@@ -60,6 +61,7 @@ class Country {
     string folder, name;
     string problem;                     // "" or why there is none
     region.Region source;
+    nature.Site observations;
     float  latitude;
     float  base, top;                   // metres above the sea, of y = 0 and of the highest point
     bool   sea;
@@ -174,6 +176,7 @@ void! load() {
     if (c.sea) c.base = 0;
     for (int i = 0; i < c.there.len; i++) if (!c.there[i]) fill_heights(i % c.cols * STEPS, i / c.cols * STEPS, f32(c.base));
     c.credits = r.credits(["heights", "cover", "water", "streams", "roads", "buildings", "places", "species", "animals", "climate"]);
+    c.observations = try nature.site(r);
 }
 
 void copy_heights(region.Grid g, int x0, int y0) {

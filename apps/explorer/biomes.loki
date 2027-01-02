@@ -4,12 +4,12 @@
 // another one is asked for; they are all the same.
 
 import "loki:math";
-import "std:earth/nature";
 import "std:life/biome";
 import "std:life/fauna_genes";
 import "std:life/flora_genes";
 import "std:strings";
 import "country";
+import "nature_biome";
 
 const float METRES = 2.0;               // of the kit, in a unit of the game
 
@@ -32,7 +32,7 @@ int herd_of(string name) { for (int i, string h : HERDS) if (h == name) return i
 // The kit of the real place that one is in: country.enter() comes before it
 biome.Kit natural() {
     if (kit != null && folder != "" && folder == country.here.folder) return kit;
-    site = nature.site(country.here.source);
+    site = nature_biome.site(country.here.observations);
     kit = biome.kit_at(site);
     folder = country.here.folder;
     kit.animals = [biome.Animal{ .genome = fauna_genes.preset(n), .name = n, .role = .Grazer, .herd = 6, .share = 1.0 } for n in HERDS];

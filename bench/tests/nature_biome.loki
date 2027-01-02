@@ -1,0 +1,59 @@
+// Explorer's interpretation of nature observations as a biome
+import fixture "nature";
+import "std:earth/nature";
+import "std:life/biome";
+import "std:life/flora_genes";
+import "../../apps/explorer/nature_biome";
+
+test "observations give the same trees and animals" {
+    nature.Site facts = try nature.site(try fixture.place(true));
+    biome.Site s = nature_biome.site(facts);
+    assert(format("{}", s.plants) == format("{}", ["Picea abies", "Fagus sylvatica", "Unknownaceae"]));
+    assert(format("{}", s.animals) == format("{}", ["eagle", "chamois"]));
+    assert(abs(s.mean() - 5.9) < 0.1 && s.swing() == 10.0 && s.rainfall() == 3.0 && s.cloud == 70.0);
+    biome.Kit k = biome.kit_at(s);
+    assert(k.name == "Here" && k.trees[0].name == "Picea abies" && k.trees[0].tall == 27.0 && k.animals.len == 2);
+    assert(flora_genes.kind(k.trees[0].genome) == .Conifer && flora_genes.kind(k.trees[1].genome) == .Broadleaf);
+    assert(k.weather.latitude == 47.45 && k.liquid != null && k.strange == 0.0);
+    assert(biome.to_code(biome.kit_at(nature_biome.site(try nature.site(try fixture.place(true)))).genome) == biome.to_code(k.genome));
+}
+
+test "the demo estimates missing climate and life" {
+    biome.Site s = nature_biome.site(try nature.site(try fixture.place(false)));
+    assert(s.warm.len == 0 && s.plants.len == 0 && s.mean() > 0.0 && s.mean() < 8.0);
+    biome.Kit k = biome.kit_at(s);
+    assert(k.trees.len > 2 && k.animals.len > 0);
+}
+
+test "the demo groups observations and orders ties by name" {
+    nature.Site facts = try nature.site(try fixture.place(true));
+    facts.animals = [
+        nature.Observation{.latin = "Aquila chrysaetos", .genus = "Aquila", .family = "Accipitridae", .seen = 4.0},
+        nature.Observation{.latin = "Rupicapra rupicapra", .genus = "Rupicapra", .seen = 2.0},
+        nature.Observation{.latin = "Rupicapra rupicapra", .genus = "Rupicapra", .seen = 2.0}
+    ];
+    biome.Site s = nature_biome.site(facts);
+    assert(format("{}", s.animals) == format("{}", ["chamois", "eagle"]));
+}
+
+test "the demo skips an incomplete climate" {
+    nature.Site facts = try nature.site(try fixture.place(true));
+    facts.climates = [nature.Climate{.warm = [3.0], .rain = [], .wind = [], .cloud = []}, facts.climates[0]];
+    biome.Site s = nature_biome.site(facts);
+    assert(s.warm.len == 12 && abs(s.mean() - 5.9) < 0.1);
+}
+
+test "climates of the Earth" {
+    biome.Site north = biome.Site{ .name = "north", .latitude = 68, .altitude = 200, .relief = 200, .woods = 0.4 };
+    biome.Site desert = biome.Site{ .name = "desert", .latitude = 23, .altitude = 300, .relief = 100, .rain = [0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1] };
+    biome.Site jungle = biome.Site{ .name = "jungle", .latitude = -3, .altitude = 60, .relief = 60, .woods = 0.9 };
+    assert(north.heat() < 5 && desert.heat() > 10 && jungle.heat() > 11 && desert.wet() == 0 && jungle.wet() > 9);
+    assert(north.snow_line() < 500.0 && jungle.snow_line() > 4000.0 && north.snow_line(-1) < north.snow_line(1));
+    assert(jungle.months()[0] >= jungle.months()[6] && north.months()[0] < north.months()[6]);
+    assert(biome.kit_at(desert).liquid == null && biome.kit_at(desert).name == "desert");
+    assert(jungle.warmth(3000.0) < jungle.warmth(0.0));
+    bool palms = false;
+    for (biome.Plant p : biome.kit_at(jungle).trees) if (flora_genes.kind(p.genome) == .Palm) palms = true;
+    assert(palms);
+    for (biome.Plant p : biome.kit_at(north).trees) assert(flora_genes.kind(p.genome) != .Palm);
+}

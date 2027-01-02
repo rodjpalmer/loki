@@ -103,18 +103,16 @@ for (region.Chunk c : here.around(player.x, player.z, 3000)) {
 for (string s : here.credits()) print(s);                                   // has to be seen somewhere in the game
 ```
 
-Trees of the right sort: [`std:earth/nature`](../API/std/earth.md#stdearthnature) reads the climate and the species, and gives a [biome](../API/std/life.md#stdlifebiome) with a plant for each. Where they stand says the kind of the ground, such as `needle forest`:
+Trees of the right sort: [`std:earth/nature`](../API/std/earth.md#stdearthnature) reads the climate and species observations without choosing models:
 
 ```c
-biome.Kit k = nature.kit(here);
-for (biome.Plant p : k.trees) {
-    foliage.Plant tree = flora_genes.build(p.genome, 1, 2);                 // meshes: tree.wood, tree.leaves
-    float scale = p.tall / tree.height;                                     // as high as it grows there
-    bool needles = flora_genes.kind(p.genome) == .Conifer;
+nature.Site site = try nature.site(here);
+for (nature.Observation p : site.plants) {
+    print(p.latin, p.genus, p.family, p.seen);
 }
 ```
 
-The region needs the layers for it: `--full`, or `--layer species=gbif --layer animals=gbif`. Without them the trees are those that are usual in its climate. If you have models of your own, look for one by the `latin` name in the layer `species`, then by `genus`, then `family`.
+The region needs the layers for it: `--full`, or `--layer species=gbif --layer animals=gbif`. Choose models by `latin`, then `genus` or `family`; decide what to do when a layer or model is missing. Explorer's `nature_biome` adapter chooses builtin plants and estimates suitable ones when the observations are missing. Where they stand follows the ground kind, such as `needle forest`.
 
 Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/explorer/wildlife.loki` makes herds and flocks of them.
 

@@ -1,9 +1,6 @@
-// std:earth/nature and biome.Site: what grows and lives in a real place
-import "std:earth/geo";
+// std:earth/nature: observations of a real place
 import "std:earth/nature";
 import "std:earth/region";
-import "std:life/biome";
-import "std:life/flora_genes";
 
 region.Origin[] us() { return [region.Origin{.credit = "us", .licence = "CC0", .link = "", .source = "", .taken = "2026-12-31"}]; }
 
@@ -24,12 +21,15 @@ region.Region! place(bool full) {
         try c.put_things("climate", year, us(), "test 1");
         region.Things plants = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
         plants.add("leaf", 0, [], {"seen": 40.0}, {"latin": "Fagus sylvatica", "genus": "Fagus", "family": "Fagaceae"});
-        plants.add("needle", 0, [], {"seen": 90.0}, {"latin": "Picea abies", "genus": "Picea", "family": "Pinaceae"});
+        plants.add("needle", 0, [], {"seen": 30.0}, {"latin": "Picea abies", "genus": "Picea", "family": "Pinaceae"});
         plants.add("herb", 0, [], {"seen": 900.0}, {"latin": "Gentiana clusii", "genus": "Gentiana", "family": "Gentianaceae"});
+        plants.add("needle", 0, [], {"seen": 20.0}, {"latin": "Picea abies", "genus": "Picea", "family": "Pinaceae"});
+        plants.add("leaf", 0, [], {}, {"latin": "Unknown plant", "genus": "Unknown", "family": "Unknownaceae"});
         try c.put_things("species", plants, us(), "test 1");
         region.Things animals = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
         animals.add("mammal", 0, [], {"seen": 5.0}, {"latin": "Rupicapra rupicapra", "genus": "Rupicapra", "family": "Bovidae"});
         animals.add("bird", 0, [], {"seen": 50.0}, {"latin": "Aquila chrysaetos", "genus": "Aquila", "family": "Accipitridae"});
+        animals.add("insect", 0, [], {"seen": 4.0}, {"latin": "Unknown insect", "genus": "Unknown", "family": "Unknownidae"});
         try c.put_things("animals", animals, us(), "test 1");
     }
     binary file = c.write();
@@ -37,38 +37,68 @@ region.Region! place(bool full) {
 }
 
 test "a region says what grows and lives in it" {
-    biome.Site s = nature.site(try place(true));
+    nature.Site s = try nature.site(try place(true));
     assert(s.name == "Here" && s.relief == 1200.0 && abs(s.altitude - 1400.0) < 1.0);
+    assert(s.has_heights && s.has_cover && !s.has_water && s.has_species && s.has_animals);
     assert(abs(s.woods - 0.5) < 0.05 && abs(s.fields - 0.5) < 0.05 && s.water == 0.0 && !s.sea);
-    assert(format("{}", s.plants) == format("{}", ["Picea abies", "Fagus sylvatica"]));
-    assert(format("{}", s.animals) == format("{}", ["eagle", "chamois"]));
-    assert(abs(s.mean() - 5.9) < 0.1 && s.swing() == 10.0 && s.rainfall() == 3.0 && s.cloud == 70.0);
-
-    biome.Kit k = biome.kit_at(s);
-    assert(k.name == "Here" && k.trees[0].name == "Picea abies" && k.trees[0].tall == 27.0 && k.animals.len == 2);
-    assert(flora_genes.kind(k.trees[0].genome) == .Conifer && flora_genes.kind(k.trees[1].genome) == .Broadleaf);
-    assert(k.weather.latitude == 47.45 && k.liquid != null && k.strange == 0.0);
-    assert(biome.to_code(biome.kit_at(nature.site(try place(true))).genome) == biome.to_code(k.genome));       // always the same
+    assert(s.climates.len == 1 && s.climates[0].warm.len == 12 && s.climates[0].cloud[0] == 70.0);
+    assert(s.plants.len == 5 && s.animals.len == 3);
+    assert(s.plants[1].latin == "Picea abies" && s.plants[1].seen == 30.0);
+    assert(s.plants[3].latin == "Picea abies" && s.plants[3].seen == 20.0);
+    assert(s.plants[2].kind == "herb" && s.plants[4].latin == "Unknown plant");
+    assert(s.plants[4].seen != s.plants[4].seen && s.plants[4].family == "Unknownaceae");
+    assert(s.animals[2].latin == "Unknown insect" && s.animals[2].genus == "Unknown");
+    assert(s.animals[0].chunk == region.Key{474, 109});
 }
 
-test "without these layers latitude and height say it" {
-    biome.Site s = nature.site(try place(false));
-    assert(s.warm.len == 0 && s.plants.len == 0 && s.mean() > 0.0 && s.mean() < 8.0);
-    biome.Kit k = biome.kit_at(s);
-    assert(k.trees.len > 2 && k.animals.len > 0);
+test "missing layers are not invented" {
+    nature.Site s = try nature.site(try place(false));
+    assert(s.has_heights && s.has_cover && !s.has_water && !s.has_species && !s.has_animals);
+    assert(s.climates.len == 0 && s.plants.len == 0 && s.animals.len == 0);
 }
 
-test "climates of the Earth" {
-    biome.Site north = biome.Site{ .name = "north", .latitude = 68, .altitude = 200, .relief = 200, .woods = 0.4 };
-    biome.Site desert = biome.Site{ .name = "desert", .latitude = 23, .altitude = 300, .relief = 100, .rain = [0.1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.1] };
-    biome.Site jungle = biome.Site{ .name = "jungle", .latitude = -3, .altitude = 60, .relief = 60, .woods = 0.9 };
-    assert(north.heat() < 5 && desert.heat() > 10 && jungle.heat() > 11 && desert.wet() == 0 && jungle.wet() > 9);
-    assert(north.snow_line() < 500.0 && jungle.snow_line() > 4000.0 && north.snow_line(-1) < north.snow_line(1));
-    assert(jungle.months()[0] >= jungle.months()[6] && north.months()[0] < north.months()[6]);         // south and north
-    assert(biome.kit_at(desert).liquid == null && biome.kit_at(desert).name == "desert");
-    assert(jungle.warmth(3000.0) < jungle.warmth(0.0));
-    bool palms = false;
-    for (biome.Plant p : biome.kit_at(jungle).trees) if (flora_genes.kind(p.genome) == .Palm) palms = true;
-    assert(palms);
-    for (biome.Plant p : biome.kit_at(north).trees) assert(flora_genes.kind(p.genome) != .Palm);
+test "observations include changes to a loaded chunk" {
+    region.Region r = try place(true);
+    region.Chunk c = r.chunk(region.Key{474, 109});
+    region.Things plants = try c.things("species");
+    plants.add("leaf", 0, [], {"seen": 7.0}, {"latin": "Added tree"});
+    nature.Site s = try nature.site(r);
+    assert(s.plants.len == 6 && s.plants[5].latin == "Added tree" && s.plants[5].seen == 7.0);
+}
+
+test "observations retain their chunks and incomplete climate" {
+    region.Chunk a = region.create(region.Key{474, 109}, "2026-12-31", "test");
+    try a.put_grid("heights", region.grid_of([f32(-100), f32(-80), f32(-60), f32(-40)], 2, 2), us(), "test");
+    region.Things plants_a = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
+    plants_a.add("leaf", 0, [], {"seen": 3.0}, {"latin": "Unlisted tree", "genus": "Unlisted", "family": "Unlistedaceae"});
+    try a.put_things("species", plants_a, us(), "test");
+    region.Chunk b = region.create(region.Key{475, 109}, "2026-12-31", "test");
+    region.Things plants_b = region.things_of("table", ["seen"], ["latin", "genus", "family"]);
+    plants_b.add("leaf", 0, [], {"seen": 7.0}, {"latin": "Unlisted tree", "genus": "Unlisted", "family": "Unlistedaceae"});
+    try b.put_things("species", plants_b, us(), "test");
+    region.Things climate = region.things_of("table", ["warm", "rain", "wind", "cloud"]);
+    climate.add("January", 0, [], {"warm": 3.0});
+    try b.put_things("climate", climate, us(), "test");
+    binary first = a.write(); binary second = b.write();
+    region.Region r = try region.open_from(binary!(string name) => name == "region.toml"
+        ? binary("name = \"Here\"\nstart = [47.45, 10.95]\nchunks = [\"475_109\", \"474_109\"]\n")
+        : name == "474_109.chunk" ? first : second);
+    nature.Site s = try nature.site(r);
+    assert(s.has_heights && s.altitude == -70.0 && s.relief == 60.0);
+    assert(s.plants.len == 2 && s.plants[0].seen == 7.0 && s.plants[1].seen == 3.0);
+    assert(s.plants[0].chunk == region.Key{475, 109} && s.plants[1].chunk == region.Key{474, 109});
+    assert(s.climates.len == 1 && s.climates[0].warm[0] == 3.0);
+    assert(s.climates[0].rain[0] != s.climates[0].rain[0]);
+}
+
+binary! missing_chunk(string name) {
+    if (name == "region.toml") return binary("name = \"Here\"\nstart = [47.45, 10.95]\nchunks = [\"474_109\"]\n");
+    return error(.NotFound, "missing chunk");
+}
+
+test "a damaged region is an error" {
+    region.Region r = try region.open_from(missing_chunk);
+    bool failed = false;
+    nature.site(r) catch (e) { failed = e.message == "missing chunk"; };
+    assert(failed);
 }

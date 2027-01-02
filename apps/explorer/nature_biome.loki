@@ -1,0 +1,55 @@
+// The Explorer's interpretation of region observations as a biome.
+
+import "std:earth/nature";
+import "std:life/biome";
+import "std:life/fauna";
+import "std:life/flora_genes";
+
+biome.Site site(nature.Site facts) {
+    biome.Site s = biome.Site{
+        .name = facts.name, .latitude = facts.latitude, .altitude = max(facts.altitude, 0.0),
+        .relief = facts.relief, .water = facts.water, .woods = facts.woods, .fields = facts.fields,
+        .towns = facts.towns, .sea = facts.sea, .warm = [], .rain = [], .plants = [], .animals = []
+    };
+    for (nature.Climate c : facts.climates) {
+        if (c.warm.len != 12 || c.rain.len != 12) continue;
+        bool valid = true;
+        for (int i = 0; i < 12; i++) if (c.warm[i] != c.warm[i] || c.rain[i] != c.rain[i]) valid = false;
+        if (!valid) continue;
+        s.warm = c.warm;
+        s.rain = c.rain;
+        s.wind = biome.average(c.wind);
+        s.cloud = biome.average(c.cloud);
+        break;
+    }
+
+    map[string]float plants = {};
+    for (nature.Observation p : facts.plants) {
+        if (p.kind != "needle" && p.kind != "leaf" && p.kind != "palm" && p.kind != "shrub") continue;
+        string name = flora_genes.preset_for(p.latin) == "" ? p.family : p.latin;
+        if (name == "") continue;
+        float seen = p.seen > 0.0 ? p.seen : 1.0;
+        if (p.kind == "shrub") seen *= 0.25;
+        plants[name] = (plants.has(name) ? plants[name] : 0.0) + seen;
+    }
+    map[string]float animals = {};
+    for (nature.Observation p : facts.animals) {
+        string name = "";
+        for (string word : [p.latin, p.genus, p.family]) {
+            name = fauna.preset_for(word);
+            if (name != "") break;
+        }
+        if (name == "") continue;
+        float seen = p.seen > 0.0 ? p.seen : 1.0;
+        animals[name] = (animals.has(name) ? animals[name] : 0.0) + seen;
+    }
+    s.plants = most(plants);
+    s.animals = most(animals);
+    return s;
+}
+
+string[] most(map[string]float all) {
+    string[] names = all.keys();
+    sort(names, bool(string a, string b) => all[a] > all[b] || (all[a] == all[b] && a < b));
+    return names;
+}
