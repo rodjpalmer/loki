@@ -1939,14 +1939,9 @@ class Gun {
     bool   charging;
 
     void equip(Weapon w) {
-        w.category   = category_of(w.name);
-        w.variant    = variant_of(w.name);
-        w.slot       = slot_of(w.name);
-        w.ranked_damage = ranked_damage(w.name);
-        w.damage     = w.ranked_damage;
         weapon       = w;
-        has_alt      = has_alt_preset(w.name);
-        alt          = has_alt ? alt_preset(w.name) with { category = category_of(w.name) } : w;
+        alt          = w;
+        has_alt      = false;
         alt_mode     = false;
         ads          = 0.0;
         cooldown     = 0.0;
@@ -2094,6 +2089,12 @@ class Gun {
 Gun gun(Weapon w) {
     Gun g = Gun{};
     g.equip(w);
+    return g;
+}
+
+Gun gun_pair(Weapon primary, Weapon secondary) {
+    Gun g = Gun{};
+    g.equip_pair(primary, secondary);
     return g;
 }
 

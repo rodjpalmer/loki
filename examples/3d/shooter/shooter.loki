@@ -65,7 +65,11 @@ void cycle_category() {
     category_variant = 0;
     arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names(category, category_variant)];
     weapon_idx = 0;
-    active_gun.equip(arsenal[0]);
+    if (shooter3d.has_alt_preset(arsenal[0].name)) {
+        active_gun.equip_pair(arsenal[0], shooter3d.alt_preset(arsenal[0].name));
+    } else {
+        active_gun.equip(arsenal[0]);
+    }
     vm.switch_to(weapons.for_weapon(active_gun.weapon));
     status_msg = "Category: " + shooter3d.category_name(category);
 }
@@ -78,7 +82,11 @@ void cycle_variant() {
     category_variant = 1 - category_variant;
     arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names(category, category_variant)];
     weapon_idx = 0;
-    active_gun.equip(arsenal[0]);
+    if (shooter3d.has_alt_preset(arsenal[0].name)) {
+        active_gun.equip_pair(arsenal[0], shooter3d.alt_preset(arsenal[0].name));
+    } else {
+        active_gun.equip(arsenal[0]);
+    }
     vm.switch_to(weapons.for_weapon(active_gun.weapon));
     status_msg = "Sci-Fi variant " + (category_variant == 0 ? "A" : "B");
 }
@@ -87,7 +95,12 @@ void equip_index(int idx) {
     int next = (idx + arsenal.len) % arsenal.len;
     if (next == weapon_idx) return;
     weapon_idx = next;
-    active_gun.equip(arsenal[weapon_idx]);
+    shooter3d.Weapon w = arsenal[weapon_idx];
+    if (shooter3d.has_alt_preset(w.name)) {
+        active_gun.equip_pair(w, shooter3d.alt_preset(w.name));
+    } else {
+        active_gun.equip(w);
+    }
     vm.switch_to(weapons.for_weapon(active_gun.weapon));
     status_msg = "Equipped " + active_gun.weapon.name;
 }
@@ -144,7 +157,11 @@ bool! init() {
     arsenal = [shooter3d.preset(name) for name in shooter3d.preset_names(category, category_variant)];
     guns = shooter3d.system(shooter3d.on_solid(range.arena), 42, range.targets);
     gfx  = shooter3d.renderer();
-    active_gun = shooter3d.gun(arsenal[0]);
+    if (shooter3d.has_alt_preset(arsenal[0].name)) {
+        active_gun = shooter3d.gun_pair(arsenal[0], shooter3d.alt_preset(arsenal[0].name));
+    } else {
+        active_gun = shooter3d.gun(arsenal[0]);
+    }
     vm     = weapons.viewmodel(weapons.for_weapon(arsenal[0]), .Right);
     vm_gfx = weapons.renderer();
 

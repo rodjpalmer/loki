@@ -62,6 +62,12 @@ Do not delete or relocate biome in this step. Its consumers include [`apps/explo
 
 ## Shooter vertical slice
 
+Status: in progress. `Gun.equip` now preserves the supplied `Weapon` and no longer derives
+ranked damage or alternate fire by name. `equip_pair` / `gun_pair` provide explicit
+primary-and-secondary weapons; the shooter demo supplies catalog alternates only while
+selecting an arsenal. The next work remains to preserve this behavior in every caller and
+add custom-only / catalog-only coverage.
+
 After nature's dependency is corrected, use the shooter to prove the three layers end to end:
 
 1. Let a gun consume exactly the supplied `Weapon` and optional alternate. Remove name-based catalog policy from the simulation path. Move the roster, ranked damage and ten-slot behavior into the demo, preserving its current category and slot switching.

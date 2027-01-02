@@ -42,6 +42,34 @@ test "shooter3d: every catalog weapon resolves to its own named model" {
     assert(weapons.for_weapon(shooter3d.preset("war_hammer")).parts.len >= 5);
 }
 
+test "shooter3d: Gun preserves custom weapon settings unless an explicit pair is supplied" {
+    shooter3d.System sys = shooter3d.system(shooter3d.on_plane(0.0), 53);
+    shooter3d.Weapon custom = shooter3d.plasma() with {
+        name = "custom_orb",
+        damage = 123.0,
+        ranked_damage = 777.0,
+        category = .Fantasy,
+        variant = 3,
+        slot = 7,
+    };
+    shooter3d.Gun gun = shooter3d.gun(custom);
+    assert(gun.weapon.damage == 123.0);
+    assert(gun.weapon.ranked_damage == 777.0);
+    assert(gun.weapon.category == .Fantasy);
+    assert(gun.weapon.variant == 3);
+    assert(gun.weapon.slot == 7);
+    assert(!gun.has_alt);
+
+    shooter3d.Weapon alt = shooter3d.rocket() with { name = "custom_rocket", damage = 456.0 };
+    gun.equip_pair(custom, alt);
+    assert(gun.has_alt);
+    assert(gun.weapon.damage == 123.0);
+    assert(gun.alt.damage == 456.0);
+    assert(gun.current().name == "custom_orb");
+    shooter3d.Gun paired = shooter3d.gun_pair(custom, alt);
+    assert(paired.weapon.damage == 123.0 && paired.alt.damage == 456.0);
+}
+
 test "shooter3d: weapons have categories and filtered preset lists" {
     assert(shooter3d.category_of("bow") == .Ancient);
     assert(shooter3d.category_of("sniper") == .Modern);
@@ -333,6 +361,7 @@ test "shooter3d: gauss_cannon hold-to-charge and shock_rifle combo detonation" {
     // 2. Shock Rifle alt-fire launches Shock Orb, primary beam shoots it mid-air for a Shock Combo!
     sys.clear();
     shooter3d.Gun sr = shooter3d.gun(shooter3d.shock_rifle());
+    sr.equip_pair(shooter3d.shock_rifle(), shooter3d.shock_orb());
     assert(sr.has_alt && sr.alt.name == "shock_orb");
     assert(sr.alt_trigger(sys, vec3.of(0.0, 1.5, 0.0), vec3.of(0.0, 1.5, 0.0), vec3.forward(), true).fired);
     for (int i = 0; i < 20; i++) sys.update(0.02); // orb travels ~6.4m ahead
