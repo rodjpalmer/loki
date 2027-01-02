@@ -164,7 +164,9 @@ For everything in the kit:
 - [ ] `std:art/sprites`, second part: animation by code (idle, walk, flap, explosion) and tilesets. The roguelike draws its own tiles.
 - [ ] `std:game/procgen`, second part: Wave Function Collapse.
 - [ ] People of `std:life/humanoid_genes` in the villages of `std:demo/biome` and `apps/explorer`, dressed after the culture of the houses.
-- [ ] Procedural rocks and buildings into `g3d.Builder` or `csg.Solid`.
+- [ ] Procedural buildings into `g3d.Builder` or `csg.Solid`.
+- [x] Procedural rocks into reusable `std:3d/rocks` CSG builders, with optional
+  named starting points in `std/prefab/rocks`.
 - [ ] Decals for scorch marks and bullet holes. Projecting them needs work in `sdl:g3d`.
 - [ ] Bouncing debris (grenades, casings, gibs) against `csg.Map`.
 - [ ] Weather in saved games: save and restore a `weather.Weather` (clock, mood, wetness, snow, and where its dice are). `apps/daft` keeps only the hour.

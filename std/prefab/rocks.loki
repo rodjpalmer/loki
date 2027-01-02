@@ -1,0 +1,68 @@
+// Optional named rock descriptions. The caller supplies the TOML text.
+import "loki:toml";
+import rocks "std:3d/rocks";
+
+class Rock {
+    string name;
+    rocks.Spec spec;
+}
+
+class Collection {
+    int version;
+    Rock[] rocks;
+}
+
+void! fields(toml.Object object, Type type, string path) {
+    for (string name, Any value : object)
+        if (type.field(name) == null) return error(.Invalid, path + "." + name + ": unknown field");
+}
+
+Collection! read(string text, string source) {
+    Any parsed = toml.decode(text, null) catch (e) { return error("reading " + source, e); };
+    toml.Object root = toml.Object(parsed);
+    try fields(root, type_of(Collection), source);
+    if (!root.has("version") || !root.has("rocks") || !(root["rocks"] is toml.Array))
+        return error(.Invalid, source + ": version and rocks array are required");
+
+    toml.Array entries = toml.Array(root["rocks"]);
+    for (int i, Any entry : entries) {
+        string at = source + ": rocks[" + string(i) + "]";
+        if (!(entry is toml.Object)) return error(.Invalid, at + " must be a table");
+        toml.Object rock = toml.Object(entry);
+        try fields(rock, type_of(Rock), at);
+        if (!rock.has("name") || !rock.has("spec") || !(rock["spec"] is toml.Object))
+            return error(.Invalid, at + ": name and spec are required");
+        toml.Object spec = toml.Object(rock["spec"]);
+        try fields(spec, type_of(rocks.Spec), at + ".spec");
+    }
+
+    Collection result = Collection(toml.decode(text, type_of(Collection)) catch (e) { return error("reading " + source, e); });
+    if (result.version != 1) return error(.Invalid, source + ": unsupported version " + string(result.version));
+    if (result.rocks.len == 0) return error(.Invalid, source + ": rocks must not be empty");
+    for (int i, Rock rock : result.rocks) {
+        string at = source + ": rocks[" + string(i) + "]";
+        if (rock.name == "" || rock.spec.name == "")
+            return error(.Invalid, at + ": name and spec.name must not be empty");
+        if (rock.spec.width <= 0.0 || rock.spec.height <= 0.0 || rock.spec.depth <= 0.0)
+            return error(.Invalid, at + ": width, height and depth must be positive");
+        if (rock.spec.roughness < 0.0 || rock.spec.roughness > 1.0)
+            return error(.Invalid, at + ": roughness must be between 0 and 1");
+        if (rock.spec.lobes < 1 || rock.spec.lobes > 12)
+            return error(.Invalid, at + ": lobes must be 1 to 12");
+        if (rock.spec.sides < 3 || rock.spec.sides > 32)
+            return error(.Invalid, at + ": sides must be 3 to 32");
+        if (rock.spec.material == "")
+            return error(.Invalid, at + ": spec.material is required");
+        try rocks.by_shape(rock.spec.shape);
+        for (int j = 0; j < i; j++)
+            if (result.rocks[j].name == rock.name)
+                return error(.Invalid, at + ": duplicate name " + rock.name);
+    }
+    return result;
+}
+
+rocks.Spec! find(Collection collection, string name) {
+    for (Rock rock : collection.rocks)
+        if (rock.name == name) return rock.spec;
+    return error(.NotFound, "no rock prefab is called " + name);
+}

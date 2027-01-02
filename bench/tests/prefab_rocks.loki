@@ -1,0 +1,38 @@
+import "loki:csg";
+import "loki:fs";
+import "loki:io";
+import rocks "std:3d/rocks";
+import prefab "std:prefab/rocks";
+
+string! contents(fs.Path path) {
+    fs.File file = try path.open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+test "rock prefab catalog validates and builds" {
+    fs.Path path = try fs.local("std/prefab/rocks/rocks.toml");
+    prefab.Collection stock = try prefab.read(try contents(path), path.name);
+    assert(stock.version == 1);
+    assert(stock.rocks.len == 4);
+    rocks.Spec boulder = try prefab.find(stock, "weathered_boulder");
+    csg.Solid solid = rocks.build(boulder, 42);
+    assert(solid.polygons > 0);
+    assert(solid.max_x > solid.min_x && solid.max_y > solid.min_y && solid.max_z > solid.min_z);
+    csg.free_solid(solid);
+}
+
+test "rock builders make custom shapes and reject bad prefabs" {
+    csg.Solid pebble = rocks.build(rocks.pebble("test") with { width = 0.6, height = 0.3, depth = 0.5 }, 7);
+    csg.Solid crag = rocks.build(rocks.crag("test_crag") with { lobes = 9, roughness = 0.8 }, 9);
+    csg.Solid spire = rocks.build(rocks.spire("test_spire") with { sides = 7 }, 11);
+    assert(pebble.polygons > 0 && crag.polygons > 0 && spire.polygons > 0);
+    csg.free_solid(pebble);
+    csg.free_solid(crag);
+    csg.free_solid(spire);
+
+    string bad = "version = 1\n[[rocks]]\nname = \"bad\"\n[rocks.spec]\nname = \"bad\"\nshape = \"unknown\"\nwidth = 1\nheight = 1\ndepth = 1\nroughness = 0.2\nlobes = 3\nsides = 8\nmaterial = \"rock\"\n";
+    bool rejected = false;
+    prefab.read(bad, "bad.toml") catch (e) { rejected = true; };
+    assert(rejected);
+}

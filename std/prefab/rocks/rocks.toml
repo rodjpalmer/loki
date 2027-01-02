@@ -1,0 +1,57 @@
+version = 1
+
+[[rocks]]
+name = "river_pebble"
+
+[rocks.spec]
+name = "river_pebble"
+shape = "pebble"
+width = 0.8
+height = 0.45
+depth = 0.7
+roughness = 0.15
+lobes = 2
+sides = 12
+material = "stone"
+
+[[rocks]]
+name = "weathered_boulder"
+
+[rocks.spec]
+name = "weathered_boulder"
+shape = "boulder"
+width = 2.4
+height = 1.8
+depth = 2.0
+roughness = 0.45
+lobes = 6
+sides = 10
+material = "rock"
+
+[[rocks]]
+name = "cliff_crag"
+
+[rocks.spec]
+name = "cliff_crag"
+shape = "crag"
+width = 3.2
+height = 5.2
+depth = 2.6
+roughness = 0.65
+lobes = 8
+sides = 8
+material = "stone"
+
+[[rocks]]
+name = "basalt_spire"
+
+[rocks.spec]
+name = "basalt_spire"
+shape = "spire"
+width = 1.8
+height = 6.0
+depth = 1.8
+roughness = 0.5
+lobes = 5
+sides = 7
+material = "basalt"

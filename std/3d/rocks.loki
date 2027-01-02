@@ -1,0 +1,87 @@
+// std:3d/rocks - explicit procedural rock solids for loki:csg.
+import "loki:csg";
+import "loki:math";
+
+struct Spec {
+    string name;
+    string shape;
+    float width;
+    float height;
+    float depth;
+    float roughness;
+    int lobes;
+    int sides;
+    string material;
+}
+
+Spec boulder(string name = "boulder") {
+    return Spec{ .name = name, .shape = "boulder", .width = 2.0, .height = 1.7, .depth = 1.8,
+                 .roughness = 0.35, .lobes = 5, .sides = 10, .material = "rock" };
+}
+
+Spec pebble(string name = "pebble") {
+    return Spec{ .name = name, .shape = "pebble", .width = 0.8, .height = 0.45, .depth = 0.7,
+                 .roughness = 0.15, .lobes = 2, .sides = 12, .material = "rock" };
+}
+
+Spec crag(string name = "crag") {
+    return Spec{ .name = name, .shape = "crag", .width = 3.0, .height = 5.0, .depth = 2.4,
+                 .roughness = 0.55, .lobes = 7, .sides = 8, .material = "stone" };
+}
+
+Spec spire(string name = "spire") {
+    return Spec{ .name = name, .shape = "spire", .width = 1.8, .height = 5.5, .depth = 1.8,
+                 .roughness = 0.45, .lobes = 4, .sides = 7, .material = "stone" };
+}
+
+Spec! by_shape(string shape) {
+    match (lower(shape)) {
+        case "pebble": return pebble();
+        case "boulder": return boulder();
+        case "crag": return crag();
+        case "spire": return spire();
+        default: return error(.NotFound, "no rock shape is called " + shape);
+    }
+}
+
+csg.Solid build(Spec spec, int seed = 1) {
+    if (spec.width <= 0.0 || spec.height <= 0.0 || spec.depth <= 0.0)
+        return csg.cube(0.001, "rock");
+
+    math.Rng rng = math.rng(seed);
+    int lobes = imax(1, imin(spec.lobes, 12));
+    int sides = imax(3, imin(spec.sides, 32));
+    float rough = clamp(spec.roughness, 0.0, 1.0);
+    csg.Solid[] parts = [];
+
+    for (int i = 0; i < lobes; i++) {
+        float angle = lobes == 1 ? 0.0 : TAU * float(i) / float(lobes);
+        float ring = spec.shape == "pebble" ? 0.10 : spec.shape == "crag" || spec.shape == "spire" ? 0.22 : 0.28;
+        float rr = rng.next_range(0.55, 1.0);
+        float x = cos(angle) * ring * rr * spec.width;
+        float z = sin(angle) * ring * rr * spec.depth;
+        float y = spec.shape == "pebble" ? rng.next_range(-0.03, 0.08) : spec.shape == "crag" || spec.shape == "spire"
+            ? float(i) / float(imax(1, lobes - 1)) * spec.height * 0.38 - spec.height * 0.08
+            : rng.next_range(-0.18, 0.18) * spec.height;
+
+        float sx = spec.width * rng.next_range(0.42 - rough * 0.12, 0.62 + rough * 0.12);
+        float sy = spec.height * rng.next_range(0.28 - rough * 0.08, 0.48 + rough * 0.12);
+        float sz = spec.depth * rng.next_range(0.42 - rough * 0.12, 0.62 + rough * 0.12);
+
+        csg.Solid sphere = csg.sphere(1.0, sides, spec.material);
+        csg.Solid scaled = csg.scale_xyz(sphere, sx, sy, sz);
+        csg.free_solid(sphere);
+        csg.Solid rotated = csg.rotate(scaled,
+            rng.next_range(-20.0, 20.0) * rough,
+            rng.next_range(-180.0, 180.0),
+            rng.next_range(-20.0, 20.0) * rough);
+        csg.free_solid(scaled);
+        csg.Solid placed = csg.translate(rotated, x, y + spec.height * 0.5, z);
+        csg.free_solid(rotated);
+        parts.push(placed);
+    }
+
+    csg.Solid out = csg.shape_union_all(parts);
+    for (csg.Solid part : parts) csg.free_solid(part);
+    return out;
+}

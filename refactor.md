@@ -226,6 +226,14 @@ The later relocation of biome to `std:demo/biome` updated its consumers in
 [`apps/explorer`](apps/explorer), [`examples/3d/biome`](examples/3d/biome),
 [`apps/dungeon2`](apps/dungeon2) and tests.
 
+## Rock builder and prefabs
+
+Reusable rock solids are in `std:3d/rocks`: callers supply a `rocks.Spec` and
+seed, and the module builds a CSG solid without loading named data or a
+catalog. Optional named starting points are under `std/prefab/rocks`, decoded
+by `std:prefab/rocks`; project assets supply the text explicitly. Named rock
+descriptions do not choose a material catalogue or world placement.
+
 ## Shooter vertical slice
 
 Status: in progress. `Gun.equip` now preserves the supplied `Weapon` and no longer derives
