@@ -1,4 +1,4 @@
-ÿþ// loki/csg/module.odin:
+// loki/csg/module.odin:
 // Loki module `import "loki:csg";` exposing:
 // - OpenSCAD-inspired CSG modeling (primitives, 2D->3D extrude/revolve, pipeable
 //   transforms, f64 BSP booleans, 3D convex hull)
@@ -129,10 +129,10 @@ extern Solid   paint(Solid s, string material, int r = 255, int g = 255, int b =
 extern Solid   box_uv(Solid s, float scale = 1.0);
 
 // --- CSG Booleans & Convex Hull ---
-extern Solid   union(Solid a, Solid b);
+extern Solid   shape_union(Solid a, Solid b);
 extern Solid   difference(Solid a, Solid b);
 extern Solid   intersection(Solid a, Solid b);
-extern Solid   union_all(Solid[] solids);
+extern Solid   shape_union_all(Solid[] solids);
 extern Solid   hull(Solid[] solids);
 extern Solid   simplify(Solid s);
 extern void    free_solid(Solid s);
@@ -612,7 +612,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 	})
 
 	// --- CSG Booleans & Convex Hull ---
-	bind(vm, "loki_csg.union", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	bind(vm, "loki_csg.shape_union", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		sa, sb := get_solid(vm, a[0]), get_solid(vm, a[1])
 		ap := sa.polys[:] if sa != nil else nil
 		bp := sb.polys[:] if sb != nil else nil
@@ -630,7 +630,7 @@ bind_natives :: proc(vm: ^loki.VM) {
 		bp := sb.polys[:] if sb != nil else nil
 		return wrap_solid(vm, csg_boolean(ap, bp, .Intersection, runtime.heap_allocator()))
 	})
-	bind(vm, "loki_csg.union_all", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
+	bind(vm, "loki_csg.shape_union_all", proc(vm: ^loki.VM, a: []loki.Value) -> loki.Value {
 		sl := loki.as_slice(a[0])
 		alloc := runtime.heap_allocator()
 		acc := make([dynamic]Polygon, 0, 32, alloc)
