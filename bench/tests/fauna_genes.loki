@@ -3,6 +3,7 @@ import "loki:texture";
 import "std:strings";
 import "std:vec3";
 import "std:life/fauna";
+import stock "../fauna_stock";
 import "std:life/fauna_genes";
 
 int count_open_edges(fauna.MeshData m) {
@@ -175,13 +176,13 @@ bool bad_codons(string s) {
 }
 
 test "all 25 fauna presets convert to genomes and build valid animals" {
-    string[] names = fauna_genes.preset_names();
+    string[] names = stock.preset_names();
     assert(names.len == 25, "expected 25 species presets");
 
     for (int i = 0; i < names.len; i += 1) {
         string name = names[i];
-        fauna.Spec orig = fauna.spec_by_name(name, 1, 2);
-        fauna_genes.Genome g = fauna_genes.preset(name);
+        fauna.Spec orig = stock.spec_by_name(name, 1, 2);
+        fauna_genes.Genome g = stock.preset(name);
         fauna.Spec sp = fauna_genes.to_spec(g, 2, name);
         assert(sp.plan == orig.plan, name + " body plan mismatch");
         assert(sp.surface == orig.surface, name + " surface mismatch");
@@ -234,11 +235,11 @@ test "fuzz 20 arbitrary genomes across anatomy, shiny textures, and AI" {
 }
 
 test "genetic operators, similarity ordering, and chromosome swapping" {
-    fauna_genes.Genome wolf = fauna_genes.preset("wolf");
-    fauna_genes.Genome fox = fauna_genes.preset("fox");
-    fauna_genes.Genome shark = fauna_genes.preset("shark");
-    fauna_genes.Genome beetle = fauna_genes.preset("beetle");
-    fauna_genes.Genome eagle = fauna_genes.preset("eagle");
+    fauna_genes.Genome wolf = stock.preset("wolf");
+    fauna_genes.Genome fox = stock.preset("fox");
+    fauna_genes.Genome shark = stock.preset("shark");
+    fauna_genes.Genome beetle = stock.preset("beetle");
+    fauna_genes.Genome eagle = stock.preset("eagle");
 
     assert(fauna_genes.bit_distance(wolf, wolf) == 0, "identical genomes must have distance 0");
     assert(fauna_genes.bit_distance(wolf, shark) > 0, "different genomes must have distance > 0");
@@ -308,7 +309,7 @@ test "evolve_generation converges toward fitness target" {
 }
 
 test "dramatic silhouettes: spikes, sails, plates, frills, back wings, tail weapons, and extreme limbs" {
-    fauna_genes.Genome base = fauna_genes.preset("wolf");
+    fauna_genes.Genome base = stock.preset("wolf");
     fauna_genes.BodyGenes bg = fauna_genes.decode_body(base.body);
 
     // Every dorsal crest (Spikes, Sail, Plates, Frill, Mane, Dragon, Wings)
@@ -370,8 +371,8 @@ test "dramatic silhouettes: spikes, sails, plates, frills, back wings, tail weap
 }
 
 test "a cut in the third chromosome keeps the first two of a" {
-    fauna_genes.Genome wolf = fauna_genes.preset("wolf");
-    fauna_genes.Genome shark = fauna_genes.preset("shark");
+    fauna_genes.Genome wolf = stock.preset("wolf");
+    fauna_genes.Genome shark = stock.preset("shark");
     for (int at : [128, 140, 191]) {
         fauna_genes.Genome g = fauna_genes.crossover_point(wolf, shark, at);
         assert(g.body == wolf.body && g.coat == wolf.coat, string(at));
@@ -385,9 +386,9 @@ void near(string what, float x, float y, float most) {
 }
 
 test "a preset as a genome is still about the same size" {
-    for (string name : fauna_genes.preset_names()) {
-        fauna.Spec a = fauna.spec_by_name(name, 1, 0);
-        fauna.Spec b = fauna_genes.to_spec(fauna_genes.preset(name));
+    for (string name : stock.preset_names()) {
+        fauna.Spec a = stock.spec_by_name(name, 1, 0);
+        fauna.Spec b = fauna_genes.to_spec(stock.preset(name));
         near(name + " length", a.length, b.length, 0.06);
         near(name + " height", a.height, b.height, 0.08);
         near(name + " width", a.width, b.width, 0.08);
@@ -399,7 +400,7 @@ test "a preset as a genome is still about the same size" {
         if (a.plan == .Aquatic) assert(b.fin_scale > 0.85 && b.fin_scale < 1.15, name + string(b.fin_scale));
     }
     // front and hind legs of their own
-    fauna.Spec giraffe = fauna.spec_by_name("horse", 1, 0) with { front_leg_scale = 1.4, hind_leg_scale = 0.84 };
+    fauna.Spec giraffe = stock.spec_by_name("horse", 1, 0) with { front_leg_scale = 1.4, hind_leg_scale = 0.84 };
     assert(fauna_genes.to_spec(fauna_genes.from_spec(giraffe)).front_leg_scale == 1.4);
 }
 
@@ -416,7 +417,7 @@ test "nobody does what its body can't" {
 }
 
 test "the same key means the same texture" {
-    fauna_genes.Genome wolf = fauna_genes.preset("wolf");
+    fauna_genes.Genome wolf = stock.preset("wolf");
     fauna_genes.CoatGenes c = fauna_genes.decode_coat(wolf.coat) with { surface = 10, primary_hue = 3, primary_val = 5 };
     fauna_genes.Genome red = wolf with { coat = fauna_genes.encode_coat(c) };
     fauna_genes.Genome blue = wolf with { coat = fauna_genes.encode_coat(c with { primary_hue = 20 }) };
@@ -426,7 +427,7 @@ test "the same key means the same texture" {
 }
 
 test "a cow has horns to speak of" {
-    assert(strings.contains(fauna_genes.describe(fauna_genes.preset("cow")), "horned"));
+    assert(strings.contains(fauna_genes.describe(stock.preset("cow")), "horned"));
 }
 
 u64 sum;
@@ -453,7 +454,7 @@ test "seeds give what they always gave" {
     string crossed = total();
     for (int i = 0; i < 200; i++) eat(fauna_genes.mutate(fauna_genes.random(r), r, i % 7 * 0.15, i % 2 == 0, i % 4 < 2, i % 5 * 0.25));
     string mutated = total();
-    for (string name : fauna_genes.preset_names()) eat(fauna_genes.preset(name));
+    for (string name : stock.preset_names()) eat(stock.preset(name));
     string presets = total();
     string all = random + " " + wild + " " + crossed + " " + mutated + " " + presets;
     assert(all == "3830C3615C85CEAC A7A2450608625556 3D640152D5186FDA 6F47A03FCA5DF25F 3D3412C5B6E96EA2", all);

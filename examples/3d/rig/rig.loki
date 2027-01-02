@@ -24,6 +24,7 @@ import "std:vec3";
 import "std:3d/camera3d";
 import "std:3d/rig";
 import "std:life/fauna";
+import animal_stock "std:prefab/fauna/stock";
 
 Event ev = {};
 gpu.Target view;
@@ -222,19 +223,19 @@ bool! init() {
     human = rig.humanoid(1.75);
     human.r.set_root(vec3.of(-2.2, 0, 0));
 
-    wolf = fauna.wolf(12, 0);
+    wolf = animal_stock.wolf(12, 0);
     wolf.set_root(vec3.of(0.4, 0, 0));
     wolf_parts = upload_parts(wolf);
 
-    eagle = fauna.eagle(24, 0);
+    eagle = animal_stock.eagle(24, 0);
     eagle.set_root(vec3.of(0.2, 2.75, -0.5));
     eagle_parts = upload_parts(eagle);
 
-    shark = fauna.shark(36, 0);
+    shark = animal_stock.shark(36, 0);
     shark.set_root(vec3.of(2.6, 1.1, 0));
     shark_parts = upload_parts(shark);
 
-    beetle = fauna.beetle(48, 0);
+    beetle = animal_stock.beetle(48, 0);
     beetle.set_root(vec3.of(2.6, 0, 1.4));
     beetle_parts = upload_parts(beetle);
     return true;

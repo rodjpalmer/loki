@@ -45,7 +45,8 @@ as each part is actually completed.
 - [ ] Apply the same fauna conventions to animals, birds, insects and fish
   without duplicating their shared generators. The fauna and breeding
   examples load packaged TOML and taxonomy is in optional demo policy, but
-  the old named code remains in use by biome, Explorer and tests.
+  the legacy named code has moved to `std:prefab/fauna/stock` for biome and
+  Explorer; replace that duplicate catalog with explicitly supplied TOML.
 - [ ] Keep basic land/water/air traits available where useful; leave specific
   biome/habitat catalogs and species selection to optional world assembly.
   Do not reinterpret legacy genome affinity bits without a migration.
@@ -71,7 +72,8 @@ as each part is actually completed.
   named genomes have moved to TOML. Flora named genomes and the flora example
   use `prefab/flora`; core flora genetics no longer has named presets, and
   foliage named lookup has moved out of the low-level module. The building
-  constructor is now independent in `std:3d/building`; cultural ways and
+  constructor is now independent in `std:3d/building`; texture construction
+  is independent in `std:art/texture_surface`. Cultural ways and
   habitat policy still need to leave `building_genes`.
 - [ ] Define asset replacement contracts and explicit optional-data packaging
   for app assets, bundles, workers and native executables. The app-owned asset

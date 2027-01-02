@@ -7,9 +7,31 @@ See also: [Core (`std:*`)](core.md), [Life (`std:life/*`)](life.md), [Game (`std
 | Module | Description |
 |---|---|
 | [`std:art/shiny`](#stdartshiny) | recipes for generated textures: stone, bricks, rust, neon |
+| [`std:art/texture_surface`](#stdarttexture_surface) | parameterized texture recipes without genetics or prefab data |
 | [`std:art/color`](#stdartcolor) | mixing, lightening, turning and naming colours, as `0xRRGGBB` or three floats |
 | [`std:art/sprites`](#stdartsprites) | pixel art from text, by code, and monsters, ships and items from a seed |
 | [`std:art/font`](#stdartfont) | letters made by code, in any size and weight, with outline and shadow |
+
+## `std:art/texture_surface`
+
+Construct a recipe directly from explicit controls, without genetics or
+prefabs:
+
+```c
+import surface "std:art/texture_surface";
+
+surface.Spec spec = surface.Spec{
+    .structure = surface.Structure{ .family = int(surface.Family.Built), .cells = 7, .stretch = 3, .seed = 19 },
+    .colour = surface.Colour{ .hue = 2, .sat = 2, .val = 4, .contrast = 3, .drift = 4 },
+    .surface = surface.Surface{ .relief = 8, .gloss = 5 }
+};
+texture.Recipe wall = surface.recipe(spec);
+```
+
+`Structure`, `Colour` and `Surface` document their discrete control ranges.
+`surface.valid(spec)` checks those ranges; `recipe` asserts on invalid values.
+A genome can be converted to
+a spec with [`texture_genes.to_spec`](life.md#stdlifetexture_genes).
 
 ## `std:art/shiny`
 

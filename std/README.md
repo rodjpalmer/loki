@@ -41,8 +41,8 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 | `life/fauna_genes` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:life/fauna` & `std:art/shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
 | `life/humanoid` | people from a `Spec` or 10 presets, with faces, hair, beards, clothes and what they carry; `animate`, wandering `Agent`s |
 | `life/humanoid_genes` | those people from three `u64`s: breeding, mutation, `describe` |
-| `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `breed`, `mutate`, `describe`; optional named genomes in `prefab/texture/genes` |
-| `life/flora_genes` | plants from three `u64`s for `life/foliage` and `3d/groundcover`: sixteen kinds, `random`, `preset`, `breed`, `suits` |
+| `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `breed`, `mutate`, `describe`, `to_spec`; optional named genomes in `prefab/texture/genes`. Explicit construction is in `art/texture_surface` |
+| `life/flora_genes` | plants from three `u64`s for `life/foliage` and `3d/groundcover`: sixteen kinds, `random`, `breed`, `suits`; named genomes in `prefab/flora` |
 | `life/building_genes` | buildings from three `u64`s: sixteen uses, 32 cultures; `random`, `plain`, `moved`, `neighbour`, `breed`, `to_spec`; optional named genomes in `prefab/building`. Explicit construction is in `3d/building`, with regional house starting points in `prefab/building/houses.toml` and `prefab/houses` |
 | `life/biome` | whole worlds from three `u64`s: land, water, species, weather, a town; `random`, `preset`, `breed`, `to_code`, `Atlas` |
 | `life/tufts`       | the shapes of small plants: blades, leaves, ears |

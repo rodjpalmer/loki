@@ -98,7 +98,7 @@ bool! init() {
 
     land = make_land();
     ground = g3d.material(255, 255, 255) with { specular = 0.05 };
-    foliage.Plant p = foliage.pine(4);
+    foliage.Plant p = foliage.generate(foliage.tiered_branching_spec(), 4);
     trunk = g3d.mesh(p.wood.vertices, p.wood.indices);
     crown = g3d.mesh(p.leaves.vertices, p.leaves.indices);
     bark = g3d.material(255, 255, 255) with { specular = 0 };

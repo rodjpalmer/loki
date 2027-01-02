@@ -1,9 +1,11 @@
 import "loki:fs";
 import "loki:io";
 import "loki:json";
+import "std:strings";
 import "std:life/fauna";
 import "std:life/fauna_genes";
 import prefab "std:prefab/fauna/animal";
+import stock "std:prefab/fauna/stock";
 
 string! text_of(string path) {
     fs.File file = try (try fs.local("std/prefab/fauna/" + path + ".toml")).open("r");
@@ -54,11 +56,19 @@ test "animal descriptions preserve original specs and genomes" {
     ];
     for (int i, string path : paths) {
         prefab.Description d = try prefab.read(try text_of(path), path + ".toml");
-        assert(checksum(json.encode(d.spec)) == original[i], path);
-        assert(json.encode(d.spec) == json.encode(fauna.spec_by_name(d.spec.name)), path);
+        string original_spec = strings.replace(json.encode(d.spec), ",\"neck_width\":" + (d.spec.neck_width > 0.0 ? "0.34" : "0.0"), "");
+        assert(checksum(original_spec) == original[i], path);
+        if (d.spec.name == "bear") assert(d.spec.neck_width == 0.34);
         assert(d.genetics.system == "std:life/fauna_genes" && d.genetics.genome == genomes[i], path);
-        assert(d.genetics.genome == fauna_genes.to_hex(fauna_genes.preset(d.spec.name)), path);
+        assert(d.genetics.genome == fauna_genes.to_hex(try fauna_genes.from_hex(d.genetics.genome)), path);
+        assert(fauna_genes.to_hex(stock.preset(d.spec.name)) == d.genetics.genome, path);
     }
+}
+
+test "legacy bear descriptions preserve neck width and allow overrides" {
+    string prefix = "version = 1\n[spec]\nname = 'bear'\nplan = 'Quadruped'\n";
+    assert((try prefab.decode(prefix, "bear")).neck_width == 0.34);
+    assert((try prefab.decode(prefix + "neck_width = 0.5\n", "bear")).neck_width == 0.5);
 }
 
 test "project animals need no genetics" {
@@ -74,6 +84,7 @@ test "invalid animal descriptions report source and field" {
         "version = 1\n[spec]\nname = 'x'\n", "spec.plan",
         "version = 1\n[spec]\nname = 'x'\nplan = 2\n", "spec.plan",
         "version = 1\n[spec]\nname = 'x'\nplan = 'Avian'\nlength = -1\n", "spec.length",
+        "version = 1\n[spec]\nname = 'x'\nplan = 'Quadruped'\nneck_width = -1\n", "spec.neck_width",
         "version = 1\n[spec]\nname = 'x'\nplan = 'Avian'\nleg_pairs = -1\n", "spec.leg_pairs",
         "version = 1\n[spec]\nname = 'x'\nplan = 'Avian'\n[spec.primary]\nred = 1\n", "spec.primary.red",
         "version = 1\n[genetics]\ngenome = 'x'\n[spec]\nname = 'x'\nplan = 'Avian'\n", "genetics.system"

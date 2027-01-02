@@ -28,7 +28,7 @@ bool mesh_valid(foliage.MeshData m) {
 }
 
 test "foliage: expand determinism and symbol cap" {
-    foliage.Spec sp = foliage.oak_spec();
+    foliage.Spec sp = foliage.wide_branching_spec();
     string a = foliage.expand(sp, 42, 0);
     string b = foliage.expand(sp, 42, 0);
     string c = foliage.expand(sp, 99, 0);
@@ -47,9 +47,9 @@ test "foliage: expand determinism and symbol cap" {
     assert(capped.len <= 512 && capped.len >= 100);
 }
 
-test "foliage: all 13 explicit species valid geometry" {
-    string[] names = ["oak", "birch", "pine", "palm", "willow", "bush", "fern", "dead_tree", "coral", "mushroom", "cyber_tree", "vine", "lightning"];
-    foliage.Spec[] specs = [foliage.oak_spec(), foliage.birch_spec(), foliage.pine_spec(), foliage.palm_spec(), foliage.willow_spec(), foliage.bush_spec(), foliage.fern_spec(), foliage.dead_tree_spec(), foliage.coral_spec(), foliage.mushroom_spec(), foliage.cyber_tree_spec(), foliage.vine_spec(), foliage.lightning_spec()];
+test "foliage: all 13 growth forms have valid geometry" {
+    string[] names = ["wide_branching", "slender_branching", "tiered_branching", "trunk_whorl", "drooping_branching", "radial_branching", "frond_rosette", "bare_branching", "tube_branching", "cap_cluster", "node_branching", "trailing_branching", "forked_bolt"];
+    foliage.Spec[] specs = [foliage.wide_branching_spec(), foliage.slender_branching_spec(), foliage.tiered_branching_spec(), foliage.trunk_whorl_spec(), foliage.drooping_branching_spec(), foliage.radial_branching_spec(), foliage.frond_rosette_spec(), foliage.bare_branching_spec(), foliage.tube_branching_spec(), foliage.cap_cluster_spec(), foliage.node_branching_spec(), foliage.trailing_branching_spec(), foliage.forked_bolt_spec()];
     assert(names.len == 13);
 
     for (int i = 0; i < names.len; i++) {
@@ -73,9 +73,9 @@ test "foliage: all 13 explicit species valid geometry" {
 }
 
 test "foliage: determinism, seed variety, and colliders" {
-    foliage.Plant a = foliage.oak(77, 0);
-    foliage.Plant b = foliage.oak(77, 0);
-    foliage.Plant c = foliage.oak(78, 0);
+    foliage.Plant a = foliage.generate(foliage.wide_branching_spec(), 77, 0);
+    foliage.Plant b = foliage.generate(foliage.wide_branching_spec(), 77, 0);
+    foliage.Plant c = foliage.generate(foliage.wide_branching_spec(), 78, 0);
 
     assert(a.wood.triangle_count == b.wood.triangle_count);
     assert(a.leaves.triangle_count == b.leaves.triangle_count);
@@ -86,9 +86,9 @@ test "foliage: determinism, seed variety, and colliders" {
 }
 
 test "foliage: LOD reduces triangles while keeping silhouette" {
-    foliage.Plant hi  = foliage.oak(42, 0);
-    foliage.Plant mid = foliage.oak(42, 1);
-    foliage.Plant lo  = foliage.oak(42, 2);
+    foliage.Plant hi  = foliage.generate(foliage.wide_branching_spec(), 42, 0);
+    foliage.Plant mid = foliage.generate(foliage.wide_branching_spec(), 42, 1);
+    foliage.Plant lo  = foliage.generate(foliage.wide_branching_spec(), 42, 2);
 
     int t_hi  = hi.wood.triangle_count + hi.leaves.triangle_count;
     int t_mid = mid.wood.triangle_count + mid.leaves.triangle_count;
@@ -102,7 +102,7 @@ test "foliage: LOD reduces triangles while keeping silhouette" {
 test "foliage: all 7 LeafStyle modes" {
     foliage.LeafStyle[] styles = [.None, .Clump, .Cards, .Fronds, .Nodes, .Caps, .Boughs];
     for (int i = 0; i < styles.len; i++) {
-        foliage.Spec sp = foliage.oak_spec();
+        foliage.Spec sp = foliage.wide_branching_spec();
         sp.iterations = 2;
         sp.leaf_style = styles[i];
         foliage.Plant p = foliage.generate(sp, 11, 0);
@@ -117,7 +117,7 @@ test "foliage: all 7 LeafStyle modes" {
 }
 
 test "foliage: forest_variants and Wavefront OBJ export" {
-    foliage.Plant[] grove = foliage.forest_variants(foliage.pine_spec(), 4, 10, 1);
+    foliage.Plant[] grove = foliage.forest_variants(foliage.tiered_branching_spec(), 4, 10, 1);
     assert(grove.len == 4);
     assert(grove[0].seed != grove[1].seed);
     assert(grove[0].wood.triangle_count > 0 && grove[0].leaves.triangle_count > 0);

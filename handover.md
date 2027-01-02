@@ -12,6 +12,11 @@ What Loki is, how it is built, and what to know before changing it. What is left
 
 Loki is a small, statically typed scripting language with C syntax, written in Odin: about 70,000 lines of Odin and 28,000 of Loki, tests and examples included. It has a bytecode VM with an x86-64 numeric JIT, SDL3 libraries for games (2D, 3D, input, sound), a synthesizer, a widget library, and headless libraries for files, networking, data and terminals. Scripts run in `loki`, are packed with their assets into a `.fenrir` file that `loki` runs locked, or are translated to Odin and compiled by `loki-tp`.
 
+The fauna, flora and texture refactor status is in [refactor.md](refactor.md).
+Biome and Explorer still use the legacy code-built fauna catalog in
+`std:prefab/fauna/stock`; it duplicates the TOML and needs explicit-data
+migration. No example prefab assets were changed by this refactor.
+
 1. Read this file and [README.md](README.md), the reference for users. The pages in `doc/API/` cover each module.
 2. Odin is on the PATH. `build.bat` (or `build.sh`) builds everything into `bin/`. To leave that alone, build elsewhere: `odin build tools/loki -o:speed -out:<dir>\loki.exe` (about half a minute). A `loki.exe` built that way needs `bin` on the PATH for the SDL3 DLLs, even for scripts that don't use SDL3: only `build.bat` passes the linker flags that load them late.
 3. Check changes with the one entry point in `bench/`. `test` is for every change; `features` takes minutes, and is only run now and then, when asked for (keep `bench/features.md` if it changed):

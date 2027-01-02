@@ -3,7 +3,7 @@
 //     import "std:life/foliage";
 //     import "sdl:g3d";
 //
-//     foliage.Plant p = foliage.oak(42);
+//     foliage.Plant p = foliage.generate(foliage.wide_branching_spec(), 42);
 //     g3d.Mesh trunk  = g3d.mesh(p.wood.vertices, p.wood.indices);
 //     g3d.Mesh canopy = g3d.mesh(p.leaves.vertices, p.leaves.indices);
 //
@@ -1030,12 +1030,12 @@ Plant generate(Spec spec, int seed = 1, int lod = 0) {
 }
 
 // ---------------------------------------------------------------------------
-// Built-in Species Specs (customizable before passing to generate())
+// Code-built growth forms (customizable before passing to generate())
 // ---------------------------------------------------------------------------
 
-Spec oak_spec() {
+Spec wide_branching_spec() {
     return Spec{
-        .name           = "oak",
+        .name           = "wide_branching",
         .axiom          = "FFX",
         .rules          = [
             Rule{.sym = "X", .replacement = "[&+FX][\\^-FX][/&FX]~FX", .weight = 0.55},
@@ -1078,9 +1078,9 @@ Spec oak_spec() {
     };
 }
 
-Spec birch_spec() {
+Spec slender_branching_spec() {
     return Spec{
-        .name           = "birch",
+        .name           = "slender_branching",
         .axiom          = "FFFX",
         .rules          = [
             Rule{.sym = "X", .replacement = "[\\+FX][/-FX]F[&X]~X", .weight = 0.60},
@@ -1122,9 +1122,9 @@ Spec birch_spec() {
     };
 }
 
-Spec pine_spec() {
+Spec tiered_branching_spec() {
     return Spec{
-        .name           = "pine",
+        .name           = "tiered_branching",
         .axiom          = "FF!A",
         .rules          = [
             // Monopodial trunk with 4-way radial whorls of pitched-down boughs
@@ -1171,9 +1171,9 @@ Spec pine_spec() {
     };
 }
 
-Spec palm_spec() {
+Spec trunk_whorl_spec() {
     return Spec{
-        .name           = "palm",
+        .name           = "trunk_whorl",
         .axiom          = "T",
         .rules          = [
             Rule{.sym = "T", .replacement = "F~+F~F~F~-F~F~W", .weight = 0.6},
@@ -1214,9 +1214,9 @@ Spec palm_spec() {
     };
 }
 
-Spec willow_spec() {
+Spec drooping_branching_spec() {
     return Spec{
-        .name           = "willow",
+        .name           = "drooping_branching",
         .axiom          = "FFX",
         .rules          = [
             Rule{.sym = "X", .replacement = "[&+FX][\\^-FX][/&FX]~FY", .weight = 0.65},
@@ -1260,9 +1260,9 @@ Spec willow_spec() {
     };
 }
 
-Spec bush_spec() {
+Spec radial_branching_spec() {
     return Spec{
-        .name           = "bush",
+        .name           = "radial_branching",
         .axiom          = "[+X][-X][&X][^X][\\+X]",
         .rules          = [
             Rule{.sym = "X", .replacement = "F[+X][-X]&XL",  .weight = 0.6},
@@ -1300,9 +1300,9 @@ Spec bush_spec() {
     };
 }
 
-Spec fern_spec() {
+Spec frond_rosette_spec() {
     return Spec{
-        .name           = "fern",
+        .name           = "frond_rosette",
         .axiom          = "FW",
         .rules          = [],
         .iterations     = 1,
@@ -1338,9 +1338,9 @@ Spec fern_spec() {
     };
 }
 
-Spec dead_tree_spec() {
+Spec bare_branching_spec() {
     return Spec{
-        .name           = "dead_tree",
+        .name           = "bare_branching",
         .axiom          = "FF~X",
         .rules          = [
             Rule{.sym = "X", .replacement = "[&+~FX][\\^-~FX]~FX", .weight = 0.50},
@@ -1372,9 +1372,9 @@ Spec dead_tree_spec() {
     };
 }
 
-Spec coral_spec() {
+Spec tube_branching_spec() {
     return Spec{
-        .name           = "coral",
+        .name           = "tube_branching",
         .axiom          = "FX",
         .rules          = [
             Rule{.sym = "X", .replacement = "[+FX][-FX][&FX]",    .weight = 0.55},
@@ -1406,9 +1406,9 @@ Spec coral_spec() {
     };
 }
 
-Spec mushroom_spec() {
+Spec cap_cluster_spec() {
     return Spec{
-        .name           = "mushroom",
+        .name           = "cap_cluster",
         .axiom          = "M",
         .rules          = [
             Rule{.sym = "M", .replacement = "[~F~F~FL][+~f&~F~FL][\\-~f^~F~FL][/-~f&~FL]", .weight = 0.6},
@@ -1447,9 +1447,9 @@ Spec mushroom_spec() {
     };
 }
 
-Spec cyber_tree_spec() {
+Spec node_branching_spec() {
     return Spec{
-        .name           = "cyber_tree",
+        .name           = "node_branching",
         .axiom          = "FFX",
         .rules          = [
             Rule{.sym = "X", .replacement = "[+FX][-FX][&FX][^FX]FL", .weight = 0.55},
@@ -1486,9 +1486,9 @@ Spec cyber_tree_spec() {
     };
 }
 
-Spec vine_spec() {
+Spec trailing_branching_spec() {
     return Spec{
-        .name           = "vine",
+        .name           = "trailing_branching",
         .axiom          = "V",
         .rules          = [
             Rule{.sym = "V", .replacement = "F[+L][-L]~F[\\+L][/-L]~V", .weight = 0.65},
@@ -1524,9 +1524,9 @@ Spec vine_spec() {
     };
 }
 
-Spec lightning_spec() {
+Spec forked_bolt_spec() {
     return Spec{
-        .name           = "lightning",
+        .name           = "forked_bolt",
         .axiom          = "Z",
         .rules          = [
             Rule{.sym = "Z", .replacement = "F~[+~F~F]F~[-~F]Z", .weight = 0.55},
@@ -1556,20 +1556,6 @@ Spec lightning_spec() {
         .collider_max_depth = -1,
     };
 }
-
-Plant oak(int seed = 1, int lod = 0)        { return generate(oak_spec(), seed, lod); }
-Plant birch(int seed = 1, int lod = 0)      { return generate(birch_spec(), seed, lod); }
-Plant pine(int seed = 1, int lod = 0)       { return generate(pine_spec(), seed, lod); }
-Plant palm(int seed = 1, int lod = 0)       { return generate(palm_spec(), seed, lod); }
-Plant willow(int seed = 1, int lod = 0)     { return generate(willow_spec(), seed, lod); }
-Plant bush(int seed = 1, int lod = 0)       { return generate(bush_spec(), seed, lod); }
-Plant fern(int seed = 1, int lod = 0)       { return generate(fern_spec(), seed, lod); }
-Plant dead_tree(int seed = 1, int lod = 0)  { return generate(dead_tree_spec(), seed, lod); }
-Plant coral(int seed = 1, int lod = 0)      { return generate(coral_spec(), seed, lod); }
-Plant mushroom(int seed = 1, int lod = 0)   { return generate(mushroom_spec(), seed, lod); }
-Plant cyber_tree(int seed = 1, int lod = 0) { return generate(cyber_tree_spec(), seed, lod); }
-Plant vine(int seed = 1, int lod = 0)       { return generate(vine_spec(), seed, lod); }
-Plant lightning(int seed = 1, int lod = 0)  { return generate(lightning_spec(), seed, lod); }
 
 // Generate `count` seeded variants of a Spec for instanced forests.
 Plant[] forest_variants(Spec s, int count, int base_seed = 1, int lod = 0) {

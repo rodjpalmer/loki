@@ -24,6 +24,7 @@ import "std:life/building_genes";
 import "std:life/fauna";
 import "std:demo/fauna_taxa";
 import "std:life/fauna_genes";
+import animal_stock "std:prefab/fauna/stock";
 import "std:life/flora_genes";
 import "std:demo/flora_taxa";
 import "std:life/genes";
@@ -670,7 +671,7 @@ void add(Kit k, Role role, int n, math.Rng rng) {
             name = NATIVES[which].name;
             had.push(name);
             herd = NATIVES[which].herd;
-            g = fauna_genes.mutate(fauna_genes.preset(NATIVES[which].name), rng, 0.10);
+            g = fauna_genes.mutate(animal_stock.preset(NATIVES[which].name), rng, 0.10);
         }
         g = suited(k, g, role, rng);
         herd = imax(int(float(herd) * lerp(0.4, 1.7, genes_share3(l.herd)) + 0.5), 1);
@@ -890,7 +891,7 @@ Kit kit_at(Site s) {
         string name = fauna_taxa.preset_for(one);
         if (name == "" || is_in(had, name)) continue;
         had.push(name);
-        for (Native n : NATIVES) if (n.name == name) beasts.push(Animal{ .genome = fauna_genes.preset(name), .name = name, .role = n.role, .herd = n.herd, .share = n.role == .Hunter ? 0.22 : n.role == .Grazer ? 0.5 : 0.4 });
+        for (Native n : NATIVES) if (n.name == name) beasts.push(Animal{ .genome = animal_stock.preset(name), .name = name, .role = n.role, .herd = n.herd, .share = n.role == .Hunter ? 0.22 : n.role == .Grazer ? 0.5 : 0.4 });
     }
     if (beasts.len > 0) k.animals = beasts;
     return k;

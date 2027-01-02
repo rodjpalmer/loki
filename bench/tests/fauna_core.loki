@@ -16,3 +16,32 @@ test "custom animals and genetics need no biome or prefab data" {
     fauna_genes.Genome child = fauna_genes.breed(g, fauna_genes.random(math.rng(2)), math.rng(3));
     assert(fauna_genes.encode(fauna_genes.decode(child)) == child);
 }
+
+bool same_mesh(fauna.Animal a, fauna.Animal b) {
+    if (a.parts.len != b.parts.len) return false;
+    for (int i = 0; i < a.parts.len; i++) {
+        float[] x = a.parts[i].mesh.vertices;
+        float[] y = b.parts[i].mesh.vertices;
+        if (x.len != y.len) return false;
+        for (int j = 0; j < x.len; j++) if (x[j] != y[j]) return false;
+    }
+    return true;
+}
+
+test "animal names do not choose anatomy" {
+    fauna.Spec s = fauna.Spec{ .name = "custom", .plan = .Quadruped, .length = 1.7, .height = 1.08, .width = 0.68, .head_size = 0.38, .neck_len = 0.72, .seed = 1, .lod = 1 };
+    fauna.Animal base = fauna.build(s);
+    for (string name : ["bear", "horse", "other"]) {
+        fauna.Spec named = s with { name = name };
+        fauna.Animal a = fauna.build(named);
+        assert(same_mesh(base, a), name);
+        assert(fauna_genes.from_spec(named) == fauna_genes.from_spec(s));
+        a.free();
+    }
+    fauna.Animal thick = fauna.build(s with { neck_width = 0.60 });
+    fauna.Animal maned = fauna.build(s with { mane = true });
+    assert(!same_mesh(base, thick));
+    assert(!same_mesh(base, maned));
+    assert(thick.spec.neck_width == 0.60);
+    base.free(); thick.free(); maned.free();
+}

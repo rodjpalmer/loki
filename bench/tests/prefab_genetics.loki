@@ -30,7 +30,6 @@ test "optional flora genome collection" {
     assert(f.genetics.system == "std:life/flora_genes" && f.presets.len == 37);
     for (prefab.Preset p : f.presets) {
         assert(flora.to_hex(try flora.from_hex(p.genome)) == p.genome, p.name);
-        assert(flora.to_hex(flora.preset(p.name)) == p.genome, p.name);
     }
 }
 

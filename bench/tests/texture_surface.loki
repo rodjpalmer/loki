@@ -1,0 +1,37 @@
+import "loki:texture";
+import surface "std:art/texture_surface";
+import "std:art/shiny";
+
+test "code-built surfaces need neither stock nor genetics" {
+    surface.Spec spec = surface.Spec{
+        .structure = surface.Structure{ .family = int(surface.Family.Built), .style = 0, .cells = 7, .stretch = 3, .width = 2, .seed = 19 },
+        .colour = surface.Colour{ .hue = 2, .sat = 2, .val = 4, .contrast = 3, .drift = 4, .variety = 4 },
+        .surface = surface.Surface{ .relief = 8, .gloss = 5, .growth = 4, .growth_cover = 5 }
+    };
+    texture.Recipe wall = surface.recipe(spec);
+    assert(surface.valid(spec));
+    assert(!surface.valid(spec with { structure = spec.structure with { style = 8 } }));
+    assert(!surface.valid(spec with { colour = spec.colour with { harmony = -1 } }));
+    assert(!surface.valid(spec with { surface = spec.surface with { glow = 8 } }));
+    texture.Maps maps = texture.tile_maps(wall, 32);
+    assert(wall.layers.len > 2 && maps.color.w == 32 && maps.normal.w == 32);
+    surface.Structure changed = spec.structure with { style = 5, seed = 7 };
+    assert(maps.color.rgba != texture.tile_maps(surface.recipe(spec with { structure = changed }), 32).color.rgba);
+    texture.Recipe custom = texture.Recipe{ .layers = [shiny.clouded(4, [0x203040, 0xA0B0C0])] } |> shiny.wet(0.5, 3);
+    assert(texture.tile(custom, 16).w == 16);
+}
+
+test "explicit liquids animate and retain glow" {
+    surface.Spec spec = surface.Spec{
+        .structure = surface.Structure{ .family = int(surface.Family.Liquid), .style = 3, .cells = 6, .stretch = 3 },
+        .colour = surface.Colour{ .hue = 2, .sat = 3, .val = 6, .glow_hue = 1, .glow_sat = 3 },
+        .surface = surface.Surface{ .relief = 8, .glow = 7, .waves = 4, .flow = 6 }
+    };
+    texture.Recipe r = surface.recipe(spec);
+    texture.Maps start = texture.tile_maps(r, 32);
+    assert(r.moves() && start.color.rgba == texture.tile_maps(r.at(1.0), 32).color.rgba);
+    assert(start.color.rgba != texture.tile_maps(r.at(0.37), 32).color.rgba);
+    int lit = 0;
+    for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) if (start.glow.color(x, y) != 0) lit++;
+    assert(lit > 0);
+}

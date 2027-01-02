@@ -177,7 +177,7 @@ void dress(g3d.Sky s, weather.Climate k, weather.Atmosphere a) {
 
 // A bolt, one high, its foot at 0.
 g3d.Mesh bolt(int seed) {
-    foliage.MeshData m = foliage.lightning(seed).wood;
+    foliage.MeshData m = foliage.generate(foliage.forked_bolt_spec(), seed).wood;
     float low = 100000;
     float high = -100000;
     for (int i = 0; i < m.vertices.len; i += 12) { low = min(low, m.vertices[i + 1]); high = max(high, m.vertices[i + 1]); }

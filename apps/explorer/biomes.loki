@@ -5,7 +5,7 @@
 
 import "loki:math";
 import "std:demo/biome";
-import "std:life/fauna_genes";
+import animal_stock "std:prefab/fauna/stock";
 import "std:life/flora_genes";
 import "std:strings";
 import "country";
@@ -35,7 +35,7 @@ biome.Kit natural() {
     site = nature_biome.site(country.here.observations);
     kit = biome.kit_at(site);
     folder = country.here.folder;
-    kit.animals = [biome.Animal{ .genome = fauna_genes.preset(n), .name = n, .role = .Grazer, .herd = 6, .share = 1.0 } for n in HERDS];
+    kit.animals = [biome.Animal{ .genome = animal_stock.preset(n), .name = n, .role = .Grazer, .herd = 6, .share = 1.0 } for n in HERDS];
     float heat = float(site.heat());
     country.dye(clamp((10.0 - float(site.wet())) / 4.5, 0.0, 1.0) * clamp((heat - 7.0) / 3.5, 0.0, 1.0), clamp((5.0 - heat) / 3.0, 0.0, 1.0));
     return kit;

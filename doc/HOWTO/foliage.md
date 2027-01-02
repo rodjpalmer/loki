@@ -2,7 +2,7 @@
 
 `std:life/foliage` generates 3D trees, conifers, palms, weeping willows, bushes, ferns, coral, giant mushrooms, cyberpunk wire-trees, vines, and lightning bolts from stochastic 3D L-systems with zero external model or image assets. Every function and type is listed in [API — `std:life/foliage`](../API/std/life.md#stdlifefoliage).
 
-See [examples/3d/foliage/foliage.loki](../../examples/3d/foliage/foliage.loki) for an interactive 3D studio browsing all 13 built-in species, live LOD switching, leaf-style overrides, procedural bark & alpha-cutout leaf textures, trunk colliders, mixed forest grove instancing, and `.obj` export.
+See [examples/3d/foliage/foliage.loki](../../examples/3d/foliage/foliage.loki) for an interactive 3D studio browsing 13 example forms, live LOD switching, leaf-style overrides, procedural bark & alpha-cutout leaf textures, trunk colliders, mixed forest grove instancing, and `.obj` export.
 
 ## 1. One-Line Trees in `sdl:g3d`
 
@@ -12,7 +12,7 @@ See [examples/3d/foliage/foliage.loki](../../examples/3d/foliage/foliage.loki) f
 import "std:life/foliage";
 import "sdl:g3d";
 
-foliage.Plant p = foliage.oak(42);
+foliage.Plant p = foliage.generate(foliage.wide_branching_spec(), 42);
 g3d.Mesh trunk  = g3d.mesh(p.wood.vertices, p.wood.indices);
 g3d.Mesh canopy = g3d.mesh(p.leaves.vertices, p.leaves.indices);
 
@@ -43,11 +43,11 @@ Because `sdl:g3d` leaves out pixels whose alpha is no more than the material's `
 
 ## 3. Customizing Species & Writing Your Own L-System Rules
 
-Every built-in species has a `*_spec()` constructor (or `foliage.spec("oak")`) returning a mutable `foliage.Spec` you can tweak before calling `foliage.generate(sp, seed, lod)`:
+Code-built growth forms such as `wide_branching_spec()` and `tiered_branching_spec()` return a mutable `foliage.Spec` you can tweak before calling `foliage.generate(sp, seed, lod)`. Named plant genomes are optional data under `std/prefab/flora`.
 
 ```c
 // Autumn oak using crossed alpha-cutout leaf cards instead of low-poly clumps
-foliage.Spec autumn = foliage.oak_spec();
+foliage.Spec autumn = foliage.wide_branching_spec();
 autumn.leaf_style     = .Cards;
 autumn.leaf_color     = 0xC84218;
 autumn.leaf_color_alt = 0xE89A24;
@@ -86,7 +86,7 @@ foliage.Plant p = foliage.generate(bonsai, 7, 0);
 
 ## 4. Forests, LODs, Colliders & `.obj` Export
 
-* **Fast forest instancing:** Generate 3–6 seeded variants once at startup with `foliage.forest_variants(foliage.pine_spec(), 5, 100, 1)`, bake their `g3d.Mesh` handles, and draw them across hundreds of positions with varied `yaw` and `scale`. `foliage.forest_stream` makes the same ones one at a time, so that a loading screen can move on in between.
+* **Fast forest instancing:** Generate 3–6 seeded variants once at startup with `foliage.forest_variants(foliage.tiered_branching_spec(), 5, 100, 1)`, bake their `g3d.Mesh` handles, and draw them across hundreds of positions with varied `yaw` and `scale`. `foliage.forest_stream` makes the same ones one at a time, so that a loading screen can move on in between.
 * **Built-in LODs:** Pass `lod = 0` (close-up), `lod = 1` (mid-range), or `lod = 2` (distant forest). Higher LODs cut iterations and cylinder sides while gently enlarging canopy pieces so the silhouette stays intact at a fraction of the triangles.
 * **Collision & attachments:** Every `Plant` exposes `p.colliders` (trunk capsule segments), `p.segments` (the full 3D branch skeleton), and `p.tips` (branch tip positions and directions for attaching lanterns, fruit, glowing spores, or fireflies).
 * **Wavefront `.obj` export:** Call `foliage.to_obj(p)` to serialize both `wood` and `leaves` groups to standard `.obj` text for inspection or external tools.

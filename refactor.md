@@ -35,11 +35,13 @@ the core named catalogs. Explorer's birds also load app-owned bird specs.
 Animal taxonomy mapping has moved from `fauna` into
 optional `std:demo/fauna_taxa`; plant taxonomy and height policy are in
 `std:demo/flora_taxa`. Explorer and the biome demo use both. The
-underlying `fauna` and `fauna_genes` named catalogs remain in use by Explorer,
-the biome demo and existing tests: migrate these consumers to explicitly
-supplied data before removing the catalogs. Plant genetics still calls named
-foliage templates, and its species selection and biome consumers still need
-separation. Known bugs are deferred until after migration.
+`fauna` and `fauna_genes` no longer own named catalogs. To preserve the
+existing biome and Explorer behavior without adding assets to examples, the
+old code-built catalog now lives in `std:prefab/fauna/stock`; it duplicates the
+TOML stock and still needs migration to explicitly supplied data. Generic
+foliage growth forms replace named templates, and flora genetics also accepts
+caller-supplied forms. Texture recipe construction is in the independent
+`std:art/texture_surface`; genetics adapts genomes to its explicit spec.
 
 Focused checks: the building, flora, fauna and fauna-genetics examples each
 load their bundled stock under strict bastion. The optional genome collection

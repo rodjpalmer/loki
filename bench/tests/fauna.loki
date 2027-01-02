@@ -1,6 +1,7 @@
 import "std:vec3";
 import "std:3d/rig";
 import "std:life/fauna";
+import stock "../fauna_stock";
 import "std:demo/fauna_taxa";
 import "loki:texture";
 
@@ -34,10 +35,10 @@ bool all_matrices_finite(rig.Rig sk) {
 }
 
 test "all SDF+skinned species presets build valid meshes and deform cleanly" {
-    string[] names = fauna.preset_names();
+    string[] names = stock.preset_names();
     assert(names.len == 25);
     for (int i = 0; i < names.len; i += 1) {
-        fauna.Animal a = fauna.from_name(names[i], 42, 1);
+        fauna.Animal a = stock.from_name(names[i], 42, 1);
         assert(a.parts.len >= 2);
         assert(a.total_triangles() > 100);
         for (int j = 0; j < a.parts.len; j += 1) {
@@ -71,9 +72,9 @@ test "all SDF+skinned species presets build valid meshes and deform cleanly" {
 test "LOD levels strictly reduce triangle count across body plans" {
     string[] sample = ["wolf", "eagle", "shark", "lizard", "beetle"];
     for (int i = 0; i < sample.len; i += 1) {
-        fauna.Animal a0 = fauna.from_name(sample[i], 7, 0);
-        fauna.Animal a1 = fauna.from_name(sample[i], 7, 1);
-        fauna.Animal a2 = fauna.from_name(sample[i], 7, 2);
+        fauna.Animal a0 = stock.from_name(sample[i], 7, 0);
+        fauna.Animal a1 = stock.from_name(sample[i], 7, 1);
+        fauna.Animal a2 = stock.from_name(sample[i], 7, 2);
         int t0 = a0.total_triangles();
         int t1 = a1.total_triangles();
         int t2 = a2.total_triangles();
@@ -101,9 +102,9 @@ test "surface_recipe covers all organic SurfaceKinds" {
 }
 
 test "deterministic seeding reproduces identical geometry" {
-    fauna.Animal a1 = fauna.wolf(123, 2);
-    fauna.Animal a2 = fauna.wolf(123, 2);
-    fauna.Animal b1 = fauna.wolf(999, 2);
+    fauna.Animal a1 = stock.from_name("wolf", 123, 2);
+    fauna.Animal a2 = stock.from_name("wolf", 123, 2);
+    fauna.Animal b1 = stock.from_name("wolf", 999, 2);
     assert(a1.total_triangles() == a2.total_triangles());
     assert(a1.parts[0].mesh.vertices[0] == a2.parts[0].mesh.vertices[0]);
     assert(a1.parts[0].mesh.vertices[8] == a2.parts[0].mesh.vertices[8]);
@@ -112,24 +113,24 @@ test "deterministic seeding reproduces identical geometry" {
 }
 
 test "taxonomy mapping" {
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Canidae")).plan == fauna.BodyPlan.Quadruped);
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Cervidae")).horns == fauna.HornStyle.Antler);
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Accipitridae")).plan == fauna.BodyPlan.Avian);
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Salmonidae")).plan == fauna.BodyPlan.Aquatic);
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Crocodylidae")).scutes);
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Araneidae")).leg_pairs == 4);
-    assert(fauna.spec_by_name(fauna_taxa.preset_for("Formicidae")).plan == fauna.BodyPlan.Arthropod);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Canidae")).plan == fauna.BodyPlan.Quadruped);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Cervidae")).horns == fauna.HornStyle.Antler);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Accipitridae")).plan == fauna.BodyPlan.Avian);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Salmonidae")).plan == fauna.BodyPlan.Aquatic);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Crocodylidae")).scutes);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Araneidae")).leg_pairs == 4);
+    assert(stock.spec_by_name(fauna_taxa.preset_for("Formicidae")).plan == fauna.BodyPlan.Arthropod);
 }
 
 test "wildlife behaviours simulate cleanly and flee responds to threat" {
-    fauna.Agent deer_a = fauna.agent(fauna.deer(1, 2), vec3.of(0, 0, 0), fauna.Behavior.Graze, 1);
-    fauna.Agent bird0 = fauna.agent(fauna.eagle(2, 2), vec3.of(0, 4, 0), fauna.Behavior.Flock, 2);
-    fauna.Agent bird1 = fauna.agent(fauna.crow(3, 2), vec3.of(1.5, 4.2, 0.5), fauna.Behavior.Flock, 3);
-    fauna.Agent bird2 = fauna.agent(fauna.robin(4, 2), vec3.of(-1.2, 3.8, -0.8), fauna.Behavior.Flock, 4);
-    fauna.Agent fish0 = fauna.agent(fauna.trout(5, 2), vec3.of(2, 0.5, 2), fauna.Behavior.Swim, 5);
-    fauna.Agent fish1 = fauna.agent(fauna.koi(6, 2), vec3.of(2.6, 0.6, 2.2), fauna.Behavior.Swim, 6);
-    fauna.Agent bug0 = fauna.agent(fauna.beetle(7, 2), vec3.of(-2, 0, 1), fauna.Behavior.Wander, 7);
-    fauna.Agent perched = fauna.agent(fauna.robin(8, 2), vec3.of(0, 2, -2), fauna.Behavior.Perch, 8);
+    fauna.Agent deer_a = fauna.agent(stock.from_name("deer", 1, 2), vec3.of(0, 0, 0), fauna.Behavior.Graze, 1);
+    fauna.Agent bird0 = fauna.agent(stock.from_name("eagle", 2, 2), vec3.of(0, 4, 0), fauna.Behavior.Flock, 2);
+    fauna.Agent bird1 = fauna.agent(stock.from_name("crow", 3, 2), vec3.of(1.5, 4.2, 0.5), fauna.Behavior.Flock, 3);
+    fauna.Agent bird2 = fauna.agent(stock.from_name("robin", 4, 2), vec3.of(-1.2, 3.8, -0.8), fauna.Behavior.Flock, 4);
+    fauna.Agent fish0 = fauna.agent(stock.from_name("trout", 5, 2), vec3.of(2, 0.5, 2), fauna.Behavior.Swim, 5);
+    fauna.Agent fish1 = fauna.agent(stock.from_name("koi", 6, 2), vec3.of(2.6, 0.6, 2.2), fauna.Behavior.Swim, 6);
+    fauna.Agent bug0 = fauna.agent(stock.from_name("beetle", 7, 2), vec3.of(-2, 0, 1), fauna.Behavior.Wander, 7);
+    fauna.Agent perched = fauna.agent(stock.from_name("robin", 8, 2), vec3.of(0, 2, -2), fauna.Behavior.Perch, 8);
 
     fauna.Agent[] all = [deer_a, bird0, bird1, bird2, fish0, fish1, bug0, perched];
     float d_start = vec3.distance(deer_a.pos, vec3.of(1.2, 0, 0));
@@ -148,8 +149,8 @@ test "wildlife behaviours simulate cleanly and flee responds to threat" {
 }
 
 test "a coat lies once around the body, with its markings in the picture" {
-    for (string name : fauna.preset_names()) {
-        fauna.Spec s = fauna.spec_by_name(name, 9, 2);
+    for (string name : stock.preset_names()) {
+        fauna.Spec s = stock.spec_by_name(name, 9, 2);
         s.coated = true;
         fauna.Animal a = fauna.build(s);
         fauna.Part[] worn = [p for p in a.parts if p.coated];
@@ -166,7 +167,7 @@ test "a coat lies once around the body, with its markings in the picture" {
         assert(i.rgba.len == 64 * 64 * 4);
         a.free();
     }
-    fauna.Spec cow = fauna.cow_spec(3);
+    fauna.Spec cow = stock.spec_by_name("cow", 3);
     texture.Image i = texture.tile(fauna.coat(cow), 64);
     int dark = 0;
     for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) if ((i.color(x, y) >> 8 & 255) < 128) dark++;
@@ -176,12 +177,12 @@ test "a coat lies once around the body, with its markings in the picture" {
 test "names of animals find a body that looks like them" {
     assert(fauna_taxa.preset_for("Rupicapra") == "chamois" && fauna_taxa.preset_for("Anatidae") == "duck" && fauna_taxa.preset_for("cow") == "cow");
     assert(fauna_taxa.preset_for("Orchidaceae") == "");
-    for (string taxon, string name : fauna_taxa.TAXA) assert(fauna.spec_by_name(name).name == name, taxon);
+    for (string taxon, string name : fauna_taxa.TAXA) assert(stock.spec_by_name(name).name == name, taxon);
 }
 
 test "horns of every style" {
     for (fauna.HornStyle h : [fauna.HornStyle.Curved, fauna.HornStyle.Tusks, fauna.HornStyle.RhinoHorn, fauna.HornStyle.Cattle, fauna.HornStyle.Hooked]) {
-        fauna.Spec s = fauna.goat_spec(1, 2);
+        fauna.Spec s = stock.spec_by_name("goat", 1, 2);
         s.horns = h;
         fauna.Animal a = fauna.build(s);
         // slim ones are parts of their own, the others belong to the body
@@ -193,8 +194,8 @@ test "horns of every style" {
 }
 
 test "four legs reach the ground, however coarse the mesh" {
-    for (string name : fauna.preset_names()) for (int lod = 0; lod < 3; lod++) {
-        fauna.Spec s = fauna.spec_by_name(name, 4, lod);
+    for (string name : stock.preset_names()) for (int lod = 0; lod < 3; lod++) {
+        fauna.Spec s = stock.spec_by_name(name, 4, lod);
         if (s.plan != fauna.BodyPlan.Quadruped) continue;
         fauna.Animal a = fauna.build(s);
         float[] v = a.parts[0].mesh.vertices;

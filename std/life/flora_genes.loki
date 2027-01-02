@@ -202,10 +202,10 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
         case .Broadleaf:
             match (f.style % 4) {
                 case 1:                         // slender, as a birch
-                    s = foliage.birch_spec();
+                    s = foliage.slender_branching_spec();
                     s.axiom = "FF" + repeat("F", extra) + "X";
                 case 2:                         // an umbrella, as an acacia
-                    s = foliage.oak_spec();
+                    s = foliage.wide_branching_spec();
                     s.axiom = "FF" + repeat("F", extra) + "[&X][\\\\\\&X][///&X]";
                     s.rules = [rule("X", "FF[+^FL][-^FL]^FL", 0.6), rule("X", "FF[+^FL]^F[-FL]L", 0.4)];
                     s.iterations = 1;
@@ -214,7 +214,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
                     s.leaf_size = 1.0;
                     more = 0;
                 case 3:                         // a column, as a poplar
-                    s = foliage.birch_spec();
+                    s = foliage.slender_branching_spec();
                     s.axiom = "F" + repeat("F", extra) + "A";
                     s.rules = [rule("A", "[&FL][\\\\&FL][\\\\\\\\&FL][//&FL]!FA")];
                     s.iterations = 6;
@@ -224,11 +224,11 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
                     s.leaf_size = 0.44;
                     s.leaf_min_depth = 0;
                 default:                        // wide, as an oak
-                    s = foliage.oak_spec();
+                    s = foliage.wide_branching_spec();
                     s.axiom = "F" + repeat("F", extra) + "X";
             }
         case .Conifer:
-            s = foliage.pine_spec();
+            s = foliage.tiered_branching_spec();
             s.leaf_min_depth = 0;               // the top has some, too
             match (f.style == 3 ? 3 : f.style % 3) {
                 case 3:                         // a spire with tiers of boughs that hang, as a spruce
@@ -258,7 +258,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
                     s.axiom = "F" + repeat("F", extra / 2) + "!A";
             }
         case .Palm:
-            s = foliage.palm_spec();
+            s = foliage.trunk_whorl_spec();
             string stalk = repeat("F~", 3 + extra);
             match (f.style % 3) {
                 case 1:                         // several from one root
@@ -277,12 +277,12 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
             s.rules = [];
             more = 0;
         case .Willow:
-            s = foliage.willow_spec();
+            s = foliage.drooping_branching_spec();
             s.axiom = "F" + repeat("F", extra) + "X";
             s.gravity = 0.05;
             s.leaf_min_depth = 1;
         case .Bush:
-            s = foliage.bush_spec();
+            s = foliage.radial_branching_spec();
             if (f.style % 3 == 1) {             // stems that stand, as a broom
                 s.axiom = "[X][+X][-X][&X][^X]";
                 s.angle = 20.0;
@@ -295,12 +295,12 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
                 s.leaf_flatness = 0.6;
             }
         case .Fern:
-            s = foliage.fern_spec();
+            s = foliage.frond_rosette_spec();
             s.axiom = f.style % 2 == 0 ? "FW" : "F" + repeat("F", extra) + "W\"W";
             if (f.style % 2 == 1) s.step_len = 0.35;
             more = 0;
         case .Succulent:
-            s = foliage.fern_spec();
+            s = foliage.frond_rosette_spec();
             s.rules = [];
             s.leaf_count = 11;
             s.frond_len = 0.75;
@@ -316,7 +316,7 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
             }
             more = 0;
         case .Cactus:
-            s = foliage.coral_spec();
+            s = foliage.tube_branching_spec();
             s = s with { rules = [], step_len = 0.55, radius = 0.24, radius_decay = 0.78, taper = 0.985, min_radius = 0.05, angle = 40.0, angle_jitter = 0.12, tropism = 0.0,
                          trunk_sides = 9, min_sides = 7, root_flare = 0.9, round_ends = 0.9, len_decay = 0.72, collider_max_depth = 1 };
             string top = repeat("F", 1 + extra);
@@ -331,12 +331,12 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
             }
             more = 0;
         case .Mushroom:
-            s = foliage.mushroom_spec();
+            s = foliage.cap_cluster_spec();
             if (f.style % 3 == 1) s = s with { axiom = "~F~F" + repeat("~F", extra) + "L", rules = [], radius = 0.2, leaf_size = 1.0 };        // one
             else if (f.style % 3 == 2) s = s with { axiom = "[+F~FL][-~F~FL][&FL][^~F~F~FL][\\\\+FL][//-~F~FL]", rules = [], radius = 0.08, leaf_size = 0.36, angle = 24.0 };       // a troop
             more = 0;
         case .Coral:
-            s = foliage.coral_spec();
+            s = foliage.tube_branching_spec();
             s.round_ends = 0.8;
             if (f.style % 3 == 1) s = s with { rules = [rule("X", "[+FX][-FX]FX")], angle = 24.0, radius = 0.07, min_radius = 0.02, tropism = 0.12 };        // a fan
             else if (f.style % 3 == 2) {        // tubes
@@ -344,11 +344,11 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
                 more = 0;
             }
         case .Vine:
-            s = foliage.vine_spec();
+            s = foliage.trailing_branching_spec();
             s = s with { leaf_style = .Fronds, frond_len = 0.34, frond_width = 0.2, frond_arch = 0.2, frond_droop = 0.9, leaf_count = 1 };
             if (f.style % 2 == 1) s = s with { start_down = true, start_y = 3.0, tropism_dir = vec3.of(0.0, -1.0, 0.0), tropism = 0.3 };         // from a branch
         case .Crystal:
-            s = foliage.cyber_tree_spec();
+            s = foliage.node_branching_spec();
             s = s with { round_ends = 0.6, node_stretch = 3.4, leaf_size = 0.2 };
             match (f.style % 3) {
                 case 1: ;                       // a tree
@@ -360,15 +360,15 @@ foliage.Spec habit_of(Kind k, FormGenes f) {
                     more = 0;
             }
         case .Grass, .Reed:
-            s = foliage.fern_spec();
+            s = foliage.frond_rosette_spec();
             s = s with { axiom = "W", rules = [], leaf_count = 12, frond_len = k == .Reed ? 1.7 : 0.5, frond_width = 0.05, frond_arch = 2.4, frond_droop = 0.8 };
             more = 0;
         case .Flower:
-            s = foliage.fern_spec();
+            s = foliage.frond_rosette_spec();
             s = s with { axiom = "[W]" + repeat("F~", 4), rules = [], step_len = 0.11, radius = 0.012, min_radius = 0.006, leaf_count = 6, frond_len = 0.2, frond_width = 0.06, frond_arch = 0.8 };
             more = 0;
         case .Snag:
-            s = foliage.dead_tree_spec();
+            s = foliage.bare_branching_spec();
             s.axiom = "F" + repeat("F", extra) + "~X";
     }
     s.iterations = genes.clampi(s.iterations + more, 1, 7);
@@ -389,15 +389,12 @@ foliage.LeafStyle leaf_style(Kind k, int shape, foliage.LeafStyle own) {
     }
 }
 
-// Its spec for foliage.generate. build() does that, and adds what blooms
-foliage.Spec to_spec(Genome g, float autumn = 0.0) {
-    Decoded d = decode(g);
+foliage.Spec apply_spec(Decoded d, foliage.Spec form, float autumn) {
     FormGenes f = d.form;
     LeafGenes l = d.leaf;
     Kind k = Kind(f.kind);
     Palette p = palette(l, autumn);
-    foliage.Spec s = habit_of(k, f);
-    s.name = lower(k.name);
+    foliage.Spec s = form with { name = lower(k.name) };
     float height = knob(f.height, 15, 0.5, 1.9);
     float spread = knob(f.spread, 7, 0.8, 1.15);
     s.step_len *= height;
@@ -449,12 +446,32 @@ foliage.Spec to_spec(Genome g, float autumn = 0.0) {
     return s;
 }
 
+// Apply a genome to a caller-supplied growth form without modifying that form.
+foliage.Spec to_spec_from(Genome g, foliage.Spec form, float autumn = 0.0) {
+    return apply_spec(decode(g), form, autumn);
+}
+
+// Its spec for foliage.generate. build() does that, and adds what blooms
+foliage.Spec to_spec(Genome g, float autumn = 0.0) {
+    Decoded d = decode(g);
+    return apply_spec(d, habit_of(Kind(d.form.kind), d.form), autumn);
+}
+
 // One plant of the species: wood, and leaves with flowers and fruit among them. seed: which one;
 // they differ by the genes `wild` and `vary`. lod: 0 near, 1, 2 far.
 foliage.Plant build(Genome g, int seed = 0, int lod = 0, float autumn = 0.0) {
     if (seed != 0) g = single(g, seed);
     Decoded d = decode(g);
-    foliage.Plant p = foliage.generate(to_spec(g, autumn), d.form.seed + seed * 64 + 1, lod);
+    foliage.Plant p = foliage.generate(apply_spec(d, habit_of(Kind(d.form.kind), d.form), autumn), d.form.seed + seed * 64 + 1, lod);
+    bloom(p, d, lod);
+    return p;
+}
+
+// As build(), using a supplied growth form rather than the kind's default.
+foliage.Plant build_from(Genome g, foliage.Spec form, int seed = 0, int lod = 0, float autumn = 0.0) {
+    if (seed != 0) g = single(g, seed);
+    Decoded d = decode(g);
+    foliage.Plant p = foliage.generate(apply_spec(d, form, autumn), d.form.seed + seed * 64 + 1, lod);
     bloom(p, d, lod);
     return p;
 }

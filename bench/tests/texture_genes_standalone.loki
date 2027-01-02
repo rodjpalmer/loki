@@ -1,0 +1,46 @@
+import "loki:math";
+import "loki:texture";
+import "loki:vm";
+import surface "std:art/texture_surface";
+import t "std:life/texture_genes";
+
+int sum(texture.Image img) {
+    int n = 7;
+    for (int x : img.rgba) n = (n * 31 + x) & 0xFFFFFFF;
+    return n;
+}
+
+test "genomes adapt to explicit surfaces without stock" {
+    math.Rng rng = math.rng(142);
+    int c = 7; int n = 7; int e = 7;
+    for (int i = 0; i < 80; i++) {
+        t.Genome g = t.random(rng, i % 16, 1.0);
+        texture.Recipe direct = surface.recipe(t.to_spec(g));
+        texture.Recipe genetic = t.recipe(g);
+        texture.Maps m = texture.tile_maps(direct.at(0.37), 16);
+        texture.Maps other = texture.tile_maps(genetic.at(0.37), 16);
+        assert(m.color.rgba == other.color.rgba && m.normal.rgba == other.normal.rgba && m.glow.rgba == other.glow.rgba);
+        assert(direct.moves() == genetic.moves());
+        c = (c * 33 + sum(m.color)) & 0xFFFFFFF;
+        n = (n * 33 + sum(m.normal)) & 0xFFFFFFF;
+        e = (e * 33 + sum(m.glow)) & 0xFFFFFFF;
+    }
+    assert(c == 139214111 && n == 180656808 && e == 46859406);
+}
+
+test "genomes still breed and round-trip without stock" {
+    math.Rng rng = math.rng(81);
+    t.Genome a = t.random(rng, int(t.Family.Rock));
+    t.Genome b = t.random(rng, int(t.Family.Liquid), 1.0);
+    t.Genome child = t.breed(a, b, rng);
+    assert((try t.from_hex(t.to_hex(child))) == child);
+    assert(texture.tile(t.recipe(child), 16).w == 16);
+}
+
+test "isolated VM embeds both surface factory and genetics" {
+    vm.VM m = try vm.create();
+    defer m.close();
+    try m.load("import \"loki:math\"; import \"loki:texture\"; import s \"std:art/texture_surface\"; import t \"std:life/texture_genes\"; "
+        + "int run() { math.Rng rng = math.rng(9); t.Genome g = t.random(rng, 4); return texture.tile(s.recipe(t.to_spec(g)), 16).w; }");
+    assert(int(try m.call("run", [])) == 16);
+}

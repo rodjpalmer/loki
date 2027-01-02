@@ -6,7 +6,7 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 
 | Module | Description |
 |---|---|
-| [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, 25 presets with painted coats, LOD 0–2, behaviours) |
+| [`std:life/fauna`](#stdlifefauna) | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (5 body plans, painted coats, LOD 0–2, behaviours) |
 | [`std:prefab/fauna/animal`](#stdprefabfaunaanimal) | optional TOML descriptions for the shared animal model |
 | [`std:life/genes`](#stdlifegenes) | how genes work for any kind of life: a struct with tags is a chromosome of 64 bits |
 | [`std:life/fauna_genes`](#stdlifefauna_genes) | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) over `std:life/fauna` + `std:art/shiny` |
@@ -48,7 +48,7 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 | `Animal.deform_part(i)` & `Animal.free()` | returns deformed 12-float vertices for `g3d.update_mesh` and releases `sdf.Skin` handles |
 | `texture.Recipe coat(Spec spec)` | the whole skin as one picture: surface, colours and markings. With `spec.coated = true` before `build`, the mesh keeps only belly and shade in its colours and wraps this picture once around (`Part.coated`); paint it with `textures.maps`. Without it the markings are colours of the corners, as coarse as the mesh |
 | `HornStyle`, `float horn_size` | `Curved`, `Antler`, `Tusks`, `RhinoHorn`, `Triple`, `Crown`, `Cattle`, `Hooked` |
-| 25 presets | `wolf`, `deer`, `bear`, `fox`, `horse`, `eagle`, `crow`, `robin`, `shark`, `trout`, `koi`, `lizard`, `crocodile`, `snake`, `beetle`, `ant`, `spider`, `cow`, `sheep`, `goat`, `chamois`, `ibex`, `boar`, `gull`, `duck` (+ `*_spec`, `preset_names()`, `from_name(name, seed, lod)`) |
+| `Spec.neck_width` | fraction of body width; zero uses the default. Anatomy depends on the spec, not its name |
 | Optional taxonomy mapping | `std:demo/fauna_taxa.preset_for(taxon)` maps a Latin name, genus or family to a demo animal name, or `""` if none matches. The application chooses how to resolve that name. |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
 
@@ -58,9 +58,10 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 with a `[spec]` and optional `[genetics]` table. `decode` returns the model
 spec alone. The genetic system is metadata, not an automatic import. Converted
 species descriptions are under `std/prefab/fauna/animal`, `bird`, `fish` and
-`insect`; these snapshots are not automatically bundled. The legacy named
-catalog is still used by existing fauna and biome callers while migration is
-in progress.
+`insect`; these snapshots are not automatically bundled. Version-1 bear
+descriptions without `neck_width` retain the original bear neck; an explicit
+value overrides it. The optional `std:prefab/fauna/stock` module contains the
+legacy code-built examples and genomes used by the biome demo.
 
 ## `std:life/genes`
 
@@ -124,7 +125,7 @@ import "std:life/fauna_genes";
 | `struct Genome { u64 body; u64 coat; u64 behavior; }` | 3 independent 64-bit chromosomes; swap freely (`g with { coat = other.coat }`) |
 | `decode_body` / `encode_body`, `decode_coat` / `encode_coat`, `decode_behavior` / `encode_behavior`, `decode` / `encode` | lossless bit-exact gene access (`BodyGenes`, `CoatGenes`, `BehaviorGenes`, `Decoded`). `BODY`, `COAT` and `BEHAVIOR` are their tables for `genes.differences` and the like; `all(g)` and `of(c)` go to three `u64`s and back |
 | `to_hex` / `from_hex`, `to_codons` / `from_codons` | 48-hex-digit and 96-base ACGT serialization |
-| `to_spec(g, lod, name)`, `from_spec(spec)`, `preset(name)`, `preset_names()`, `build(g, lod)` | bridges all 25 `std:life/fauna` species and arbitrary genomes into `fauna.Animal`. `from_spec` finds the nearest genome: sizes come back within some percent |
+| `to_spec(g, lod, name)`, `from_spec(spec)`, `build(g, lod)` | convert arbitrary genomes and `fauna.Spec` values, or build an animal. `from_spec` approximates sizes; named starting data is supplied separately |
 | `surface_recipe(g, seed)`, `bump_strength(g)`, `texture_key(g)` | builds `std:art/shiny` normal-map recipes with scaling, gloss, and combinable effects (`wet`, `mossy`, `snowy`, `weathered`, `scorched`); `texture_key` caches identical maps |
 | `default_behavior(g)` | what it does all day, as far as its body can: only birds flock and perch, only fish swim |
 | `spawn_agent(g, animal, home, seed)` | applies `behavior` genes (`speed_scale`, `turn_rate`, `boldness`, `aggression`, `cohesion`, `separation`, `roam_radius`, `fear_radius`, `rest_bias`, `glide_bias`, `preferred_gait`) onto `fauna.Agent` |
@@ -314,6 +315,7 @@ Textures from three `u64`s, made of the layers of [`loki:texture`](../media/text
 | `struct Genome { u64 structure; u64 colour; u64 surface; }` | what it is made of and its patterns; its colours; relief, gloss, what grows on it, water, glow, movement. Swap them freely |
 | `enum Family` | `Soil`, `Sand`, `Gravel`, `Rock`, `Strata`, `Turf`, `Moss`, `Litter`, `Ice`, `Snow`, `Crust`, `Flesh`, `Scales`, `Crystal`, `Built`, `Liquid`. It limits which patterns may meet. Only liquids, and lights with a pulse, move |
 | `texture.Recipe recipe(g)` | the texture |
+| `texture_surface.Spec to_spec(g)` | resolve a genome to editable settings for [`std:art/texture_surface`](art.md#stdarttexture_surface) |
 | `Genome random(rng, family = -1, strange = 0.2)` | `strange` is how often one has colours and lights that its family doesn't have on Earth, 0 to 1. `family`: `int(Family.Rock)`, or any |
 | `Genome natural(g, rng)` | the same patterns in colours of Earth, without glow |
 | Optional texture genomes | 21 named examples are in `std/prefab/texture/genes/genomes.toml`; decode caller-supplied TOML with `std:prefab/genetics`, check `genetics.system`, then use `texture_genes.from_hex` |
@@ -336,7 +338,7 @@ math.Rng rng = math.rng(7);
 flora_genes.Genome g = flora_genes.random(rng);
 foliage.Plant tree = flora_genes.build(g, 42);          // the 42nd of its kind
 print(flora_genes.describe(g), tree.height, flora_genes.to_hex(g));
-flora_genes.Genome child = flora_genes.breed(g, flora_genes.preset("palm"), rng);
+flora_genes.Genome child = flora_genes.breed(g, flora_genes.random(rng), rng);
 ```
 
 Plants from three `u64`s. The large ones are grown by [`std:life/foliage`](#stdlifefoliage), the small ones are tufts for [`std:3d/groundcover`](3d.md#std3dgroundcover). Every value gives a plant within a budget of triangles, and no window is needed. The kind has the rules of growth, and the genes turn their knobs. How genes work is in [`std:life/genes`](#stdlifegenes). [examples/3d/flora](../../../examples/3d/flora/flora.loki) shows random ones to choose and breed, and meadows of them.
@@ -347,9 +349,10 @@ Plants from three `u64`s. The large ones are grown by [`std:life/foliage`](#stdl
 | `enum Kind` | `Broadleaf`, `Conifer`, `Palm`, `Willow`, `Bush`, `Fern`, `Succulent`, `Cactus`, `Mushroom`, `Coral`, `Vine`, `Crystal`, `Grass`, `Reed`, `Flower`, `Snag`. Most have several styles: oak, birch, umbrella, column |
 | `foliage.Plant build(g, seed = 0, lod = 0, autumn = 0)` | one plant, with flowers or fruit among its leaves. `seed`: which one of its kind. `autumn` 0 to 1 colours those that aren't evergreen |
 | `foliage.Spec to_spec(g, autumn = 0)` | only the spec, to change it before `foliage.generate` |
+| `to_spec_from(g, form, autumn = 0)`, `build_from(g, form, seed = 0, lod = 0, autumn = 0)` | apply genes to a caller-supplied `foliage.Spec` instead of selecting the kind/style growth form; the supplied spec is not modified |
 | `tufts.Plant to_cover(g)` | for `groundcover.Cover.add`: grass, reeds and flowers, or a small one of any other kind |
 | `Genome random(rng, kind = -1, strange = 0.2)`, `natural(g, rng)` | `strange` is how often one has colours and shapes from elsewhere. `kind`: `int(Kind.Palm)`, or any |
-| `Genome preset(name)`, `preset_names()` | 37 plain ones: `oak`, `maple`, `spruce`, `cactus`, `reeds`... |
+| Named genomes | Optional descriptions under `std/prefab/flora`, read with `std:prefab/genetics` |
 | `flora_taxa.preset_for(taxon)` | optional `std:demo/flora_taxa` policy for matching a Latin name, genus or family to a demo plant name; `""` if none matches |
 | `flora_taxa.tall(preset)` | optional demo estimate of metres that a named plant grows on Earth. The meshes of `build` are smaller: scale them by `tall(name) / plant.height` |
 | `Genome like(kind, style, leaf, bark, warmth, water, autumn, bloom, bloom_colour)`, `dressed(g, leaf, bark)` | a plain one of your own; one in other colours, `0xRRGGBB`, such as `texture_genes.tone(t)` |
@@ -479,17 +482,12 @@ Procedural 3D L-system trees, conifers, palms, willows, bushes, ferns, coral, mu
 
 Each generated `Plant` emits `MeshData` (`vertices` as 12 floats/vertex `x y z nx ny nz u v r g b a` and `indices`, ready for `g3d.mesh(p.wood.vertices, p.wood.indices)`), plus `segments`, `tips`, `colliders`, and bounding box metadata.
 
-### Built-in Species & Generation
+### Growth Forms & Generation
 
 | Signature | Notes |
 |---|---|
-| `Plant oak(int seed = 1, int lod = 0)` | broad deciduous oak (`Clump` canopy) |
-| `Plant birch(...)`, `pine(...)`, `palm(...)`, `willow(...)` | tall white-bark birch, whorled conifer, curved frond palm, drooping weeping willow |
-| `Plant bush(...)`, `fern(...)`, `dead_tree(...)`, `coral(...)` | dense shrub, ground frond rosette, gnarled snag, branching reef coral |
-| `Plant mushroom(...)`, `cyber_tree(...)`, `vine(...)`, `lightning(...)` | domed mushroom cluster (`Caps`), angular neon conduit tree (`Nodes`), leafy vine (`Cards`), jagged electric bolt |
-| `string[] species_names()` | all 13 built-in species names |
-| `Spec spec(string name)` | customizable `Spec` for any named species (`oak_spec()`, `pine_spec()`, etc. also available directly); the oak if there is none. `Spec! try_spec(string name)` fails with `.NotFound` instead |
-| `Plant species(string name, int seed = 1, int lod = 0)` | generate any built-in species by name |
+| `Spec wide_branching_spec()`, `slender_branching_spec()`, `tiered_branching_spec()`, `trunk_whorl_spec()`, `drooping_branching_spec()` | code-built growth forms, editable before generation |
+| `Spec radial_branching_spec()`, `frond_rosette_spec()`, `bare_branching_spec()`, `tube_branching_spec()`, `cap_cluster_spec()`, `node_branching_spec()`, `trailing_branching_spec()`, `forked_bolt_spec()` | additional code-built growth forms |
 | `string expand(Spec spec, int seed = 1, int lod = 0)` | stochastic L-system string expansion (`max_symbols` capped) |
 | `Plant generate(Spec spec, int seed = 1, int lod = 0)` | full 3D turtle + foliage geometry builder (`lod = 0` high, `1` medium, `2` low) |
 | `Plant[] forest_variants(Spec spec, int count, int base_seed = 1, int lod = 0)` | generates `count` seeded variants for instanced forests |

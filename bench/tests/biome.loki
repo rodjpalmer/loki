@@ -3,6 +3,7 @@
 import "loki:math";
 import "std:demo/biome";
 import "std:life/fauna";
+import animal_stock "std:prefab/fauna/stock";
 import "std:life/flora_genes";
 import "std:life/genes";
 import "std:life/texture_genes";
@@ -210,7 +211,7 @@ test "atlas lays them side by side" {
 }
 
 test "pose is one mesh" {
-    fauna.Animal a = fauna.from_name("deer", 3, 2);
+    fauna.Animal a = animal_stock.from_name("deer", 3, 2);
     fauna.MeshData all = a.pose();
     fauna.MeshData blind = a.pose(["eyes"]);
     assert(all.triangle_count == a.total_triangles() && all.vertices.len == all.vertex_count * 12);

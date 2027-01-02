@@ -1,0 +1,213 @@
+// Existing code-built fauna examples, kept separate from core generation and genetics.
+import "std:art/color";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+
+alias Spec = fauna.Spec;
+alias Animal = fauna.Animal;
+alias BodyPlan = fauna.BodyPlan;
+alias SurfaceKind = fauna.SurfaceKind;
+alias EarStyle = fauna.EarStyle;
+alias HornStyle = fauna.HornStyle;
+alias Pattern = fauna.Pattern;
+
+Spec wolf_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "wolf", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.85, .width = 0.42, .neck_len = 0.9, .head_size = 0.30, .snout_len = 0.72, .tail_len = 1.15, .tail_radius = 0.068, .leg_thickness = 0.056, .ears = EarStyle.Pointed, .primary = color.rgb(118, 118, 122), .secondary = color.rgb(62, 62, 68), .belly = color.rgb(206, 202, 194), .accent = color.rgb(75, 72, 70), .eye_color = color.rgb(215, 175, 62), .pattern = Pattern.Dorsal, .specular = 0.10, .shininess = 14.0};
+}
+Spec deer_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "deer", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.50, .height = 1.12, .width = 0.44, .neck_len = 1.35, .head_size = 0.28, .snout_len = 0.65, .tail_len = 0.42, .tail_radius = 0.045, .leg_thickness = 0.046, .ears = EarStyle.Long, .horns = HornStyle.Antler, .hooves = true, .primary = color.rgb(168, 118, 72), .secondary = color.rgb(226, 204, 168), .belly = color.rgb(232, 222, 200), .accent = color.rgb(198, 178, 146), .eye_color = color.rgb(40, 32, 28), .pattern = Pattern.Spotted, .specular = 0.08, .shininess = 12.0};
+}
+Spec bear_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "bear", .neck_width = 0.34, .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.70, .height = 1.08, .width = 0.68, .neck_len = 0.72, .head_size = 0.38, .snout_len = 0.56, .tail_len = 0.28, .tail_radius = 0.055, .leg_thickness = 0.095, .ears = EarStyle.Rounded, .primary = color.rgb(98, 66, 44), .secondary = color.rgb(58, 38, 24), .belly = color.rgb(138, 98, 66), .accent = color.rgb(62, 42, 28), .eye_color = color.rgb(28, 22, 20), .pattern = Pattern.Dorsal, .specular = 0.07, .shininess = 10.0};
+}
+Spec fox_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "fox", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.02, .height = 0.58, .width = 0.30, .neck_len = 0.85, .head_size = 0.23, .snout_len = 0.75, .tail_len = 1.45, .tail_radius = 0.068, .leg_thickness = 0.036, .ears = EarStyle.Pointed, .primary = color.rgb(206, 98, 38), .secondary = color.rgb(56, 36, 28), .belly = color.rgb(238, 232, 222), .accent = color.rgb(242, 238, 230), .eye_color = color.rgb(202, 138, 36), .pattern = Pattern.Dorsal, .specular = 0.12, .shininess = 16.0};
+}
+Spec horse_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "horse", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.88, .height = 1.42, .width = 0.56, .neck_len = 1.55, .head_size = 0.36, .snout_len = 0.92, .tail_len = 1.25, .tail_radius = 0.065, .leg_thickness = 0.062, .ears = EarStyle.Pointed, .hooves = true, .mane = true, .primary = color.rgb(124, 76, 46), .secondary = color.rgb(44, 30, 22), .belly = color.rgb(156, 102, 66), .accent = color.rgb(40, 28, 22), .eye_color = color.rgb(32, 24, 20), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
+}
+Spec eagle_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "eagle", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.62, .head_size = 0.24, .wingspan = 2.1, .hooked_beak = true, .primary = color.rgb(78, 54, 36), .secondary = color.rgb(44, 30, 20), .belly = color.rgb(104, 72, 48), .accent = color.rgb(238, 235, 228), .eye_color = color.rgb(235, 198, 60), .pattern = Pattern.Dorsal, .specular = 0.16, .shininess = 20.0};
+}
+Spec crow_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "crow", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.44, .head_size = 0.18, .wingspan = 1.15, .primary = color.rgb(34, 36, 46), .secondary = color.rgb(20, 22, 30), .belly = color.rgb(44, 48, 62), .accent = color.rgb(30, 32, 42), .eye_color = color.rgb(18, 18, 22), .pattern = Pattern.Solid, .specular = 0.35, .shininess = 42.0};
+}
+Spec robin_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "robin", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.30, .head_size = 0.14, .wingspan = 0.72, .primary = color.rgb(92, 86, 80), .secondary = color.rgb(58, 54, 50), .belly = color.rgb(206, 86, 44), .accent = color.rgb(86, 78, 72), .eye_color = color.rgb(20, 18, 18), .pattern = Pattern.Dorsal, .specular = 0.14, .shininess = 18.0};
+}
+Spec shark_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "shark", .plan = BodyPlan.Aquatic, .surface = SurfaceKind.FishScales, .seed = seed, .lod = lod, .length = 2.1, .height = 0.46, .width = 0.38, .dorsal_fin = true, .spine_segments = 8, .primary = color.rgb(92, 108, 126), .secondary = color.rgb(58, 72, 88), .belly = color.rgb(224, 228, 232), .accent = color.rgb(68, 82, 98), .eye_color = color.rgb(16, 18, 24), .pattern = Pattern.Dorsal, .specular = 0.45, .shininess = 52.0};
+}
+Spec trout_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "trout", .plan = BodyPlan.Aquatic, .surface = SurfaceKind.FishScales, .seed = seed, .lod = lod, .length = 0.85, .height = 0.22, .width = 0.16, .dorsal_fin = true, .spine_segments = 7, .primary = color.rgb(78, 126, 98), .secondary = color.rgb(44, 62, 48), .belly = color.rgb(220, 212, 192), .accent = color.rgb(212, 118, 126), .eye_color = color.rgb(220, 195, 78), .pattern = Pattern.Spotted, .specular = 0.55, .shininess = 64.0};
+}
+Spec koi_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "koi", .plan = BodyPlan.Aquatic, .surface = SurfaceKind.FishScales, .seed = seed, .lod = lod, .length = 0.92, .height = 0.24, .width = 0.20, .dorsal_fin = true, .spine_segments = 8, .primary = color.rgb(232, 104, 42), .secondary = color.rgb(36, 32, 34), .belly = color.rgb(246, 242, 234), .accent = color.rgb(245, 220, 178), .eye_color = color.rgb(24, 20, 20), .pattern = Pattern.Calico, .specular = 0.58, .shininess = 68.0};
+}
+Spec lizard_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "lizard", .plan = BodyPlan.Sprawling, .surface = SurfaceKind.ReptileSkin, .seed = seed, .lod = lod, .length = 0.78, .height = 0.24, .width = 0.22, .head_size = 0.20, .snout_len = 0.45, .leg_thickness = 0.028, .leg_pairs = 2, .primary = color.rgb(84, 162, 76), .secondary = color.rgb(46, 98, 44), .belly = color.rgb(198, 216, 146), .accent = color.rgb(120, 186, 86), .eye_color = color.rgb(226, 190, 48), .pattern = Pattern.Striped, .specular = 0.36, .shininess = 42.0};
+}
+Spec crocodile_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "crocodile", .plan = BodyPlan.Sprawling, .surface = SurfaceKind.ReptileSkin, .seed = seed, .lod = lod, .length = 1.95, .height = 0.38, .width = 0.48, .head_size = 0.42, .snout_len = 1.15, .leg_thickness = 0.068, .scutes = true, .leg_pairs = 2, .primary = color.rgb(72, 92, 58), .secondary = color.rgb(42, 54, 34), .belly = color.rgb(176, 168, 128), .accent = color.rgb(52, 64, 42), .eye_color = color.rgb(198, 176, 48), .pattern = Pattern.Banded, .specular = 0.34, .shininess = 36.0};
+}
+Spec snake_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "snake", .plan = BodyPlan.Sprawling, .surface = SurfaceKind.ReptileSkin, .seed = seed, .lod = lod, .length = 1.85, .height = 0.14, .width = 0.14, .leg_pairs = 0, .spine_segments = 11, .primary = color.rgb(98, 134, 62), .secondary = color.rgb(52, 64, 32), .belly = color.rgb(208, 202, 150), .accent = color.rgb(162, 142, 64), .eye_color = color.rgb(215, 162, 34), .pattern = Pattern.Banded, .specular = 0.42, .shininess = 48.0};
+}
+Spec beetle_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "beetle", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.72, .height = 0.46, .width = 0.42, .leg_thickness = 0.024, .mandibles = true, .elytra = true, .leg_pairs = 3, .primary = color.rgb(36, 98, 118), .secondary = color.rgb(22, 42, 56), .belly = color.rgb(28, 32, 38), .accent = color.rgb(48, 156, 148), .eye_color = color.rgb(22, 16, 18), .pattern = Pattern.Dorsal, .specular = 0.68, .shininess = 80.0};
+}
+Spec ant_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "ant", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.56, .height = 0.38, .width = 0.24, .leg_thickness = 0.016, .mandibles = true, .leg_pairs = 3, .primary = color.rgb(118, 42, 26), .secondary = color.rgb(62, 22, 16), .belly = color.rgb(88, 30, 20), .accent = color.rgb(48, 18, 14), .eye_color = color.rgb(18, 14, 14), .pattern = Pattern.Solid, .specular = 0.52, .shininess = 62.0};
+}
+Spec spider_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "spider", .plan = BodyPlan.Arthropod, .surface = SurfaceKind.Chitin, .seed = seed, .lod = lod, .length = 0.68, .height = 0.62, .width = 0.36, .leg_thickness = 0.022, .mandibles = true, .leg_pairs = 4, .primary = color.rgb(52, 44, 48), .secondary = color.rgb(28, 24, 28), .belly = color.rgb(68, 56, 60), .accent = color.rgb(192, 58, 42), .eye_color = color.rgb(16, 12, 16), .pattern = Pattern.Spotted, .specular = 0.32, .shininess = 36.0};
+}
+Spec cow_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "cow", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 2.05, .height = 1.38, .width = 0.74, .neck_len = 0.9, .head_size = 0.42, .snout_len = 0.62, .tail_len = 1.0, .tail_radius = 0.035, .leg_thickness = 0.078, .ears = EarStyle.Long, .horns = HornStyle.Cattle, .horn_size = 0.7, .hooves = true, .primary = color.rgb(226, 220, 208), .secondary = color.rgb(112, 62, 36), .belly = color.rgb(232, 224, 212), .accent = color.rgb(214, 204, 180), .eye_color = color.rgb(28, 20, 18), .pattern = Pattern.Patched, .specular = 0.10, .shininess = 16.0};
+}
+Spec sheep_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "sheep", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Wool, .seed = seed, .lod = lod, .length = 1.15, .height = 0.74, .width = 0.56, .neck_len = 0.7, .head_size = 0.26, .snout_len = 0.55, .tail_len = 0.35, .tail_radius = 0.05, .leg_thickness = 0.042, .ears = EarStyle.Long, .hooves = true, .primary = color.rgb(226, 218, 200), .secondary = color.rgb(48, 42, 40), .belly = color.rgb(212, 202, 184), .accent = color.rgb(120, 104, 84), .eye_color = color.rgb(40, 32, 20), .pattern = Pattern.Points, .specular = 0.04, .shininess = 8.0};
+}
+Spec goat_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "goat", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.18, .height = 0.80, .width = 0.40, .neck_len = 0.9, .head_size = 0.26, .snout_len = 0.62, .tail_len = 0.3, .tail_radius = 0.035, .leg_thickness = 0.042, .ears = EarStyle.Long, .horns = HornStyle.Curved, .horn_size = 1.0, .hooves = true, .primary = color.rgb(206, 192, 170), .secondary = color.rgb(84, 58, 40), .belly = color.rgb(226, 216, 198), .accent = color.rgb(118, 104, 84), .eye_color = color.rgb(196, 160, 60), .pattern = Pattern.Patched, .specular = 0.08, .shininess = 12.0};
+}
+Spec chamois_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "chamois", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.15, .height = 0.80, .width = 0.40, .neck_len = 1.0, .head_size = 0.24, .snout_len = 0.62, .tail_len = 0.25, .tail_radius = 0.03, .leg_thickness = 0.040, .ears = EarStyle.Long, .horns = HornStyle.Hooked, .horn_size = 0.9, .hooves = true, .primary = color.rgb(152, 112, 74), .secondary = color.rgb(48, 34, 26), .belly = color.rgb(208, 188, 156), .accent = color.rgb(36, 30, 28), .eye_color = color.rgb(40, 28, 20), .pattern = Pattern.Points, .specular = 0.08, .shininess = 12.0};
+}
+Spec ibex_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "ibex", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.38, .height = 0.90, .width = 0.50, .neck_len = 0.9, .head_size = 0.27, .snout_len = 0.58, .tail_len = 0.25, .tail_radius = 0.035, .leg_thickness = 0.052, .ears = EarStyle.Long, .horns = HornStyle.Curved, .horn_size = 2.4, .hooves = true, .primary = color.rgb(134, 114, 92), .secondary = color.rgb(66, 52, 42), .belly = color.rgb(190, 176, 154), .accent = color.rgb(92, 80, 66), .eye_color = color.rgb(180, 140, 60), .pattern = Pattern.Points, .specular = 0.08, .shininess = 12.0};
+}
+Spec boar_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "boar", .plan = BodyPlan.Quadruped, .surface = SurfaceKind.Fur, .seed = seed, .lod = lod, .length = 1.35, .height = 0.78, .width = 0.52, .neck_len = 0.6, .head_size = 0.38, .snout_len = 0.95, .tail_len = 0.5, .tail_radius = 0.022, .leg_thickness = 0.050, .ears = EarStyle.Pointed, .horns = HornStyle.Tusks, .horn_size = 0.35, .hooves = true, .primary = color.rgb(82, 70, 60), .secondary = color.rgb(44, 38, 34), .belly = color.rgb(104, 90, 78), .accent = color.rgb(226, 218, 196), .eye_color = color.rgb(30, 22, 18), .pattern = Pattern.Points, .specular = 0.07, .shininess = 10.0};
+}
+Spec gull_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "gull", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.46, .head_size = 0.18, .wingspan = 1.30, .primary = color.rgb(172, 180, 188), .secondary = color.rgb(74, 80, 88), .belly = color.rgb(246, 246, 244), .accent = color.rgb(248, 248, 246), .eye_color = color.rgb(232, 206, 80), .pattern = Pattern.Solid, .specular = 0.14, .shininess = 18.0};
+}
+Spec duck_spec(int seed = 1, int lod = 0) {
+    return Spec{.name = "duck", .plan = BodyPlan.Avian, .surface = SurfaceKind.Feathers, .seed = seed, .lod = lod, .length = 0.42, .head_size = 0.20, .wingspan = 0.90, .primary = color.rgb(132, 118, 98), .secondary = color.rgb(66, 56, 46), .belly = color.rgb(198, 188, 170), .accent = color.rgb(28, 92, 62), .eye_color = color.rgb(20, 16, 14), .pattern = Pattern.Solid, .specular = 0.22, .shininess = 28.0};
+}
+
+Animal wolf(int seed = 1, int lod = 0) { return fauna.build(wolf_spec(seed, lod)); }
+Animal deer(int seed = 1, int lod = 0) { return fauna.build(deer_spec(seed, lod)); }
+Animal bear(int seed = 1, int lod = 0) { return fauna.build(bear_spec(seed, lod)); }
+Animal fox(int seed = 1, int lod = 0) { return fauna.build(fox_spec(seed, lod)); }
+Animal horse(int seed = 1, int lod = 0) { return fauna.build(horse_spec(seed, lod)); }
+Animal eagle(int seed = 1, int lod = 0) { return fauna.build(eagle_spec(seed, lod)); }
+Animal crow(int seed = 1, int lod = 0) { return fauna.build(crow_spec(seed, lod)); }
+Animal robin(int seed = 1, int lod = 0) { return fauna.build(robin_spec(seed, lod)); }
+Animal shark(int seed = 1, int lod = 0) { return fauna.build(shark_spec(seed, lod)); }
+Animal trout(int seed = 1, int lod = 0) { return fauna.build(trout_spec(seed, lod)); }
+Animal koi(int seed = 1, int lod = 0) { return fauna.build(koi_spec(seed, lod)); }
+Animal lizard(int seed = 1, int lod = 0) { return fauna.build(lizard_spec(seed, lod)); }
+Animal crocodile(int seed = 1, int lod = 0) { return fauna.build(crocodile_spec(seed, lod)); }
+Animal snake(int seed = 1, int lod = 0) { return fauna.build(snake_spec(seed, lod)); }
+Animal beetle(int seed = 1, int lod = 0) { return fauna.build(beetle_spec(seed, lod)); }
+Animal ant(int seed = 1, int lod = 0) { return fauna.build(ant_spec(seed, lod)); }
+Animal spider(int seed = 1, int lod = 0) { return fauna.build(spider_spec(seed, lod)); }
+Animal cow(int seed = 1, int lod = 0) { return fauna.build(cow_spec(seed, lod)); }
+Animal sheep(int seed = 1, int lod = 0) { return fauna.build(sheep_spec(seed, lod)); }
+Animal goat(int seed = 1, int lod = 0) { return fauna.build(goat_spec(seed, lod)); }
+Animal chamois(int seed = 1, int lod = 0) { return fauna.build(chamois_spec(seed, lod)); }
+Animal ibex(int seed = 1, int lod = 0) { return fauna.build(ibex_spec(seed, lod)); }
+Animal boar(int seed = 1, int lod = 0) { return fauna.build(boar_spec(seed, lod)); }
+Animal gull(int seed = 1, int lod = 0) { return fauna.build(gull_spec(seed, lod)); }
+Animal duck(int seed = 1, int lod = 0) { return fauna.build(duck_spec(seed, lod)); }
+
+string[] preset_names() {
+    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider",
+            "cow", "sheep", "goat", "chamois", "ibex", "boar", "gull", "duck"];
+}
+
+Spec spec_by_name(string name, int seed = 1, int lod = 0) {
+    match (lower(name)) {
+        case "wolf":      return wolf_spec(seed, lod);
+        case "deer":      return deer_spec(seed, lod);
+        case "bear":      return bear_spec(seed, lod);
+        case "fox":       return fox_spec(seed, lod);
+        case "horse":     return horse_spec(seed, lod);
+        case "eagle":     return eagle_spec(seed, lod);
+        case "crow":      return crow_spec(seed, lod);
+        case "robin":     return robin_spec(seed, lod);
+        case "shark":     return shark_spec(seed, lod);
+        case "trout":     return trout_spec(seed, lod);
+        case "koi":       return koi_spec(seed, lod);
+        case "lizard":    return lizard_spec(seed, lod);
+        case "crocodile": return crocodile_spec(seed, lod);
+        case "snake":     return snake_spec(seed, lod);
+        case "beetle":    return beetle_spec(seed, lod);
+        case "ant":       return ant_spec(seed, lod);
+        case "spider":    return spider_spec(seed, lod);
+        case "cow":       return cow_spec(seed, lod);
+        case "sheep":     return sheep_spec(seed, lod);
+        case "goat":      return goat_spec(seed, lod);
+        case "chamois":   return chamois_spec(seed, lod);
+        case "ibex":      return ibex_spec(seed, lod);
+        case "boar":      return boar_spec(seed, lod);
+        case "gull":      return gull_spec(seed, lod);
+        case "duck":      return duck_spec(seed, lod);
+    }
+    assert(false, "unknown fauna prefab: " + name);
+    return wolf_spec(seed, lod);
+}
+
+Animal from_name(string name, int seed = 1, int lod = 0) {
+    return fauna.build(spec_by_name(name, seed, lod));
+}
+
+u64 make_beh(int base_beh, int spd, int agi, int bold, int cur, int soc, int pspace, int stam, int vig, int agg, int diet_i, int circ, int hab, int alt, int gait, int therm, int pitch, int qk) {
+    return fauna_genes.encode_behavior(fauna_genes.BehaviorGenes{
+        .base_behavior = base_beh,
+        .speed_gene = spd,
+        .agility = agi,
+        .boldness = bold,
+        .curiosity = cur,
+        .sociality = soc,
+        .personal_space = pspace,
+        .stamina = stam,
+        .vigilance = vig,
+        .aggression = agg,
+        .diet = diet_i,
+        .circadian = circ,
+        .preferred_habitat = hab,
+        .cruise_alt = alt,
+        .gait_pref = gait,
+        .thermal_pref = therm,
+        .vocal_pitch = pitch,
+        .quirk_seed = qk
+    });
+}
+
+fauna_genes.Genome preset(string name) {
+    string k = lower(name);
+    fauna_genes.Genome g = fauna_genes.from_spec(spec_by_name(k, 1, 0));
+    u64 bh = g.behavior;
+    match (k) {
+        case "wolf":      bh = make_beh(1, 11, 11, 12, 10, 13, 6, 12, 12, 11, 2, 3, 0, 2, 5, 2, 2, 1);
+        case "deer":      bh = make_beh(0, 12, 12, 3, 6, 12, 7, 11, 14, 1, 0, 3, 0, 2, 5, 3, 4, 2);
+        case "bear":      bh = make_beh(1, 8, 6, 14, 9, 3, 12, 10, 9, 13, 1, 1, 0, 2, 2, 2, 0, 3);
+        case "fox":       bh = make_beh(1, 12, 14, 7, 13, 4, 9, 10, 13, 6, 1, 3, 0, 2, 5, 3, 5, 4);
+        case "horse":     bh = make_beh(0, 14, 10, 7, 8, 13, 6, 14, 11, 3, 0, 1, 1, 2, 6, 4, 1, 5);
+        case "eagle":     bh = make_beh(2, 14, 13, 13, 10, 4, 12, 14, 15, 11, 2, 1, 4, 6, 3, 3, 6, 6);
+        case "crow":      bh = make_beh(2, 11, 13, 9, 14, 12, 7, 10, 12, 6, 1, 1, 6, 4, 3, 4, 4, 7);
+        case "robin":     bh = make_beh(2, 10, 14, 5, 11, 10, 6, 8, 13, 2, 3, 1, 0, 3, 3, 3, 7, 8);
+        case "shark":     bh = make_beh(3, 14, 12, 15, 9, 2, 13, 15, 11, 14, 2, 7, 2, 2, 3, 4, 0, 9);
+        case "trout":     bh = make_beh(3, 10, 12, 5, 7, 11, 6, 9, 11, 2, 4, 1, 2, 1, 3, 2, 4, 10);
+        case "koi":       bh = make_beh(3, 7, 8, 6, 9, 13, 5, 8, 8, 1, 1, 1, 2, 1, 2, 4, 4, 11);
+        case "lizard":    bh = make_beh(1, 9, 13, 5, 9, 3, 10, 6, 12, 4, 3, 1, 5, 1, 3, 6, 5, 12);
+        case "crocodile": bh = make_beh(1, 7, 6, 15, 5, 3, 13, 9, 12, 15, 2, 3, 3, 1, 1, 6, 0, 13);
+        case "snake":     bh = make_beh(1, 9, 12, 9, 8, 1, 13, 8, 13, 11, 2, 3, 5, 1, 3, 6, 2, 14);
+        case "beetle":    bh = make_beh(1, 5, 6, 7, 8, 4, 8, 11, 6, 5, 0, 1, 0, 1, 2, 4, 6, 15);
+        case "ant":       bh = make_beh(1, 8, 10, 8, 12, 15, 3, 12, 8, 7, 1, 1, 1, 1, 4, 5, 7, 0);
+        case "spider":    bh = make_beh(1, 8, 12, 8, 6, 0, 14, 7, 13, 9, 3, 5, 5, 1, 3, 5, 7, 1);
+        case "cow":       bh = make_beh(0, 5, 4, 5, 6, 13, 7, 9, 7, 4, 0, 1, 1, 1, 1, 3, 1, 2);
+        case "sheep":     bh = make_beh(0, 6, 7, 1, 4, 15, 3, 8, 12, 1, 0, 1, 1, 1, 2, 2, 4, 3);
+        case "goat":      bh = make_beh(0, 8, 12, 9, 13, 10, 6, 10, 10, 6, 0, 1, 4, 1, 3, 3, 4, 4);
+        case "chamois":   bh = make_beh(0, 12, 15, 4, 7, 11, 6, 13, 15, 3, 0, 1, 4, 1, 5, 1, 5, 5);
+        case "ibex":      bh = make_beh(0, 9, 14, 8, 6, 10, 7, 13, 12, 7, 0, 1, 4, 1, 3, 1, 3, 6);
+        case "boar":      bh = make_beh(1, 9, 7, 12, 10, 9, 6, 11, 10, 12, 1, 5, 0, 1, 4, 3, 2, 7);
+        case "gull":      bh = make_beh(2, 12, 12, 12, 13, 12, 5, 13, 10, 8, 5, 1, 2, 5, 3, 3, 6, 8);
+        case "duck":      bh = make_beh(2, 9, 8, 5, 7, 12, 4, 10, 11, 2, 1, 1, 3, 3, 1, 3, 4, 9);
+    }
+    return g with { behavior = bh };
+}
+

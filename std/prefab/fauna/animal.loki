@@ -17,14 +17,16 @@ Description! read(string text, string source) {
     Description d = Description(try schema.decode(text, type_of(Description), source));
     if (d.version != 1) return error(.Invalid, source + ": unsupported version " + string(d.version));
     if (d.spec.name == "") return error(.Invalid, source + ": spec.name must not be empty");
+    // Version 1 descriptions used the name to select the original bear neck.
+    if (!s.has("neck_width") && d.spec.name == "bear") d.spec.neck_width = 0.34;
     if (d.spec.lod < 0 || d.spec.lod > 2) return error(.Invalid, source + ": spec.lod must be 0 to 2");
     string[] dimensions = ["length", "height", "width", "neck_len", "head_size", "snout_len", "tail_len", "tail_radius",
         "leg_thickness", "wingspan", "horn_size", "front_leg_scale", "hind_leg_scale", "fin_scale", "pattern_scale",
-        "pattern_contrast", "specular", "shininess"];
+        "pattern_contrast", "specular", "shininess", "neck_width"];
     float[] sizes = [d.spec.length, d.spec.height, d.spec.width, d.spec.neck_len, d.spec.head_size, d.spec.snout_len,
         d.spec.tail_len, d.spec.tail_radius, d.spec.leg_thickness, d.spec.wingspan, d.spec.horn_size,
         d.spec.front_leg_scale, d.spec.hind_leg_scale, d.spec.fin_scale, d.spec.pattern_scale, d.spec.pattern_contrast,
-        d.spec.specular, d.spec.shininess];
+        d.spec.specular, d.spec.shininess, d.spec.neck_width];
     for (int i, float value : sizes) try schema.dimension(value, source + ": spec." + dimensions[i]);
     if (d.spec.leg_pairs < 0) return error(.Invalid, source + ": spec.leg_pairs must be non-negative");
     if (d.spec.spine_segments < 0) return error(.Invalid, source + ": spec.spine_segments must be non-negative");

@@ -105,6 +105,19 @@ test "one species, single plants" {
     for (int i = 1; i < 10; i++) assert(f.single(same, i) == same);
 }
 
+test "genetics can use a caller supplied growth form without changing it" {
+    f.Genome g = f.like(.Broadleaf, 0, 0x3E7E2E, 0x5A3D28, 7, 8, 6);
+    foliage.Spec form = foliage.frond_rosette_spec();
+    form.name = "my_form";
+    form.step_len = 0.25;
+    foliage.Spec result = f.to_spec_from(g, form);
+    assert(form.name == "my_form" && form.step_len == 0.25);
+    assert(result.name == "broadleaf" && result.axiom == form.axiom);
+    foliage.Plant p = f.build_from(g, form, 3, 1);
+    assert(p.wood.triangle_count + p.leaves.triangle_count > 0);
+    assert(form.name == "my_form" && form.step_len == 0.25);
+}
+
 test "autumn, and the colours of a place" {
     f.LeafGenes maple = f.decode(flora_taxa.genome("maple")).leaf;
     assert(f.palette(maple, 1.0).leaf != f.palette(maple).leaf);

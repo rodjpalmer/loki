@@ -1,0 +1,53 @@
+// Test fixture: load the captured prefab files explicitly from the repository.
+import "loki:fs";
+import "loki:io";
+import "std:life/fauna";
+import "std:life/fauna_genes";
+import prefab "std:prefab/fauna/animal";
+
+string[] preset_names() {
+    return ["wolf", "deer", "bear", "fox", "horse", "eagle", "crow", "robin", "shark", "trout", "koi", "lizard", "crocodile", "snake", "beetle", "ant", "spider",
+            "cow", "sheep", "goat", "chamois", "ibex", "boar", "gull", "duck"];
+}
+
+string path_for(string name) {
+    string k = lower(name);
+    for (string n : preset_names()) {
+        if (n != k) continue;
+        string kind = "animal";
+        if (k == "eagle" || k == "crow" || k == "robin" || k == "gull" || k == "duck") kind = "bird";
+        if (k == "shark" || k == "trout" || k == "koi") kind = "fish";
+        if (k == "beetle" || k == "ant") kind = "insect";
+        return "std/prefab/fauna/" + kind + "/" + k + ".toml";
+    }
+    return "";
+}
+
+prefab.Description! read(string name) {
+    string path = path_for(name);
+    if (path == "") return error(.NotFound, "unknown fauna fixture: " + name);
+    fs.File file = try (try fs.local(path)).open("r");
+    defer file.close();
+    return try prefab.read(string(try io.read_all(file)), path);
+}
+
+fauna.Spec spec_by_name(string name, int seed = 1, int lod = 0) {
+    prefab.Description d = read(name) catch (e) { assert(false, e.story()); return fauna.Spec{}; };
+    return d.spec with { seed = seed, lod = lod };
+}
+
+fauna.Animal from_name(string name, int seed = 1, int lod = 0) {
+    return fauna.build(spec_by_name(name, seed, lod));
+}
+
+fauna_genes.Genome preset(string name) {
+    prefab.Description d = read(name) catch (e) { assert(false, e.story()); return fauna_genes.Genome{}; };
+    assert(d.genetics.system == "std:life/fauna_genes", name);
+    return fauna_genes.from_hex(d.genetics.genome) catch (e) { assert(false, e.story()); return fauna_genes.Genome{}; };
+}
+
+map[string]fauna_genes.Genome genomes() {
+    map[string]fauna_genes.Genome all = {};
+    for (string name : preset_names()) all[name] = preset(name);
+    return all;
+}

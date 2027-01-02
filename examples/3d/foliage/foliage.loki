@@ -72,22 +72,25 @@ bool          tex_ready = false;
 string style_name(int s) { return s < 0 ? "Default" : string(foliage.LeafStyle(s)); }
 
 foliage.Spec specimen(string name) {
+    foliage.Spec spec;
     match (name) {
-        case "oak": return foliage.oak_spec();
-        case "birch": return foliage.birch_spec();
-        case "pine": return foliage.pine_spec();
-        case "palm": return foliage.palm_spec();
-        case "willow": return foliage.willow_spec();
-        case "bush": return foliage.bush_spec();
-        case "fern": return foliage.fern_spec();
-        case "dead_tree": return foliage.dead_tree_spec();
-        case "coral": return foliage.coral_spec();
-        case "mushroom": return foliage.mushroom_spec();
-        case "cyber_tree": return foliage.cyber_tree_spec();
-        case "vine": return foliage.vine_spec();
-        case "lightning": return foliage.lightning_spec();
-        default: return foliage.oak_spec();
+        case "oak": spec = foliage.wide_branching_spec();
+        case "birch": spec = foliage.slender_branching_spec();
+        case "pine": spec = foliage.tiered_branching_spec();
+        case "palm": spec = foliage.trunk_whorl_spec();
+        case "willow": spec = foliage.drooping_branching_spec();
+        case "bush": spec = foliage.radial_branching_spec();
+        case "fern": spec = foliage.frond_rosette_spec();
+        case "dead_tree": spec = foliage.bare_branching_spec();
+        case "coral": spec = foliage.tube_branching_spec();
+        case "mushroom": spec = foliage.cap_cluster_spec();
+        case "cyber_tree": spec = foliage.node_branching_spec();
+        case "vine": spec = foliage.trailing_branching_spec();
+        case "lightning": spec = foliage.forked_bolt_spec();
+        default: spec = foliage.wide_branching_spec();
     }
+    spec.name = name;
+    return spec;
 }
 
 void rebuild_specimen() {
