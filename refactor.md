@@ -43,13 +43,13 @@ First task: inventory the current sources and decide what is system, optional co
 | [`std:game/procgen`](std/game/procgen.loki), [`std:art/sprites`](std/art/sprites.loki) | Seeded map and sprite algorithms | Map starting settings, palettes and named sprite kinds | Most sprite shapes are code. Do not claim that every kind is a TOML recipe. |
 | [`std:3d/rig`](std/3d/rig.loki) | Rig construction, IK and gait algorithms | Parameterized body-plan starting points | Audit whether any named data is genuinely useful to extract; these are primarily builders, not a catalog of records. |
 | [`std:life/biome`](std/life/biome.loki) | Demo-oriented world assembly, not a core system | Places, matching choices and generation of a particular demo world | Explorer, the biome example, dungeon2 and tests use it. It may move to demo/shared-example code or go away. Do not design a generic biome framework to preserve it. |
-| [`std:earth/nature`](std/earth/nature.loki) | Facts derived from real regions | Its present conversion to `biome.Site`, `biome.Kit` and builtin plant/animal names | This dependency is backwards. Decouple nature from biome and prefab selection before relocating biome. |
+| [`std:earth/nature`](std/earth/nature.loki) | Facts derived from real regions | Explorer's interpretation as a biome and selection of builtin plant/animal names | Separated: nature returns observations; Explorer owns the conversion. |
 
 The General MIDI instruments, UI themes and camera shots are outside the initial prefab migration. This is a scope decision, not a claim that none contain data.
 
 ## First implementation: nature independent of biome
 
-Done: `std:earth/nature` returns observations, and Explorer's `nature_biome` adapter makes its own `biome.Site`. The existing CSG `union` keyword conflict blocks the normal runner from loading biome; adapter and Explorer tests were also run with a session-only compatibility build. The normal runner passes the independent nature tests.
+Done: `std:earth/nature` returns observations, and Explorer's `nature_biome` adapter makes its own `biome.Site`. `nature.site` is now fallible and `nature.kit` was removed. The independent nature tests passed in both VM modes and with `loki-tp` (11/11). The existing CSG `union` keyword conflict blocks the normal runner from loading biome; adapter tests passed in both VM modes (16/16) and Explorer checks passed using a session-only compatibility build, not a repository fix.
 
 Before this step, [`nature.loki`](std/earth/nature.loki) constructed a `biome.Site`, exposed `kit`, and used `flora_genes.preset_for` and `fauna.preset_for` while reading observations. The latter could discard observations that had no matching builtin and replaced animal identities with prefab names. That was inappropriate for a source of facts.
 
@@ -58,7 +58,7 @@ Before this step, [`nature.loki`](std/earth/nature.loki) constructed a `biome.Si
 3. Update [`apps/explorer/biomes.loki`](apps/explorer/biomes.loki), any other callers, [`bench/tests/nature.loki`](bench/tests/nature.loki), relevant API/HOWTO docs and examples. Separate tests of region facts from tests of demo conversion.
 4. Verify that nature has no dependency on biome, fauna/flora prefab catalogs or demo code; an unknown observed species is retained. Test full and missing region layers, repeated observations and deterministic ordering, and the Explorer adapter's existing outputs.
 
-Do not delete or relocate biome in this step. Its consumers include [`std:earth/nature`](std/earth/nature.loki), [`apps/explorer`](apps/explorer), [`examples/3d/biome`](examples/3d/biome), [`apps/dungeon2`](apps/dungeon2) and tests; deal with each when its actual needs are clear.
+Do not delete or relocate biome in this step. Its consumers include [`apps/explorer`](apps/explorer), [`examples/3d/biome`](examples/3d/biome), [`apps/dungeon2`](apps/dungeon2) and tests; deal with each when its actual needs are clear.
 
 ## Shooter vertical slice
 
@@ -90,6 +90,8 @@ Decide the exact module names and signatures in the pilot. `.pfb` here means a p
 - A custom-only project must run without loading a builtin pack and bundles should not require unused packs. Whether a Loki executable physically embeds optional data is a separate packaging decision. Cache only as needed and define instance/worker isolation and resource ownership.
 
 ## Migration and checks
+
+The user wants a separate investigation of the existing textures implementation before its prefab refactor. This is a sidetrack, not approval to begin that migration. The next planned implementation slice remains the shooter unless reprioritized.
 
 1. **Inventory and boundaries**: completed above; recheck each area before implementation.
 2. **Nature**: completed as above; rerun the adapter and Explorer tests with the normal runner when the existing CSG keyword conflict is resolved.

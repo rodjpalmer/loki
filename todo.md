@@ -353,6 +353,10 @@ Audit of all 44 `std/` modules against Loki's newer core language features (`mat
 
 # Notes
 
+## Procedural systems and prefabs
+
+The inventory, boundaries and staged migration are in [refactor.md](refactor.md). Nature's dependency on biome is separated; the next planned implementation slice is the shooter. The user wants to investigate the existing textures implementation separately before refactoring textures.
+
 ## PBR 3D materials
 
 Done (`sdl:g3d`, `std:art/shiny`, glTF 2.0 loading, `loki/sdl3/shaders/surface.frag`, `bench/tests/pbr.loki`, `examples/3d/pbr/pbr.loki`):
