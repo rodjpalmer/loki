@@ -16,6 +16,9 @@ The fauna, flora and texture refactor status is in [refactor.md](refactor.md).
 Biome and Explorer still use the legacy code-built fauna catalog in
 `std:prefab/fauna/stock`; it duplicates the TOML and needs explicit-data
 migration. No example prefab assets were changed by this refactor.
+Explorer selects its random plants, animals and buildings from the shared
+TOMLs; real places use regional observations for plants and wildlife. Run it from the repository
+root so it can read `std/prefab`. Bundles do not yet include those TOMLs.
 
 1. Read this file and [README.md](README.md), the reference for users. The pages in `doc/API/` cover each module.
 2. Odin is on the PATH. `build.bat` (or `build.sh`) builds everything into `bin/`. To leave that alone, build elsewhere: `odin build tools/loki -o:speed -out:<dir>\loki.exe` (about half a minute). A `loki.exe` built that way needs `bin` on the PATH for the SDL3 DLLs, even for scripts that don't use SDL3: only `build.bat` passes the linker flags that load them late.

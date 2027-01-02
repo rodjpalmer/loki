@@ -4,14 +4,118 @@
 // another one is asked for; they are all the same.
 
 import "loki:math";
+import "loki:fs";
+import "loki:io";
 import "std:demo/biome";
-import animal_stock "std:prefab/fauna/stock";
+import "std:demo/flora_taxa";
+import "std:life/building_genes";
+import "std:life/fauna_genes";
 import "std:life/flora_genes";
+import animal_prefab "std:prefab/fauna/animal";
+import prefab "std:prefab/genetics";
 import "std:strings";
 import "country";
 import "nature_biome";
 
 const float METRES = 2.0;               // of the kit, in a unit of the game
+
+map[string]flora_genes.Genome plants = {};
+map[string]fauna_genes.Genome animals = {};
+building_genes.Genome[] buildings = [];
+bool prefabs_loaded = false;
+
+string! prefab_text(string path) {
+    fs.File file = try (try fs.local(path)).open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+void! load_prefabs() {
+    if (prefabs_loaded) return;
+    string flora_path = "std/prefab/flora/genomes.toml";
+    prefab.Collection flora = try prefab.read(try prefab_text(flora_path), flora_path);
+    if (flora.genetics.system != "std:life/flora_genes")
+        return error(.Invalid, flora_path + ": unsupported genetics system " + flora.genetics.system);
+    map[string]flora_genes.Genome new_plants = {};
+    for (prefab.Preset p : flora.presets) new_plants[p.name] = try flora_genes.from_hex(p.genome);
+
+    string building_path = "std/prefab/building/genomes.toml";
+    prefab.Collection building = try prefab.read(try prefab_text(building_path), building_path);
+    if (building.genetics.system != "std:life/building_genes")
+        return error(.Invalid, building_path + ": unsupported genetics system " + building.genetics.system);
+    building_genes.Genome[] new_buildings = [];
+    for (prefab.Preset p : building.presets) new_buildings.push(try building_genes.from_hex(p.genome));
+
+    map[string]fauna_genes.Genome new_animals = {};
+    for (biome.Native n : biome.NATIVES) {
+        string kind = n.role == .Bird ? "bird" : n.role == .Swimmer ? "fish" : n.name == "ant" || n.name == "beetle" ? "insect" : "animal";
+        string path = "std/prefab/fauna/" + kind + "/" + n.name + ".toml";
+        animal_prefab.Description d = try animal_prefab.read(try prefab_text(path), path);
+        if (d.spec.name != n.name || d.genetics.system != "std:life/fauna_genes")
+            return error(.Invalid, path + ": wrong animal name or genetics system");
+        new_animals[n.name] = try fauna_genes.from_hex(d.genetics.genome);
+    }
+    plants = new_plants;
+    buildings = new_buildings;
+    animals = new_animals;
+    prefabs_loaded = true;
+}
+
+void need_prefabs() {
+    load_prefabs() catch (e) { assert(false, "Explorer prefab loading failed: " + e.story()); };
+}
+
+// Keep the biome's climate adaptations while taking the plant's form and appearance from stock.
+flora_genes.Genome in_climate(flora_genes.Genome stock, flora_genes.Genome original) {
+    flora_genes.Decoded d = flora_genes.decode(stock);
+    d.habit = flora_genes.decode(original).habit;
+    return flora_genes.encode(d);
+}
+
+string random_plant(flora_genes.Genome original, math.Rng rng) {
+    string[] candidates = [];
+    for (string name, flora_genes.Genome g : plants) if (flora_genes.kind(g) == flora_genes.kind(original)) candidates.push(name);
+    sort(candidates);
+    assert(candidates.len > 0, "no prefab for plant kind " + string(flora_genes.kind(original)));
+    return candidates[rng.next_int(0, candidates.len - 1)];
+}
+
+void prefab_plants(biome.Kit k, bool real, math.Rng rng) {
+    for (biome.Plant p : k.trees) {
+        string name = real ? flora_taxa.preset_for(p.name) : random_plant(p.genome, rng);
+        assert(plants.has(name), "no plant prefab for " + p.name);
+        p.genome = in_climate(plants[name], p.genome);
+        if (!real) p.name = name;
+    }
+    for (biome.Plant p : k.covers) {
+        string name = random_plant(p.genome, rng);
+        p.genome = in_climate(plants[name], p.genome);
+        p.name = name;
+    }
+}
+
+void prefab_animals(biome.Kit k, math.Rng rng) {
+    for (biome.Animal a : k.animals) {
+        biome.Native[] candidates = [];
+        for (biome.Native n : biome.NATIVES) if (n.role == a.role && (!n.shore || k.liquid != null)) candidates.push(n);
+        assert(candidates.len > 0, "no animal prefab for role " + string(a.role));
+        biome.Native chosen = candidates[rng.next_int(0, candidates.len - 1)];
+        a.name = chosen.name;
+        a.genome = animals[chosen.name];
+        a.herd = chosen.herd;
+    }
+}
+
+void prefab_buildings(biome.Kit k, math.Rng rng) {
+    if (k.town == null) return;
+    for (int i, biome.House h : k.town.houses) {
+        building_genes.Genome[] candidates = [];
+        int use = building_genes.decode(h.genome).plan.use;
+        for (building_genes.Genome g : buildings) if (building_genes.decode(g).plan.use == use) candidates.push(g);
+        assert(candidates.len > 0, "no building prefab for use " + string(use));
+        k.town.houses[i] = h with { genome = candidates[rng.next_int(0, candidates.len - 1)] };
+    }
+}
 
 biome.Kit kit;                          // the last one asked for
 biome.Site site;                        // of a real place
@@ -20,7 +124,14 @@ string folder = "";                     // of the real place that the kit is of;
 bool same(biome.Genome a, biome.Genome b) { return a.climate == b.climate && a.palette == b.palette && a.life == b.life; }
 
 biome.Kit of(biome.Genome g) {
-    if (kit == null || folder != "" || !same(kit.genome, g)) kit = biome.kit(g);
+    if (kit == null || folder != "" || !same(kit.genome, g)) {
+        need_prefabs();
+        kit = biome.kit(g);
+        math.Rng rng = math.rng(int(g.life & u64(0x7FFFFFFF)));
+        prefab_plants(kit, false, rng);
+        prefab_animals(kit, rng);
+        prefab_buildings(kit, rng);
+    }
     folder = "";
     return kit;
 }
@@ -32,10 +143,12 @@ int herd_of(string name) { for (int i, string h : HERDS) if (h == name) return i
 // The kit of the real place that one is in: country.enter() comes before it
 biome.Kit natural() {
     if (kit != null && folder != "" && folder == country.here.folder) return kit;
+    need_prefabs();
     site = nature_biome.site(country.here.observations);
     kit = biome.kit_at(site);
     folder = country.here.folder;
-    kit.animals = [biome.Animal{ .genome = animal_stock.preset(n), .name = n, .role = .Grazer, .herd = 6, .share = 1.0 } for n in HERDS];
+    prefab_plants(kit, true, math.rng(int(kit.genome.life & u64(0x7FFFFFFF))));
+    kit.animals = [biome.Animal{ .genome = animals[n], .name = n, .role = .Grazer, .herd = 6, .share = 1.0 } for n in HERDS];
     float heat = float(site.heat());
     country.dye(clamp((10.0 - float(site.wet())) / 4.5, 0.0, 1.0) * clamp((heat - 7.0) / 3.5, 0.0, 1.0), clamp((5.0 - heat) / 3.0, 0.0, 1.0));
     return kit;
@@ -97,10 +210,30 @@ string text(biome.Kit k) {
     return biome.describe(k.genome) + (k.town == null ? "" : ", " + string(k.town.culture));
 }
 
+string[] prefab_keys(biome.Kit k) {
+    string[] keys = [];
+    for (biome.Plant p : k.trees) keys.push("tree:" + p.name + ":" + flora_genes.to_hex(p.genome));
+    for (biome.Plant p : k.covers) keys.push("cover:" + p.name + ":" + flora_genes.to_hex(p.genome));
+    for (biome.Animal a : k.animals) keys.push("animal:" + a.name + ":" + fauna_genes.to_hex(a.genome));
+    if (k.town != null) for (biome.House h : k.town.houses) keys.push("building:" + building_genes.to_hex(h.genome));
+    return keys;
+}
+
+void prefab_worker(MessageQueue io, Any state) {
+    prefabs_loaded = false;
+    kit = null;
+    io.send(prefab_keys(of(biome.Genome(state))));
+}
+
 test "a real place has the trees of its region, with needles higher up" {
     assert(country.enter("assets/places/zugspitze"), country.here.problem);
     biome.Kit k = natural();
     assert(k == natural() && k.trees.len >= 3 && k.animals.len == HERDS.len);
+    for (biome.Plant p : k.trees) {
+        flora_genes.Genome stock = plants[flora_taxa.preset_for(p.name)];
+        assert(p.genome.form == stock.form && p.genome.leaf == stock.leaf, p.name);
+    }
+    for (biome.Animal a : k.animals) assert(a.genome == animals[a.name], a.name);
     int[] conifers = [0, 0, 0];
     for (int n = 0; n < 300; n++) {
         float x = n * 7.0;
@@ -114,6 +247,47 @@ test "a real place has the trees of its region, with needles higher up" {
     assert(conifers[0] < conifers[1] && conifers[1] < conifers[2] && conifers[2] > 250, format("{}", conifers));
     of(biome.preset("forest"));
     assert(folder == "" && natural() != null && folder != "");
+}
+
+test "random worlds select reproducible prefab plants, animals and buildings" {
+    for (int seed = 0; seed < 30; seed++) {
+        biome.Genome g = biome.random(math.rng(seed), 1.0);
+        biome.Kit k = of(g);
+        for (biome.Plant p : k.trees) {
+            assert(plants.has(p.name), p.name);
+            assert(p.genome.form == plants[p.name].form && p.genome.leaf == plants[p.name].leaf, p.name);
+        }
+        for (biome.Plant p : k.covers) {
+            assert(plants.has(p.name), p.name);
+            assert(p.genome.form == plants[p.name].form && p.genome.leaf == plants[p.name].leaf, p.name);
+        }
+        for (biome.Animal a : k.animals) {
+            assert(animals.has(a.name), a.name);
+            assert(a.genome == animals[a.name], a.name);
+        }
+        if (k.town != null) for (biome.House h : k.town.houses) {
+            bool found = false;
+            for (building_genes.Genome b : buildings) if (b == h.genome) found = true;
+            assert(found, "town building is not a prefab");
+        }
+        of(biome.preset("forest"));
+        biome.Kit again = of(g);
+        assert(k.trees.len == again.trees.len && k.animals.len == again.animals.len);
+        for (int i, biome.Plant p : k.trees) assert(p.name == again.trees[i].name && p.genome == again.trees[i].genome);
+        for (int i, biome.Animal a : k.animals) assert(a.name == again.animals[i].name && a.genome == again.animals[i].genome);
+        if (k.town != null) for (int i, biome.House h : k.town.houses) assert(h.genome == again.town.houses[i].genome);
+    }
+}
+
+test "a worker loads the same prefabs as the main thread" {
+    biome.Genome g = biome.preset("meadow");
+    string[] expected = prefab_keys(of(g));
+    MessageQueue worker = spawn(prefab_worker, g);
+    Any result = worker.recv();
+    assert(result is string[]);
+    string[] got = string[](result);
+    assert(got.len == expected.len);
+    for (int i, string key : expected) assert(got[i] == key);
 }
 
 test "a kit is found by code and by name, and kept" {

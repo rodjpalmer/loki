@@ -78,6 +78,8 @@ as each part is actually completed.
 - [ ] Define asset replacement contracts and explicit optional-data packaging
   for app assets, bundles, workers and native executables. The app-owned asset
   contract is documented in `refactor.md`; worker/VM provisioning remains open.
+- [ ] Include shared prefab TOML files in bundles alongside imported Loki modules.
+  Explorer currently reads them from `std/prefab` and its bundle will not have them.
 - [ ] Audit the other procedural domains and app-specific factories; separate
   app policy from reusable systems without requiring prefab stock.
 - [ ] Stabilize genome compatibility once the new patterns settle.

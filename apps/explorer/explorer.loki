@@ -824,6 +824,7 @@ biome.Genome any_biome() { return biome.random(dice, float(kept.strange) / 9.0);
 math.Rng dice = math.rng(int(time() * 1000.0));
 
 bool! init() {
+    try biomes.load_prefabs();
     try birds.load_species();
     rig.shake_size = 1.2;
     rig.ground = (x, z) => travel.way != .Fly ? max(travel.ground(x, z), water_at(x, z)) : max(terrain.terrain_height(x, z, st.cfg), st.cfg.water_level);
