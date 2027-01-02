@@ -29,6 +29,7 @@
 //     -fps:N                 at most N frames a second (default: the display's
 //                            refresh rate, through vsync)
 //     -tick:N                call tick() N times a second (default 60)
+//     -mem                   print VM/native resource counts every 300 frames
 //     -collection:name=dir   add an import collection: import "name:module";
 //     -bastion:...           limit what the script can do to the system: see USAGE
 //                            and doc/API/bastion.md
@@ -151,6 +152,7 @@ run :: proc() -> int {
 	rules: ^loki_bastion.Profile
 	has_std := false
 	use_jit := true
+	mem_stats := false
 	collections: [dynamic][2]string
 	defer delete(collections)
 	script_args: [dynamic]string
@@ -167,6 +169,8 @@ run :: proc() -> int {
 			continue
 		}
 		switch {
+		case arg == "-mem":
+			mem_stats = true
 		case arg == "-format", arg == "-format:check":
 			format = true
 			format_check ||= arg == "-format:check"
@@ -442,7 +446,7 @@ run :: proc() -> int {
 	}
 
 	when loki_modules.SDL_SUPPORTED {
-		if loki.vm_has_function(vm, "frame") do return run_game(vm, "" if bundled else script)
+		if loki.vm_has_function(vm, "frame") do return run_game(vm, "" if bundled else script, mem_stats)
 	}
 	if loki.vm_has_function(vm, "main") {
 		code := run_main(vm)
@@ -513,7 +517,7 @@ run_main :: proc(vm: ^loki.VM) -> int {
 	return 0
 }
 
-run_game :: proc(vm: ^loki.VM, script: string) -> int {
+run_game :: proc(vm: ^loki.VM, script: string, mem_stats: bool) -> int {
 	clock := &loki_modules.clock
 	bundled := script == ""
 	if bundled && own_console() do drop_console()
@@ -544,6 +548,7 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 	next_frame := last // when the next frame is due, with a frame cap
 	accumulator: f64   // game time not yet covered by ticks
 	broken := false
+	frame_count := 0
 
 	for {
 		now := SDL.GetTicksNS()
@@ -606,6 +611,14 @@ run_game :: proc(vm: ^loki.VM, script: string) -> int {
 			broken = true
 		} else if !loki.as_bool(r) {
 			break
+		}
+		frame_count += 1
+		if mem_stats && frame_count % 300 == 0 {
+			vs := loki.vm_stats(vm)
+			ns := loki_sdl3.native_resource_stats()
+			fmt.eprintfln("[loki-mem] frame=%d gc_roots=%d gc_freed=%d workers=%d globals=%d meshes=%d copies=%d textures=%d buffers=%d",
+				frame_count, vs.gc_roots, vs.gc_freed, vs.workers, vs.global_count,
+				ns.meshes_used, ns.copies_used, ns.textures_used, ns.buffers_used)
 		}
 		free_all(context.temp_allocator)
 

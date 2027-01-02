@@ -46,6 +46,22 @@ VM_Thread_State :: struct {
 	prog: ^Program,
 }
 
+VM_Stats :: struct {
+	gc_roots:   int,
+	gc_freed:   int,
+	workers:    int,
+	global_count: int,
+}
+
+vm_stats :: proc(vm: ^VM) -> VM_Stats {
+	return VM_Stats{
+		gc_roots = len(vm.gc.roots),
+		gc_freed = vm.gc.freed,
+		workers = len(vm.workers),
+		global_count = len(vm.globals),
+	}
+}
+
 // Makes `vm` the one whose collector and program are active on this thread.
 // Every entry point that can drop references or inspect packed values calls this.
 @(deferred_out = leave_vm)

@@ -177,6 +177,30 @@ create_window :: proc(title: cstring, w, h: c.int, gpu: bool) -> bool {
 	return true
 }
 
+Native_Resource_Stats :: struct {
+	meshes_used:  int,
+	copies_used:  int,
+	textures_used:int,
+	buffers_used: int,
+}
+
+native_resource_stats :: proc() -> Native_Resource_Stats {
+	out := Native_Resource_Stats{}
+	for m in g3d.meshes {
+		if m.used do out.meshes_used += 1
+	}
+	for c in g3d.copies {
+		if c.buf != 0 do out.copies_used += 1
+	}
+	for t in textures {
+		if t != nil do out.textures_used += 1
+	}
+	for b in gpu.buffers {
+		if b.buf != nil do out.buffers_used += 1
+	}
+	return out
+}
+
 // Releases what was made on the window in reverse order: GPU objects and
 // render targets, then textures, the renderer that made them, the device.
 @(private)
