@@ -1,7 +1,7 @@
 // Optional world policy mapping observed taxa to example plants.
 import "std:life/flora_genes";
 
-// Latin names of genera, families and orders, for the preset that looks most like them
+// Latin names of genera, families and orders, for the named specimen that looks most like them
 const map[string]string TAXA = {
     "picea": "spruce", "abies": "spruce", "pseudotsuga": "spruce", "tsuga": "spruce", "cedrus": "spruce", "larix": "larch", "taxodium": "larch", "metasequoia": "larch",
     "pinus": "scots_pine", "pinus pinea": "stone_pine", "pinus halepensis": "stone_pine", "pinus pinaster": "stone_pine", "araucaria": "stone_pine", "podocarpus": "stone_pine",
@@ -23,14 +23,69 @@ const map[string]float TALL = {
     "cactus": 8.0, "barrel_cactus": 1.0, "organ_pipe": 5.0, "fern": 1.0, "dead_tree": 12.0, "spruce": 27.0, "larch": 25.0, "beech": 25.0, "eucalyptus": 28.0, "olive": 8.0, "heather": 0.8
 };
 
-// The preset for a latin name, a genus, a family or an order, or for the name of a preset. "": none looks like it
+// The named specimen for a latin name, genus, family or order. "": none looks like it
 string preset_for(string taxon) {
     string k = lower(taxon);
     if (TAXA.has(k)) return TAXA[k];
-    for (string name : flora_genes.preset_names()) if (name == k) return name;
+    for (string name : names()) if (name == k) return name;
     int space = str_find(k, " ");
     return space > 0 && TAXA.has(k[:space]) ? TAXA[k[:space]] : "";
 }
-// Metres that the plant of a preset grows to
-float tall(string name) { return TALL.has(name) ? TALL[name] : flora_genes.build(flora_genes.preset(name), 0, 2).height; }
+
+string[] names() {
+    return ["oak", "birch", "maple", "poplar", "acacia", "pine", "cypress", "stone_pine", "palm", "willow", "bush", "broom", "fern", "agave", "tree_aloe",
+            "cactus", "barrel_cactus", "organ_pipe", "mushroom", "toadstool", "coral", "sea_fan", "vine", "crystal", "crystal_tree", "grass", "wheat", "reeds", "flowers", "dead_tree",
+            "spruce", "larch", "scots_pine", "beech", "eucalyptus", "olive", "heather"];
+}
+
+// Optional demo specimens. Projects should supply their own catalogue or prefab collection.
+flora_genes.Genome genome(string name) {
+    match (lower(name)) {
+        case "oak": return flora_genes.like(.Broadleaf, 0, 0x3E7E2E, 0x5A3D28, 7, 8, 6);
+        case "birch": return flora_genes.like(.Broadleaf, 1, 0x7CB840, 0xE2DFD6, 6, 11, 3);
+        case "maple": return flora_genes.like(.Broadleaf, 0, 0x4C8A34, 0x6A584A, 6, 10, 5);
+        case "poplar": return flora_genes.like(.Broadleaf, 3, 0x5C9838, 0x8A8070, 7, 9, 3);
+        case "acacia": return flora_genes.like(.Broadleaf, 2, 0x7A9040, 0x6A5038, 13, 4, 0);
+        case "pine": return flora_genes.like(.Conifer, 0, 0x2A5E34, 0x4E3422, 4, 6, 0);
+        case "cypress": return flora_genes.like(.Conifer, 1, 0x2C5A34, 0x5A4636, 10, 5, 0);
+        case "stone_pine": return flora_genes.like(.Conifer, 2, 0x3A6A38, 0x7A5640, 10, 5, 0);
+        case "palm": return flora_genes.like(.Palm, 0, 0x4E9430, 0x7A5C42, 14, 7, 0);
+        case "willow": return flora_genes.like(.Willow, 0, 0x6E9E42, 0x524234, 7, 12, 3);
+        case "bush": return flora_genes.like(.Bush, 0, 0x3E7E2B, 0x4A3524, 8, 7, 0);
+        case "broom": return flora_genes.like(.Bush, 1, 0x5A8A34, 0x4A3A24, 8, 4, 0, 7, 0xF0C820);
+        case "fern": return flora_genes.like(.Fern, 0, 0x3E8A2E, 0x355824, 8, 12, 0);
+        case "agave": return flora_genes.like(.Succulent, 0, 0x7AA090, 0x7A7060, 13, 2, 0);
+        case "tree_aloe": return flora_genes.like(.Succulent, 1, 0x7C9C78, 0x8A7458, 13, 2, 0);
+        case "cactus": return flora_genes.like(.Cactus, 0, 0x4C8A48, 0x6A5A40, 14, 1, 0, 5, 0xF08CB0);
+        case "barrel_cactus": return flora_genes.like(.Cactus, 1, 0x5A9448, 0x6A5A40, 14, 1, 0, 5, 0xF0C020);
+        case "organ_pipe": return flora_genes.like(.Cactus, 2, 0x5C8C50, 0x6A5A40, 14, 1, 0);
+        case "mushroom": return flora_genes.like(.Mushroom, 0, 0xC83024, 0xE0D6C0, 7, 11, 0);
+        case "toadstool": return flora_genes.like(.Mushroom, 1, 0xB07840, 0xE0D6C0, 7, 11, 0);
+        case "coral": return flora_genes.like(.Coral, 0, 0xE86048, 0xD8C0B0, 13, 15, 0);
+        case "sea_fan": return flora_genes.like(.Coral, 1, 0xA050B0, 0xD8C0B0, 13, 15, 0);
+        case "vine": return flora_genes.like(.Vine, 0, 0x3E8832, 0x4A5A30, 11, 11, 0);
+        case "crystal": return flora_genes.like(.Crystal, 0, 0x9070E0, 0x504868, 7, 4, 0);
+        case "crystal_tree": return flora_genes.like(.Crystal, 1, 0x40D8E8, 0x304058, 7, 4, 0);
+        case "grass": return flora_genes.like(.Grass, 0, 0x649038, 0x5A4A30, 7, 7, 0);
+        case "wheat": return flora_genes.like(.Grass, 0, 0xC09848, 0x8A6A3A, 9, 5, 0, 7, 0xE8C070);
+        case "reeds": return flora_genes.like(.Reed, 0, 0x7C8C48, 0x6A4428, 7, 15, 0);
+        case "flowers": return flora_genes.like(.Flower, 3, 0x4E8038, 0x5A4A30, 7, 7, 0, 5, 0xF4F0F8);
+        case "spruce": return flora_genes.like(.Conifer, 3, 0x2A5236, 0x54402E, 4, 8, 0);
+        case "larch": return flora_genes.like(.Conifer, 3, 0x5C8A3C, 0x6A5040, 4, 7, 3);
+        case "scots_pine":
+            flora_genes.Decoded pine = flora_genes.decode(flora_genes.like(.Conifer, 2, 0x3E6A40, 0xA0623C, 5, 6, 0));
+            pine.form = pine.form with { bare = 0, spread = 6, height = 7 };
+            pine.leaf = pine.leaf with { size = 7, flat = 1, count = 2 };
+            return flora_genes.encode(pine);
+        case "beech": return flora_genes.like(.Broadleaf, 0, 0x4A8A32, 0x8A867C, 7, 9, 4);
+        case "eucalyptus": return flora_genes.like(.Broadleaf, 1, 0x7C9A78, 0xCFC2B0, 11, 5, 0);
+        case "olive": return flora_genes.like(.Broadleaf, 0, 0x7E9270, 0x6E6254, 11, 5, 0);
+        case "heather": return flora_genes.like(.Bush, 2, 0x5E7040, 0x5A4636, 5, 8, 0, 6, 0xC070B0);
+        case "dead_tree": return flora_genes.like(.Snag, 0, 0x7A7060, 0x5E544A, 6, 3, 0);
+        default: return flora_genes.like(.Broadleaf, 0, 0x3E7E2E, 0x5A3D28, 7, 8, 6);
+    }
+}
+
+// Metres that a named demo specimen grows to
+float tall(string name) { return TALL.has(name) ? TALL[name] : flora_genes.build(genome(name), 0, 2).height; }
 

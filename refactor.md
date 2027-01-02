@@ -9,8 +9,10 @@ collections and declares, but does not choose, the genetic system. The
 building example owns a bundled copy and explicitly validates the declaration.
 Its old `preset` APIs have been removed. The 37 plant starting genomes have
 been captured under `std/prefab/flora` and the flora example now owns and loads
-its copy, but `flora_genes` and the biome demo still contain and use the old
-catalog; that migration is not finished. Named trees, plants and grasses
+its copy. `flora_genes` no longer contains a named plant catalogue, and
+`std:demo/flora_taxa` owns the optional demo specimens and taxonomy policy.
+Named foliage lookup has also been removed from `std:life/foliage`; callers
+provide explicit specs or their own named policy. Named trees, plants and grasses
 belong under flora, parallel to fauna, covering both foliage and tuft-based
 groundcover while retaining their separate low-level generators.
 

@@ -35,7 +35,7 @@ gpu.Target view;
 gpu.Target shadow_map;
 bool has_shadows = false;
 
-string[] all_species;
+string[] all_species = ["oak", "birch", "pine", "palm", "willow", "bush", "fern", "dead_tree", "coral", "mushroom", "cyber_tree", "vine", "lightning"];
 int   spec_idx       = 0;
 int   seed           = 42;
 int   lod            = 0;
@@ -71,12 +71,31 @@ bool          tex_ready = false;
 // -1: the style that the species has itself
 string style_name(int s) { return s < 0 ? "Default" : string(foliage.LeafStyle(s)); }
 
+foliage.Spec specimen(string name) {
+    match (name) {
+        case "oak": return foliage.oak_spec();
+        case "birch": return foliage.birch_spec();
+        case "pine": return foliage.pine_spec();
+        case "palm": return foliage.palm_spec();
+        case "willow": return foliage.willow_spec();
+        case "bush": return foliage.bush_spec();
+        case "fern": return foliage.fern_spec();
+        case "dead_tree": return foliage.dead_tree_spec();
+        case "coral": return foliage.coral_spec();
+        case "mushroom": return foliage.mushroom_spec();
+        case "cyber_tree": return foliage.cyber_tree_spec();
+        case "vine": return foliage.vine_spec();
+        case "lightning": return foliage.lightning_spec();
+        default: return foliage.oak_spec();
+    }
+}
+
 void rebuild_specimen() {
     if (wood_mesh != null) g3d.free_mesh(wood_mesh);
     if (leaf_mesh != null) g3d.free_mesh(leaf_mesh);
 
     string name = all_species[spec_idx];
-    foliage.Spec sp = foliage.spec(name);
+    foliage.Spec sp = specimen(name);
     if (style_override >= 0) {
         sp.leaf_style = foliage.LeafStyle(style_override);
         if (sp.leaf_style != .None && sp.leaf_size <= 0.0) sp.leaf_size = 0.55;
@@ -131,7 +150,7 @@ void draw_scene_geometry(bool shadow_pass) {
     }
 
     string sp_name = all_species[spec_idx];
-    foliage.LeafStyle eff_style = style_override >= 0 ? foliage.LeafStyle(style_override) : foliage.spec(sp_name).leaf_style;
+    foliage.LeafStyle eff_style = style_override >= 0 ? foliage.LeafStyle(style_override) : specimen(sp_name).leaf_style;
 
     if (!shadow_pass) {
         g3d.Material gm = ground_grass;
@@ -181,8 +200,6 @@ bool! init() {
 
     shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
     if (shadow_map.texture.id > 0) has_shadows = true;
-
-    all_species = foliage.species_names();
 
     // Procedural ground & foliage textures (zero external PNGs!)
     ground_mesh = g3d.plane(46.0, 46.0, 14.0);

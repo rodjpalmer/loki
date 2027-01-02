@@ -68,8 +68,9 @@ as each part is actually completed.
   pre-existing `loki:term` `switch!` parser error.
 - [ ] Separate plants, buildings and textures into reusable factories and
   optional domain genetics, with named instances in TOML. Building and texture
-  named genomes have moved to TOML; flora snapshots and the example use
-  `prefab/flora`, but core flora catalogs and named foliage templates remain.
+  named genomes have moved to TOML. Flora named genomes and the flora example
+  use `prefab/flora`; core flora genetics no longer has named presets, and
+  foliage named lookup has moved out of the low-level module.
 - [ ] Define asset replacement contracts and explicit optional-data packaging
   for app assets, bundles, workers and native executables. The app-owned asset
   contract is documented in `refactor.md`; worker/VM provisioning remains open.

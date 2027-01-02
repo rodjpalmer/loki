@@ -877,7 +877,7 @@ Kit kit_at(Site s) {
         else p.share *= kind == .Mushroom ? 0.15 : kind == .Reed ? 1.0 : 0.6;
     }
     if (!grassy) {                                      // there is hardly a place without
-        flora_genes.Decoded d = flora_genes.decode(flora_genes.dressed(flora_genes.preset("grass"), k.colours.ground));
+        flora_genes.Decoded d = flora_genes.decode(flora_genes.dressed(flora_taxa.genome("grass"), k.colours.ground));
         d.habit = d.habit with { warmth = s.heat(), water = imin(s.wet(), 12), altitude = k.genes.climate.high, tolerance = 7, slope = 6 };
         Plant[] covers = [Plant{ .genome = flora_genes.encode(d), .name = "grass", .share = 1.0, .size = 1.0 }];
         for (Plant p : k.covers) covers.push(p);
@@ -900,10 +900,10 @@ bool is_in(string[] all, string one) {
     for (string s : all) if (s == one) return true;
     return false;
 }
-bool is_conifer(string preset) { return flora_genes.kind(flora_genes.preset(preset)) == .Conifer; }
+bool is_conifer(string preset) { return flora_genes.kind(flora_taxa.genome(preset)) == .Conifer; }
 
 Plant species(string name, string preset, int nth, math.Rng rng) {
-    flora_genes.Decoded d = flora_genes.decode(flora_genes.preset(preset));
+    flora_genes.Decoded d = flora_genes.decode(flora_taxa.genome(preset));
     d.leaf.hue = (d.leaf.hue + rng.next_int(-1, 1)) & 31;
     return Plant{ .genome = flora_genes.encode(d), .name = name, .share = pow(0.75, nth), .size = 1.0, .tall = flora_taxa.tall(preset) };
 }

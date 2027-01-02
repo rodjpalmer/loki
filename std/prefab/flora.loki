@@ -1,0 +1,10 @@
+// Optional Flora prefab collection helpers. The caller supplies and owns the text.
+import prefab "std:prefab/genetics";
+
+prefab.Preset! find(prefab.Collection collection, string name) {
+    if (collection.genetics.system != "std:life/flora_genes")
+        return error(.Invalid, "unsupported Flora genetics system " + collection.genetics.system);
+    for (prefab.Preset preset : collection.presets)
+        if (preset.name == name) return preset;
+    return error(.NotFound, "no Flora prefab is called " + name);
+}

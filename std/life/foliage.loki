@@ -1557,10 +1557,6 @@ Spec lightning_spec() {
     };
 }
 
-// ---------------------------------------------------------------------------
-// Direct species constructors, catalog & forest variant helper
-// ---------------------------------------------------------------------------
-
 Plant oak(int seed = 1, int lod = 0)        { return generate(oak_spec(), seed, lod); }
 Plant birch(int seed = 1, int lod = 0)      { return generate(birch_spec(), seed, lod); }
 Plant pine(int seed = 1, int lod = 0)       { return generate(pine_spec(), seed, lod); }
@@ -1574,40 +1570,6 @@ Plant mushroom(int seed = 1, int lod = 0)   { return generate(mushroom_spec(), s
 Plant cyber_tree(int seed = 1, int lod = 0) { return generate(cyber_tree_spec(), seed, lod); }
 Plant vine(int seed = 1, int lod = 0)       { return generate(vine_spec(), seed, lod); }
 Plant lightning(int seed = 1, int lod = 0)  { return generate(lightning_spec(), seed, lod); }
-
-string[] species_names() {
-    return [
-        "oak", "birch", "pine", "palm", "willow",
-        "bush", "fern", "dead_tree", "coral", "mushroom",
-        "cyber_tree", "vine", "lightning",
-    ];
-}
-
-// The species of that name, or the oak
-Spec spec(string name) { return try_spec(name) catch oak_spec(); }
-
-Spec! try_spec(string name) {
-    match (name) {
-        case "oak":        return oak_spec();
-        case "birch":      return birch_spec();
-        case "pine":       return pine_spec();
-        case "palm":       return palm_spec();
-        case "willow":     return willow_spec();
-        case "bush":       return bush_spec();
-        case "fern":       return fern_spec();
-        case "dead_tree":  return dead_tree_spec();
-        case "coral":      return coral_spec();
-        case "mushroom":   return mushroom_spec();
-        case "cyber_tree": return cyber_tree_spec();
-        case "vine":       return vine_spec();
-        case "lightning":  return lightning_spec();
-        default:           return error(.NotFound, "no species is called " + name);
-    }
-}
-
-Plant species(string name, int seed = 1, int lod = 0) {
-    return generate(spec(name), seed, lod);
-}
 
 // Generate `count` seeded variants of a Spec for instanced forests.
 Plant[] forest_variants(Spec s, int count, int base_seed = 1, int lod = 0) {

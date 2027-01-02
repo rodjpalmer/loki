@@ -18,8 +18,9 @@ g3d.Mesh mesh_of(foliage.MeshData m) { return m.triangle_count > 0 ? g3d.mesh(m.
 // Once, the first time that somebody wants to see it
 void build() {
     if (items.len > 0) return;
-    for (int k, string name : KINDS) {
-        for (foliage.Plant p : foliage.forest_variants(foliage.spec(name), VARIANTS, 100 + k * 53, 1)) {
+    foliage.Spec[] specs = [foliage.oak_spec(), foliage.birch_spec(), foliage.pine_spec(), foliage.bush_spec(), foliage.fern_spec()];
+    for (int k, foliage.Spec spec : specs) {
+        for (foliage.Plant p : foliage.forest_variants(spec, VARIANTS, 100 + k * 53, 1)) {
             wood.push(mesh_of(p.wood));
             leaves.push(mesh_of(p.leaves));
         }
