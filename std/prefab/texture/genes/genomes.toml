@@ -1,0 +1,88 @@
+version = 1
+
+[genetics]
+system = "std:life/texture_genes"
+
+[[presets]]
+name = "grass"
+genome = "0012000403ACDC05-000000000D418DC9-0000002000000258"
+
+[[presets]]
+name = "sand"
+genome = "0012000403ACDB01-000000000F418F23-0000002000000258"
+
+[[presets]]
+name = "stone"
+genome = "0012000403ACDB03-000000000D018D17-0000002000000258"
+
+[[presets]]
+name = "marble"
+genome = "0012000403ACDB13-000000000E018F01-0000002000000258"
+
+[[presets]]
+name = "mud"
+genome = "0012000403ACDC00-000000000C418C42-0000002000000258"
+
+[[presets]]
+name = "gravel"
+genome = "0012000403ACDE02-000000000D018D83-0000002000000258"
+
+[[presets]]
+name = "sandstone"
+genome = "0012000403ACDC04-000000000F418F43-0000002000000258"
+
+[[presets]]
+name = "moss"
+genome = "0012000403ACDC06-000000000DC18DC9-0000002000000258"
+
+[[presets]]
+name = "leaves"
+genome = "0012000403ACDB17-000000000CC18D44-0000002000000258"
+
+[[presets]]
+name = "ice"
+genome = "0012000403ACDA08-000000000FA18FB2-0000002000000258"
+
+[[presets]]
+name = "snow"
+genome = "0012000403ACDB09-000000000F818F93-0000002000000258"
+
+[[presets]]
+name = "clay"
+genome = "0012000403ACDB0A-000000000DA18E23-0000002000000258"
+
+[[presets]]
+name = "flesh"
+genome = "0012000403ACDB0B-000000000EC18EC1-0000002000000258"
+
+[[presets]]
+name = "scales"
+genome = "0012000403ACDB8C-000000000CC18D4D-0000002000000258"
+
+[[presets]]
+name = "crystal"
+genome = "0012000403ACDB0D-000000000EE18F58-0000002000000258"
+
+[[presets]]
+name = "bricks"
+genome = "0012000403ACDA0E-000000000DC18DC1-0000002000000258"
+
+[[presets]]
+name = "cobbles"
+genome = "0012000403ACDB4E-000000000C818D03-0000002000000258"
+
+[[presets]]
+name = "planks"
+genome = "0012000403ACDADE-000000000CC18D43-0000002000000258"
+
+[[presets]]
+name = "water"
+genome = "0012000403ACDB1F-000000000DE18E72-0000002000000258"
+
+[[presets]]
+name = "slime"
+genome = "0012000403ACDB2F-000000000E418E3B-0000002000000258"
+
+[[presets]]
+name = "lava"
+genome = "0012000403ACDB3F-018400000C218BE3-0000002001C00258"

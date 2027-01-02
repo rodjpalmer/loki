@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0802004DA4151529-281B432000D068B4-791CC4B653E74EDA"
+
+[spec]
+name = "crow"
+plan = "Avian"
+surface = "Feathers"
+seed = 1
+lod = 0
+coated = false
+length = 0.44
+height = 0.0
+width = 0.0
+neck_len = 0.0
+head_size = 0.18
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.0
+wingspan = 1.15
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Solid"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.35
+shininess = 42.0
+
+[spec.primary]
+r = 0.13333333333333333
+g = 0.1411764705882353
+b = 0.1803921568627451
+
+[spec.secondary]
+r = 0.0784313725490196
+g = 0.08627450980392157
+b = 0.11764705882352941
+
+[spec.belly]
+r = 0.17254901960784313
+g = 0.18823529411764706
+b = 0.24313725490196078
+
+[spec.accent]
+r = 0.11764705882352941
+g = 0.12549019607843137
+b = 0.16470588235294117
+
+[spec.eye_color]
+r = 0.07058823529411765
+g = 0.07058823529411765
+b = 0.08627450980392157

@@ -1,6 +1,7 @@
 import "std:vec3";
 import "std:3d/rig";
 import "std:life/fauna";
+import "std:demo/fauna_taxa";
 import "loki:texture";
 
 bool is_finite(float x) {
@@ -111,13 +112,13 @@ test "deterministic seeding reproduces identical geometry" {
 }
 
 test "taxonomy mapping" {
-    assert(fauna.spec_for_taxon("Canidae").plan == fauna.BodyPlan.Quadruped);
-    assert(fauna.spec_for_taxon("Cervidae").horns == fauna.HornStyle.Antler);
-    assert(fauna.spec_for_taxon("Accipitridae").plan == fauna.BodyPlan.Avian);
-    assert(fauna.spec_for_taxon("Salmonidae").plan == fauna.BodyPlan.Aquatic);
-    assert(fauna.spec_for_taxon("Crocodylidae").scutes);
-    assert(fauna.spec_for_taxon("Araneidae").leg_pairs == 4);
-    assert(fauna.spec_for_taxon("Formicidae").plan == fauna.BodyPlan.Arthropod);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Canidae")).plan == fauna.BodyPlan.Quadruped);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Cervidae")).horns == fauna.HornStyle.Antler);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Accipitridae")).plan == fauna.BodyPlan.Avian);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Salmonidae")).plan == fauna.BodyPlan.Aquatic);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Crocodylidae")).scutes);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Araneidae")).leg_pairs == 4);
+    assert(fauna.spec_by_name(fauna_taxa.preset_for("Formicidae")).plan == fauna.BodyPlan.Arthropod);
 }
 
 test "wildlife behaviours simulate cleanly and flee responds to threat" {
@@ -173,9 +174,9 @@ test "a coat lies once around the body, with its markings in the picture" {
 }
 
 test "names of animals find a body that looks like them" {
-    assert(fauna.preset_for("Rupicapra") == "chamois" && fauna.preset_for("Anatidae") == "duck" && fauna.preset_for("cow") == "cow");
-    assert(fauna.preset_for("Orchidaceae") == "");
-    for (string taxon, string name : fauna.TAXA) assert(fauna.spec_by_name(name).name == name, taxon);
+    assert(fauna_taxa.preset_for("Rupicapra") == "chamois" && fauna_taxa.preset_for("Anatidae") == "duck" && fauna_taxa.preset_for("cow") == "cow");
+    assert(fauna_taxa.preset_for("Orchidaceae") == "");
+    for (string taxon, string name : fauna_taxa.TAXA) assert(fauna.spec_by_name(name).name == name, taxon);
 }
 
 test "horns of every style" {

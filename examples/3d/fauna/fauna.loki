@@ -14,6 +14,7 @@
 //   Mouse drag / wheel      orbit & zoom camera
 //   Esc                     quit
 
+import "loki:app";
 import "sdl:gpu";
 import "sdl:g3d";
 import "sdl:textures";
@@ -22,6 +23,7 @@ import "std:3d/camera3d";
 import "std:3d/rig";
 import "std:life/fauna";
 import "std:art/shiny";
+import animal_prefab "std:prefab/fauna/animal";
 
 Event ev = {};
 gpu.Target view;
@@ -145,6 +147,7 @@ void draw_skeleton(rig.Rig sk, int r, int g, int b) {
 }
 
 string[] species_list;
+map[string]fauna.Spec species = {};
 int spec_idx = 0;
 int cur_seed = 42;
 int cur_lod = 0;
@@ -164,10 +167,31 @@ float orbit_yaw = 0.65;
 float orbit_dist = 3.8;
 float orbit_height = 1.45;
 
+void! load_species() {
+    species = {};
+    species_list = [];
+    for (string kind : ["animal", "bird", "fish", "insect"]) {
+        for (string path : try app.assets.list("fauna/" + kind + "/*.toml")) {
+            fauna.Spec spec = try animal_prefab.decode(try app.assets.read_text(path), path);
+            if (species.has(spec.name)) return error(.Invalid, path + ": duplicate animal " + spec.name);
+            species[spec.name] = spec;
+            species_list.push(spec.name);
+        }
+    }
+    if (species_list.len == 0) return error(.NotFound, "no fauna descriptions in assets/fauna");
+    for (string name : ["cow", "sheep", "horse", "eagle", "gull", "robin", "trout", "koi", "lizard", "goat"])
+        if (!species.has(name)) return error(.NotFound, "meadow needs fauna asset " + name);
+}
+
+test "fauna example loads its own descriptions" {
+    try load_species();
+    assert(species_list.len == 25);
+    assert(species["eagle"].plan == .Avian && species["trout"].plan == .Aquatic);
+}
+
 void rebuild_studio() {
     free_creature(studio_rc);
-    fauna.Spec s = fauna.spec_by_name(species_list[spec_idx], cur_seed, cur_lod);
-    s.coated = true;
+    fauna.Spec s = species[species_list[spec_idx]] with { seed = cur_seed, lod = cur_lod, coated = true };
     fauna.Animal a = fauna.build(s);
     if (a.spec.plan == fauna.BodyPlan.Avian || a.spec.plan == fauna.BodyPlan.Aquatic) {
         a.set_root(vec3.of(0, 0.95, 0));
@@ -184,8 +208,7 @@ void build_meadow() {
 
     fauna.Animal[] animals = [];
     for (int i, string name : ["cow", "cow", "sheep", "horse", "eagle", "gull", "robin", "trout", "koi", "lizard", "goat"]) {
-        fauna.Spec s = fauna.spec_by_name(name, 11 * (i + 1), 1);
-        s.coated = true;
+        fauna.Spec s = species[name] with { seed = 11 * (i + 1), lod = 1, coated = true };
         animals.push(fauna.build(s));
     }
     vec3.Vec3[] homes = [
@@ -226,6 +249,7 @@ void draw_scene(bool update_verts) {
 }
 
 bool! init() {
+    try load_species();
     try window_open_3d("std:life/fauna (SDF + Skinning + Normal Maps) — Wildlife Studio", 1280, 720);
     view = try gpu.window_target(4);
     shadow_map = g3d.shadow_target(2048) catch gpu.Target{};
@@ -260,7 +284,6 @@ bool! init() {
     mat_pond.specular = 0.65;
     mat_pond.shininess = 72.0;
 
-    species_list = fauna.preset_names();
     rebuild_studio();
     build_meadow();
     return true;

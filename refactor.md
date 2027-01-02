@@ -2,6 +2,55 @@
 
 ## Current direction: domain factories and genetics
 
+Current work: the 45 building and 21 texture starting genomes have moved from
+their genetic systems into optional TOML under `std/prefab/building` and
+`std/prefab/texture/genes`. `std:prefab/genetics` reads caller-supplied
+collections and declares, but does not choose, the genetic system. The
+building example owns a bundled copy and explicitly validates the declaration.
+Its old `preset` APIs have been removed. The 37 plant starting genomes have
+been captured under `std/prefab/flora` and the flora example now owns and loads
+its copy, but `flora_genes` and the biome demo still contain and use the old
+catalog; that migration is not finished. Named trees, plants and grasses
+belong under flora, parallel to fauna, covering both foliage and tuft-based
+groundcover while retaining their separate low-level generators.
+
+The fauna and fauna-genetics examples now load their own packaged copies of
+the 25 TOML animal, bird, fish and insect descriptions, rather than calling
+the core named catalogs. Explorer's birds also load app-owned bird specs.
+Animal taxonomy mapping has moved from `fauna` into
+optional `std:demo/fauna_taxa`; plant taxonomy and height policy are in
+`std:demo/flora_taxa`. Explorer and the biome demo use both. The
+underlying `fauna` and `fauna_genes` named catalogs remain in use by Explorer,
+the biome demo and existing tests: migrate these consumers to explicitly
+supplied data before removing the catalogs. Plant genetics still calls named
+foliage templates, and its species selection and biome consumers still need
+separation. Known bugs are deferred until after migration.
+
+Focused checks: the building, flora, fauna and fauna-genetics examples each
+load their bundled stock under strict bastion. The optional genome collection
+tests pass 4/4; a focused Explorer bird check passes and the building, flora
+and texture genetic regression files, Explorer and biome assembler compile.
+Their full regression suites were not run. Rebuild the runners before testing
+the new prefab and demo modules in isolated VMs.
+
+### Optional asset contract
+
+Canonical prefab files are starting points, not implicit runtime dependencies.
+Applications select and copy the data they need into their own `assets`; those
+copies, not the builtin directories, are the shipped source of truth. They may
+replace or omit them deliberately, and must not silently merge stock and
+project data or fall back on an unknown name. Bundle and native builds include
+the app's `assets`; isolated VMs embed module source, not prefab TOML. An app
+must pass its chosen text or parsed values explicitly across worker/VM
+boundaries. Consumers that use genetics must check the declared system, report
+unsupported or invalid data, and then decode the genome using that system.
+Applications that only use a model spec need not activate its genetics.
+For reproducibility, version the owned data, genetic/generator implementation,
+genome and relevant seeds together. Copy changes deliberately; focused tests
+compare the example building, flora, fauna and texture copies to canonical stock.
+The common packaging of worker/VM assets and migration of other examples
+remain open.
+
 The user has reprioritized the refactor around domain-oriented prefab modules.
 Low-level generators remain independently usable. Parameterized factories are
 code; named instances are TOML data parsed into their inputs. Optional genetics

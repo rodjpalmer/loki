@@ -3,8 +3,10 @@
 // their places in the flock, each with a rhythm of its own, and give way to the glider.
 
 import "sdl:g3d";
+import "loki:app";
 import "loki:math";
 import "std:life/fauna";
+import animal_prefab "std:prefab/fauna/animal";
 import "std:vec3";
 import "terrain";
 import "country";
@@ -23,14 +25,31 @@ class Flying {
 const int BEATS = 12;                   // of a beat of the wings. After them comes one with the wings held out
 class Look { g3d.Mesh[] poses; }
 map[string]Look looks = {};
+map[string]fauna.Spec species = {};
 Flying[]        flocks;
 float           rest = 2.0;
 int             count = 0;
 g3d.Material    plumage;
 
+void! load_species() {
+    species = {};
+    for (string name : ["eagle", "crow", "robin", "gull", "duck"]) {
+        string path = "fauna/bird/" + name + ".toml";
+        fauna.Spec spec = try animal_prefab.decode(try app.assets.read_text(path), path);
+        if (spec.name != name || spec.plan != .Avian)
+            return error(.Invalid, path + ": expected bird named " + name);
+        species[name] = spec;
+    }
+}
+
+test "Explorer loads its bird descriptions" {
+    try load_species();
+    assert(species.len == 5 && species["eagle"].plan == .Avian);
+}
+
 Look look(string name) {
     if (looks.has(name)) return looks[name];
-    fauna.Animal a = fauna.from_name(name, 4, 2);
+    fauna.Animal a = fauna.build(species[name] with { seed = 4, lod = 2 });
     Look l = Look{};
     for (int i = 0; i <= BEATS; i++) {
         a.animate(TAU * i / BEATS, 1.0, 0.0, 0.0, .Walk, i == BEATS ? 0.95 : 0.0);

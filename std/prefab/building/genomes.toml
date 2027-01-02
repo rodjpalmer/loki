@@ -1,0 +1,184 @@
+version = 1
+
+[genetics]
+system = "std:life/building_genes"
+
+[[presets]]
+name = "cottage"
+genome = "00000156B6DB5020-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "farm"
+genome = "00000156B6DB90D9-0000364001B60DB0-000000400000E070"
+
+[[presets]]
+name = "chalet"
+genome = "00000156B6DBA022-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "gabled_house"
+genome = "00000156B6FB4063-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "villa"
+genome = "00000156B6D35644-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "chateau"
+genome = "00000156B6D36148-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "townhouse"
+genome = "00000156B6FB5028-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "adobe"
+genome = "00000156B6DB8638-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "longhouse"
+genome = "00000156B6C3D021-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "round_hut"
+genome = "00000156B6C37E0E-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "teahouse"
+genome = "00000156B6C36035-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "windmill"
+genome = "00000156B6E38CA3-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "tavern"
+genome = "00000156B6DB7080-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "bazaar"
+genome = "00000156B6DB91AC-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "castle"
+genome = "00000156DAE38107-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "samurai_castle"
+genome = "00000156E8E38315-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "town_hall"
+genome = "00000156B6DB7123-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "capitol"
+genome = "00000156CCDB6159-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "palace"
+genome = "00000156B8DB6150-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "cathedral"
+genome = "00000156EEF3AB67-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "stave_church"
+genome = "00000156C6DB8161-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "onion_church"
+genome = "00000156BADB7169-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "greek_temple"
+genome = "00000156B6DB9165-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "roman_temple"
+genome = "00000156B6DB9D66-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "egyptian_temple"
+genome = "00000156B6DB916F-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "mosque"
+genome = "00000156CCDB876A-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "blue_mosque"
+genome = "00000156C6DB876C-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "mud_mosque"
+genome = "00000156BCDB816D-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "taj"
+genome = "00000156DCDB9770-0000364001B60DB0-000000E000000010"
+
+[[presets]]
+name = "gopuram"
+genome = "00000156D6DB8171-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "pagoda"
+genome = "0000015AB6DB7174-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "stupa"
+genome = "00000156B6DB8173-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "shrine"
+genome = "00000156B6DBB195-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "step_pyramid"
+genome = "0000015AC6DB9177-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "stone_circle"
+genome = "00000156B6DB916E-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "triumphal_arch"
+genome = "00000156B0DB9BC6-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "torii"
+genome = "00000156B6DB71D5-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "obelisk"
+genome = "00000156E6DB71EF-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "skyscraper"
+genome = "0000015CE6FB90FA-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "office"
+genome = "0000015296D3B0FB-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "elven_hall"
+genome = "00000156DADB817C-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "dwarven_hold"
+genome = "00000156AADB811D-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "orc_fort"
+genome = "0000015ACACB611E-0000364001B60DB0-0000014000000000"
+
+[[presets]]
+name = "neon_tower"
+genome = "0000015AD6F390FF-0000364001B60DB0-0000194000000000"
+
+[[presets]]
+name = "ruined_abbey"
+genome = "00000156B6E38B67-0000364001B60DB0-0018002000000000"

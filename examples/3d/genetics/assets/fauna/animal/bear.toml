@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0802104532E9A5B8-2803412413098542-309204ECD61CF341"
+
+[spec]
+name = "bear"
+plan = "Quadruped"
+surface = "Fur"
+seed = 1
+lod = 0
+coated = false
+length = 1.7
+height = 1.08
+width = 0.68
+neck_len = 0.72
+head_size = 0.38
+snout_len = 0.56
+tail_len = 0.28
+tail_radius = 0.055
+leg_thickness = 0.095
+wingspan = 0.0
+ears = "Rounded"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Dorsal"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.07
+shininess = 10.0
+
+[spec.primary]
+r = 0.3843137254901961
+g = 0.25882352941176473
+b = 0.17254901960784313
+
+[spec.secondary]
+r = 0.22745098039215686
+g = 0.14901960784313725
+b = 0.09411764705882353
+
+[spec.belly]
+r = 0.5411764705882353
+g = 0.3843137254901961
+b = 0.25882352941176473
+
+[spec.accent]
+r = 0.24313725490196078
+g = 0.16470588235294117
+b = 0.10980392156862745
+
+[spec.eye_color]
+r = 0.10980392156862745
+g = 0.08627450980392157
+b = 0.0784313725490196

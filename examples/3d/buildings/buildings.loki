@@ -13,6 +13,7 @@
 //   N          day and night              C       copy the genome under the mouse       Esc  leave
 
 import "loki:csg";
+import "loki:app";
 import "loki:math";
 import "sdl:desktop";
 import "sdl:g3d";
@@ -21,6 +22,7 @@ import "sdl:textures";
 import "std:3d/camera3d";
 import "std:art/shiny";
 import "std:life/building_genes";
+import building_prefab "std:prefab/genetics";
 import "std:vec3";
 
 const int COLS = 6;
@@ -47,6 +49,7 @@ g3d.Material soil;
 g3d.Material street;
 map[string]g3d.Material skins = {};         // for all buildings together
 Site[] sites = [];
+building_genes.Genome[] presets = [];
 bool town;
 int use = -1;
 int page = 0;
@@ -58,7 +61,28 @@ float away = 30.0;
 float moved = 0.0;
 Event ev = {};
 
+void! load_presets() {
+    string source = "buildings/genomes.toml";
+    building_prefab.Collection stock = try building_prefab.read(try app.assets.read_text(source), source);
+    if (stock.genetics.system != "std:life/building_genes")
+        return error(.Invalid, source + ": unsupported genetics system " + stock.genetics.system);
+    presets.clear();
+    for (building_prefab.Preset p : stock.presets) {
+        building_genes.Genome g = building_genes.from_hex(p.genome) catch (e) {
+            return error(source + ": " + p.name, e);
+        };
+        presets.push(g);
+    }
+}
+
+test "building example loads its own prefab genomes" {
+    try load_presets();
+    assert(presets.len == 45);
+    assert(building_genes.use(presets[0]) == .House);
+}
+
 bool! init() {
+    try load_presets();
     try window_open_3d("Building genes", 1400, 860);
     view = try gpu.window_target(4);
     shade = try g3d.shadow_target(4096);
@@ -219,9 +243,8 @@ bool! frame(float dt) {
                     case .T:      found(at != null ? at.genome : building_genes.random(rng, -1, -1, strange));
                     case .C:      if (at != null) desktop.set_clipboard(building_genes.to_hex(at.genome));
                     case .P:
-                        string[] names = building_genes.preset_names();
-                        if (page * COLS * ROWS >= names.len) page = 0;
-                        show([building_genes.preset(n) for n in names[page * COLS * ROWS:imin((page + 1) * COLS * ROWS, names.len)]]);
+                        if (page * COLS * ROWS >= presets.len) page = 0;
+                        show(presets[page * COLS * ROWS:imin((page + 1) * COLS * ROWS, presets.len)]);
                         page += 1;
                     default:
                         int n = int(ev.key) - int(Key.Num1) + 1;        // Num0 comes after Num9

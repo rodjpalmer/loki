@@ -1,0 +1,152 @@
+version = 1
+
+[genetics]
+system = "std:life/flora_genes"
+
+[[presets]]
+name = "oak"
+genome = "000001529C5B5C00-2142DE349CA8DB60-0000000389724587"
+
+[[presets]]
+name = "birch"
+genome = "000001529C5B5C10-A384DE1CAC88DB60-00000003897245B6"
+
+[[presets]]
+name = "maple"
+genome = "000001529C5B5C00-21A2DE2C9C98DB60-00000003897245A6"
+
+[[presets]]
+name = "poplar"
+genome = "000001529C5B5C30-2204DE1CA498DB60-0000000389724597"
+
+[[presets]]
+name = "acacia"
+genome = "000001529C5B5C20-21C2DE049C78DB60-000000038972454D"
+
+[[presets]]
+name = "pine"
+genome = "000001529C5B5C01-2142DE048CC8DB60-0000000389724564"
+
+[[presets]]
+name = "cypress"
+genome = "000001529C5B5C11-2122DE048CC8DB60-000000038972455A"
+
+[[presets]]
+name = "stone_pine"
+genome = "000001529C5B5C21-21C2DE0494A8DB60-000000038972455A"
+
+[[presets]]
+name = "palm"
+genome = "000001529C5B5C02-21A2DE04A498DB60-000000038972457E"
+
+[[presets]]
+name = "willow"
+genome = "000001529C5B5C03-2122DE1CA488DB60-00000003897245C7"
+
+[[presets]]
+name = "bush"
+genome = "000001529C5B5C04-20C2DE049C98DB60-0000000389724578"
+
+[[presets]]
+name = "broom"
+genome = "000001529C5B5C14-20C485C49C88DB60-0000000389724548"
+
+[[presets]]
+name = "fern"
+genome = "000001529C5B5C05-2148DE049CA8DB60-00000003897245C8"
+
+[[presets]]
+name = "agave"
+genome = "000001529C5B5C06-21A4DE04A2E8DB60-000000038972452D"
+
+[[presets]]
+name = "tree_aloe"
+genome = "000001529C5B5C16-2222DE04A2A8DB60-000000038972452D"
+
+[[presets]]
+name = "cactus"
+genome = "000001529C5B5C07-21A4DF449CA8DB60-000000038972451E"
+
+[[presets]]
+name = "barrel_cactus"
+genome = "000001529C5B5C17-21A48544A498DB60-000000038972451E"
+
+[[presets]]
+name = "organ_pipe"
+genome = "000001529C5B5C27-21A4DE049AA8DB60-000000038972451E"
+
+[[presets]]
+name = "mushroom"
+genome = "000001529C5B5C08-2304DE04B608DB60-00000003897245B7"
+
+[[presets]]
+name = "toadstool"
+genome = "000001529C5B5C18-2304DE04AC38DB60-00000003897245B7"
+
+[[presets]]
+name = "coral"
+genome = "000001529C5B5C09-2302DE04BE18DB60-00000003897245FD"
+
+[[presets]]
+name = "sea_fan"
+genome = "000001529C5B5C19-2302DE04ADA8DB60-00000003897245FD"
+
+[[presets]]
+name = "vine"
+genome = "000001529C5B5C0A-2128DE049CA8DB60-00000003897245BB"
+
+[[presets]]
+name = "crystal"
+genome = "000001529C5B5C0B-2136DE04BD78DB60-0000000389724547"
+
+[[presets]]
+name = "crystal_tree"
+genome = "000001529C5B5C1B-2134DE04BF18DB60-0000000389724547"
+
+[[presets]]
+name = "grass"
+genome = "000001529C5B5C0C-2124DE049C88DB60-0000000389724577"
+
+[[presets]]
+name = "wheat"
+genome = "000001529C5B5C0C-2244A5C4AC48DB60-0000000389724559"
+
+[[presets]]
+name = "reeds"
+genome = "000001529C5B5C0D-21C2DE049C78DB60-00000003897245F7"
+
+[[presets]]
+name = "flowers"
+genome = "000001529C5B5C3E-2124F9449C98DB60-0000000389724577"
+
+[[presets]]
+name = "dead_tree"
+genome = "000001529C5B5C0F-2122DE049838DB60-0000000389724536"
+
+[[presets]]
+name = "spruce"
+genome = "000001529C5B5C31-2122DE048CC8DB60-0000000389724584"
+
+[[presets]]
+name = "larch"
+genome = "000001529C5B5C31-21A2DE1C9C88DB60-0000000389724574"
+
+[[presets]]
+name = "scots_pine"
+genome = "000001429E5B5BA1-2242DE0492B8D9B8-0000000389724565"
+
+[[presets]]
+name = "beech"
+genome = "000001529C5B5C00-2204DE249C98DB60-0000000389724597"
+
+[[presets]]
+name = "eucalyptus"
+genome = "000001529C5B5C10-A304DE04A2A8DB60-000000038972455B"
+
+[[presets]]
+name = "olive"
+genome = "000001529C5B5C00-21A2DE04A288DB60-000000038972455B"
+
+[[presets]]
+name = "heather"
+genome = "000001529C5B5C24-2122DD849278DB60-0000000389724585"

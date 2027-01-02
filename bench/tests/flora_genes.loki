@@ -5,6 +5,7 @@ import "std:3d/groundcover";
 import "std:life/foliage";
 import "std:life/tufts";
 import f "std:life/flora_genes";
+import "std:demo/flora_taxa";
 
 // Empty if every corner is a number, colours can be shown and no triangle points outside
 string wrong(float[] v, int[] idx) {
@@ -68,10 +69,10 @@ test "small ones for the ground" {
 }
 
 test "latin names find a preset" {
-    assert(f.preset_for("Picea abies") == "spruce" && f.preset_for("picea") == "spruce" && f.preset_for("Pinaceae") == "spruce");
-    assert(f.preset_for("Pinus sylvestris") == "scots_pine" && f.preset_for("Pinus mugo") == "bush" && f.preset_for("willow") == "willow" && f.preset_for("Gentiana clusii") == "");
-    for (string latin, string name : f.TAXA) assert(f.preset_names().len > 0 && lower(latin) == latin && f.build(f.preset(name), 0, 2).height > 0.1, latin);
-    assert(f.tall("spruce") > f.tall("olive") && f.tall("mushroom") > 0.0);
+    assert(flora_taxa.preset_for("Picea abies") == "spruce" && flora_taxa.preset_for("picea") == "spruce" && flora_taxa.preset_for("Pinaceae") == "spruce");
+    assert(flora_taxa.preset_for("Pinus sylvestris") == "scots_pine" && flora_taxa.preset_for("Pinus mugo") == "bush" && flora_taxa.preset_for("willow") == "willow" && flora_taxa.preset_for("Gentiana clusii") == "");
+    for (string latin, string name : flora_taxa.TAXA) assert(f.preset_names().len > 0 && lower(latin) == latin && f.build(f.preset(name), 0, 2).height > 0.1, latin);
+    assert(flora_taxa.tall("spruce") > flora_taxa.tall("olive") && flora_taxa.tall("mushroom") > 0.0);
     // a spruce is as high from afar as it is near, and narrow
     foliage.Plant near = f.build(f.preset("spruce"), 0, 0);
     foliage.Plant away = f.build(f.preset("spruce"), 0, 2);

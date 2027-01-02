@@ -1984,36 +1984,6 @@ Animal from_name(string name, int seed = 1, int lod = 0) {
 }
 
 // ---------------------------------------------------------------------------
-// Taxonomy mapping
-// ---------------------------------------------------------------------------
-
-// Names of families, genera and orders to the preset that looks most like them
-const map[string]string TAXA = {
-    "canidae": "wolf", "vulpes": "fox", "cervidae": "deer", "ursidae": "bear", "equidae": "horse", "suidae": "boar", "bovidae": "cow",
-    "bos": "cow", "ovis": "sheep", "capra": "goat", "rupicapra": "chamois", "capra ibex": "ibex", "mustelidae": "fox", "felidae": "fox", "procyonidae": "fox",
-    "accipitridae": "eagle", "falconidae": "eagle", "cathartidae": "eagle", "pandionidae": "eagle", "accipitriformes": "eagle", "strigiformes": "eagle",
-    "corvidae": "crow", "corvus": "crow", "pyrrhocorax": "crow", "turdidae": "robin", "muscicapidae": "robin", "passeriformes": "robin", "piciformes": "robin",
-    "columbiformes": "robin", "apodiformes": "robin", "psittaciformes": "robin", "coraciiformes": "robin", "laridae": "gull", "procellariidae": "gull", "diomedeidae": "gull",
-    "sulidae": "gull", "phalacrocoracidae": "gull", "charadriiformes": "gull", "ardeidae": "gull", "threskiornithidae": "gull", "pelecanidae": "gull",
-    "anatidae": "duck", "podicipedidae": "duck", "rallidae": "duck",
-    "carcharhinidae": "shark", "elasmobranchii": "shark", "heterodontidae": "shark", "orectolobidae": "shark", "salmonidae": "trout", "cyprinidae": "koi",
-    "lacertidae": "lizard", "scincidae": "lizard", "agamidae": "lizard", "gekkonidae": "lizard", "varanidae": "lizard", "salamandridae": "lizard",
-    "crocodylidae": "crocodile", "alligatoridae": "crocodile", "colubridae": "snake", "elapidae": "snake", "viperidae": "snake", "natricidae": "snake", "pythonidae": "snake",
-    "scarabaeidae": "beetle", "coleoptera": "beetle", "formicidae": "ant", "araneidae": "spider", "araneae": "spider",
-};
-// The preset for a latin name, a genus, a family or an order, or for the name of a preset. "": none looks like it
-string preset_for(string taxon) {
-    string k = lower(taxon);
-    if (TAXA.has(k)) return TAXA[k];
-    for (string name : preset_names()) if (name == k) return name;
-    return "";
-}
-Spec spec_for_taxon(string taxon, int seed = 1, int lod = 0) {
-    string name = preset_for(taxon);
-    return spec_by_name(name == "" ? "fox" : name, seed, lod);
-}
-
-// ---------------------------------------------------------------------------
 // Lightweight Wildlife Behaviours
 // ---------------------------------------------------------------------------
 

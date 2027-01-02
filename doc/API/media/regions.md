@@ -143,7 +143,7 @@ What grows in the chunk, for games that want the right trees. GBIF doesn't say h
 
 ### `animals`
 
-The wild animals that people have seen in the chunk, up to 40 birds and 15 to 25 of each other group. `fauna.preset_for(name)` of [`std:life/fauna`](../std/life.md#stdlifefauna) finds a body for a `latin` name, a `genus` or a `family`, in this order. Cattle, sheep and pets aren't in it: a game puts them on the grass of `cover`.
+The wild animals that people have seen in the chunk, up to 40 birds and 15 to 25 of each other group. Optional `std:demo/fauna_taxa.preset_for(name)` maps a `latin` name, a `genus` or a `family` to a demo animal name. Cattle, sheep and pets aren't in it: a game puts them on the grass of `cover`.
 
 ## Builders
 

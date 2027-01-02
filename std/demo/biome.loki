@@ -22,8 +22,10 @@ import "std:art/color";
 import "std:game/weather";
 import "std:life/building_genes";
 import "std:life/fauna";
+import "std:demo/fauna_taxa";
 import "std:life/fauna_genes";
 import "std:life/flora_genes";
+import "std:demo/flora_taxa";
 import "std:life/genes";
 import "std:life/texture_genes";
 import "std:strings";
@@ -855,15 +857,15 @@ Kit kit_at(Site s) {
     bool leaves = false;
     bool shrubs = false;
     for (string one : s.plants) {
-        string preset = flora_genes.preset_for(one);
-        if (trees.len == 6 || is_in(had, preset) || !flora_genes.TALL.has(preset)) continue;
+        string preset = flora_taxa.preset_for(one);
+        if (trees.len == 6 || is_in(had, preset) || !flora_taxa.TALL.has(preset)) continue;
         had.push(preset);
         trees.push(species(one, preset, trees.len, rng));
-        if (flora_genes.tall(preset) < 4.0) shrubs = true; else if (is_conifer(preset)) needles = true; else leaves = true;
+        if (flora_taxa.tall(preset) < 4.0) shrubs = true; else if (is_conifer(preset)) needles = true; else leaves = true;
     }
     bool known = trees.len > 0;
     for (string one : typical(s.heat(), s.wet(), s.swing() < 6.0)) {     // of each sort, as far as they grow here
-        if (is_in(had, one) || (known && (flora_genes.tall(one) < 4.0 ? shrubs : is_conifer(one) ? needles : leaves))) continue;
+        if (is_in(had, one) || (known && (flora_taxa.tall(one) < 4.0 ? shrubs : is_conifer(one) ? needles : leaves))) continue;
         trees.push(species(one, one, trees.len, rng));
     }
     k.trees = trees;
@@ -885,7 +887,7 @@ Kit kit_at(Site s) {
     Animal[] beasts = [];
     had = [];
     for (string one : s.animals) {
-        string name = fauna.preset_for(one);
+        string name = fauna_taxa.preset_for(one);
         if (name == "" || is_in(had, name)) continue;
         had.push(name);
         for (Native n : NATIVES) if (n.name == name) beasts.push(Animal{ .genome = fauna_genes.preset(name), .name = name, .role = n.role, .herd = n.herd, .share = n.role == .Hunter ? 0.22 : n.role == .Grazer ? 0.5 : 0.4 });
@@ -903,7 +905,7 @@ bool is_conifer(string preset) { return flora_genes.kind(flora_genes.preset(pres
 Plant species(string name, string preset, int nth, math.Rng rng) {
     flora_genes.Decoded d = flora_genes.decode(flora_genes.preset(preset));
     d.leaf.hue = (d.leaf.hue + rng.next_int(-1, 1)) & 31;
-    return Plant{ .genome = flora_genes.encode(d), .name = name, .share = pow(0.75, nth), .size = 1.0, .tall = flora_genes.tall(preset) };
+    return Plant{ .genome = flora_genes.encode(d), .name = name, .share = pow(0.75, nth), .size = 1.0, .tall = flora_taxa.tall(preset) };
 }
 
 // The trees of a climate, for places whose species nobody has listed

@@ -1,8 +1,28 @@
 // std:life/building_genes: any 192 bits are a building that stands on the ground, within a budget.
 import "loki:csg";
+import "loki:fs";
+import "loki:io";
+import prefab "std:prefab/genetics";
 import "loki:math";
 import "loki:texture";
 import b "std:life/building_genes";
+
+prefab.Collection! stock() {
+    fs.File file = try (try fs.local("std/prefab/building/genomes.toml")).open("r");
+    defer file.close();
+    return try prefab.read(string(try io.read_all(file)), "building/genomes.toml");
+}
+
+b.Genome! preset(string name) {
+    prefab.Collection items = try stock();
+    if (items.genetics.system != "std:life/building_genes") return error(.Invalid, "unsupported building genetics system");
+    for (prefab.Preset p : items.presets) if (p.name == name) return try b.from_hex(p.genome);
+    return error(.NotFound, "no building preset " + name);
+}
+
+string[]! preset_names() {
+    return [p.name for p in (try stock()).presets];
+}
 
 // Empty if every corner is a number, colours can be shown and all materials are known
 string wrong(b.Building x) {
@@ -68,8 +88,8 @@ test "any genes: sound, and within the budget" {
 }
 
 test "one can walk in" {
-    b.Building x = b.build(b.preset("cottage"), 0, true, true);
-    b.Building shut = b.build(b.preset("cottage"), 0, false, true);
+    b.Building x = b.build((try preset("cottage")), 0, true, true);
+    b.Building shut = b.build((try preset("cottage")), 0, false, true);
     float open_way = 99.0;
     float shut_way = 99.0;
     for (csg.Solid s : x.solids) {
@@ -87,23 +107,25 @@ test "one can walk in" {
 }
 
 test "presets are what they are called" {
-    for (string n : b.preset_names()) { b.Building x = b.build(b.preset(n), 1); assert(wrong(x) == "", n); }
-    assert(b.use(b.preset("castle")) == .Castle && b.culture(b.preset("pagoda")) == .Chinese);
-    assert(b.preset("nothing like it") == b.preset("cottage"));
-    assert(b.describe(b.preset("cathedral")) == "Gothic church" && b.describe(b.preset("ruined_abbey")) == "ruined Gothic church");
-    assert(b.build(b.preset("skyscraper"), 2).high > 80.0);
-    assert(b.build(b.preset("ruined_abbey"), 1).high < b.build(b.preset("cathedral"), 1).high * 0.75);
+    for (string n : (try preset_names())) { b.Building x = b.build((try preset(n)), 1); assert(wrong(x) == "", n); }
+    assert(b.use((try preset("castle"))) == .Castle && b.culture((try preset("pagoda"))) == .Chinese);
+    bool missing = false;
+    preset("nothing like it") catch (e) { missing = e.kind == .NotFound; };
+    assert(missing);
+    assert(b.describe((try preset("cathedral"))) == "Gothic church" && b.describe((try preset("ruined_abbey"))) == "ruined Gothic church");
+    assert(b.build((try preset("skyscraper")), 2).high > 80.0);
+    assert(b.build((try preset("ruined_abbey")), 1).high < b.build((try preset("cathedral")), 1).high * 0.75);
 }
 
 test "the same building in another country" {
-    b.Genome g = b.moved(b.preset("cottage"), .Japanese);
+    b.Genome g = b.moved((try preset("cottage")), .Japanese);
     assert(b.culture(g) == .Japanese && b.use(g) == .House && b.describe(g) == "Japanese house");
-    assert(b.moved(g, .English) == b.preset("cottage"));
+    assert(b.moved(g, .English) == (try preset("cottage")));
 }
 
 test "a town, and where it is" {
     math.Rng rng = math.rng(6);
-    b.Genome g = b.preset("adobe");
+    b.Genome g = (try preset("adobe"));
     for (int i = 0; i < 40; i++) assert(b.culture(b.neighbour(g, rng)) == .Pueblo);
     assert(b.use(b.neighbour(g, rng, int(b.Use.Temple))) == .Temple);
     assert(b.HOMES.len == 32 && b.WAYS.len == 32 && b.Culture.values.len == 32);
@@ -113,8 +135,8 @@ test "a town, and where it is" {
 
 test "children are between their parents, and uses keep to themselves" {
     math.Rng rng = math.rng(5);
-    b.Genome p = b.preset("castle");
-    b.Genome q = b.preset("teahouse");
+    b.Genome p = (try preset("castle"));
+    b.Genome q = (try preset("teahouse"));
     assert(b.similarity(p, p) > 0.999 && b.similarity(p, q) < 0.75);
     for (int i = 0; i < 20; i++) {
         b.Use u = b.use(b.breed(p, q, rng));

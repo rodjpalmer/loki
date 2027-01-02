@@ -114,7 +114,7 @@ for (nature.Observation p : site.plants) {
 
 The region needs the layers for it: `--full`, or `--layer species=gbif --layer animals=gbif`. Choose models by `latin`, then `genus` or `family`; decide what to do when a layer or model is missing. Explorer's `nature_biome` adapter chooses builtin plants and estimates suitable ones when the observations are missing. Where they stand follows the ground kind, such as `needle forest`.
 
-Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). `fauna.preset_for(name)` of [`std:life/fauna`](../API/std/life.md#stdlifefauna) finds a body for each. `apps/explorer/wildlife.loki` makes herds and flocks of them.
+Animals: the layer `animals` has what people have seen there, by `latin`, `genus` and `family` with how often (`seen`). The optional `std:demo/fauna_taxa.preset_for(name)` maps these to demo animal names. `apps/explorer/wildlife.loki` makes herds and flocks of them.
 
 ## Fly over It
 

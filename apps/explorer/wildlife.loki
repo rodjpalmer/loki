@@ -5,6 +5,7 @@
 
 import "loki:math";
 import "std:life/fauna";
+import "std:demo/fauna_taxa";
 import "std:earth/region";
 import "std:slices";
 import "std:strings";
@@ -30,7 +31,7 @@ map[string]int known() {
         region.Things t = q.things("animals") catch continue;
         for (int i = 0; i < t.count; i++) {
             string found = "";
-            for (string word : [t.text(i, "latin"), t.text(i, "genus"), t.text(i, "family")]) if (found == "") found = fauna.preset_for(word);
+            for (string word : [t.text(i, "latin"), t.text(i, "genus"), t.text(i, "family")]) if (found == "") found = fauna_taxa.preset_for(word);
             if (found == "") continue;
             float often = t.number(i, "seen");
             seen[found] = (seen.has(found) ? seen[found] : 0) + (often == often ? int(often) : 1);

@@ -36,14 +36,14 @@ What every kind of program uses is at the top, the rest in folders. A new folder
 
 | module             | what's in it |
 |--------------------|--------------|
-| `life/fauna`       | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 presets with painted coats, LOD 0–2, habitats, taxonomy & behaviours) |
+| `life/fauna`       | procedural 3D animals & wildlife over `std:3d/rig` + `loki:sdf` (LBS skinning, 5 body plans, 25 legacy presets with painted coats, LOD 0–2 and behaviours); optional taxonomy mapping in `demo/fauna_taxa` |
 | `life/genes`       | how genes work for any kind of life: a struct with tags (`@bits`, `@choice`, `@wheel`...) is a chromosome of 64 bits; `cross`, `mutate`, `evolve`, `likeness`, hex and ACGT |
 | `life/fauna_genes` | 192-bit 3-chromosome procedural genetics (`body`, `coat`, `behavior`) for `std:life/fauna` & `std:art/shiny`: lossless encode/decode, hex/ACGT codons, breeding, mutation, evolution |
 | `life/humanoid` | people from a `Spec` or 10 presets, with faces, hair, beards, clothes and what they carry; `animate`, wandering `Agent`s |
 | `life/humanoid_genes` | those people from three `u64`s: breeding, mutation, `describe` |
-| `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `preset`, `breed`, `mutate`, `describe` |
+| `life/texture_genes` | textures from three `u64`s for `loki:texture`: sixteen families from soil to liquid, `random`, `breed`, `mutate`, `describe`; optional named genomes in `prefab/texture/genes` |
 | `life/flora_genes` | plants from three `u64`s for `life/foliage` and `3d/groundcover`: sixteen kinds, `random`, `preset`, `breed`, `suits` |
-| `life/building_genes` | buildings from three `u64`s: sixteen uses, 32 cultures; `random`, `preset`, `moved`, `neighbour`, `breed` |
+| `life/building_genes` | buildings from three `u64`s: sixteen uses, 32 cultures; `random`, `plain`, `moved`, `neighbour`, `breed`; optional named genomes in `prefab/building` |
 | `life/biome` | whole worlds from three `u64`s: land, water, species, weather, a town; `random`, `preset`, `breed`, `to_code`, `Atlas` |
 | `life/tufts`       | the shapes of small plants: blades, leaves, ears |
 | `life/foliage`     | procedural 3D L-system trees, plants, fronds, coral, mushrooms, and bark/leaf textures |

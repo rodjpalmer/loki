@@ -1,0 +1,67 @@
+import "loki:fs";
+import "loki:io";
+import building "std:life/building_genes";
+import flora "std:life/flora_genes";
+import texture "std:life/texture_genes";
+import prefab "std:prefab/genetics";
+
+string! text(string path) {
+    fs.File file = try (try fs.local(path)).open("r");
+    defer file.close();
+    return string(try io.read_all(file));
+}
+
+test "optional building and texture genome collections" {
+    string buildings = try text("std/prefab/building/genomes.toml");
+    assert(buildings == (try text("examples/3d/buildings/assets/buildings/genomes.toml")));
+    prefab.Collection b = try prefab.read(buildings, "buildings");
+    assert(b.genetics.system == "std:life/building_genes" && b.presets.len == 45);
+    for (prefab.Preset p : b.presets) assert(building.to_hex(try building.from_hex(p.genome)) == p.genome, p.name);
+
+    prefab.Collection t = try prefab.read(try text("std/prefab/texture/genes/genomes.toml"), "textures");
+    assert(t.genetics.system == "std:life/texture_genes" && t.presets.len == 21);
+    for (prefab.Preset p : t.presets) assert(texture.to_hex(try texture.from_hex(p.genome)) == p.genome, p.name);
+}
+
+test "optional flora genome collection" {
+    string plants = try text("std/prefab/flora/genomes.toml");
+    assert(plants == (try text("examples/3d/flora/assets/flora/genomes.toml")));
+    prefab.Collection f = try prefab.read(plants, "flora");
+    assert(f.genetics.system == "std:life/flora_genes" && f.presets.len == 37);
+    for (prefab.Preset p : f.presets) {
+        assert(flora.to_hex(try flora.from_hex(p.genome)) == p.genome, p.name);
+        assert(flora.to_hex(flora.preset(p.name)) == p.genome, p.name);
+    }
+}
+
+test "fauna example assets match the canonical descriptions" {
+    int count = 0;
+    for (string kind : ["animal", "bird", "fish", "insect"]) {
+        string folder = "std/prefab/fauna/" + kind;
+        for (fs.Path p : try (try fs.local(folder)).list("*.toml")) {
+            string relative = "fauna/" + kind + "/" + p.name;
+            string canonical = try text("std/prefab/" + relative);
+            assert(canonical == (try text("examples/3d/fauna/assets/" + relative)), relative);
+            assert(canonical == (try text("examples/3d/genetics/assets/" + relative)), relative);
+            if (kind == "bird") assert(canonical == (try text("apps/explorer/assets/" + relative)), relative);
+            count++;
+        }
+    }
+    assert(count == 25);
+}
+
+test "genome collections reject malformed descriptions" {
+    string[] bad = [
+        "version = 1\n[genetics]\nsystem = ''\n[[presets]]\nname = 'a'\ngenome = 'x'\n",
+        "version = 1\n[genetics]\nsystem = 'test'\n[[presets]]\nname = 'a'\ngenome = 'x'\n[[presets]]\nname = 'a'\ngenome = 'y'\n",
+        "version = 1\n[genetics]\nsystem = 'test'\n[[presets]]\nname = 'a'\ngenome = 'x'\ntypo = 1\n",
+    ];
+    for (string input : bad) {
+        bool failed = false;
+        prefab.read(input, "bad.toml") catch (e) {
+            failed = true;
+            assert(str_find(e.story(), "bad.toml") >= 0);
+        };
+        assert(failed);
+    }
+}

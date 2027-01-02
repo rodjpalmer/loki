@@ -23,6 +23,12 @@ See also: [Core (`std:*`)](core.md), [Art (`std:art/*`)](art.md), [Game (`std:ga
 | [`std:life/tufts`](#stdlifetufts) | the shapes of small plants for `std:3d/groundcover` |
 | [`std:life/foliage`](#stdlifefoliage) | procedural 3D L-system trees, plants, fronds & bark/leaf textures |
 
+## Optional prefab data
+
+The files under `std/prefab/` are starting points, not automatically bundled stock. Copy the files an application chooses into its own `assets`; bundles and native applications include those copies. To replace them, change the app-owned files explicitly. Do not silently merge them with builtins.
+
+Prefab readers accept caller-supplied TOML. If a consumer uses genetics, it must check the declared `genetics.system` and decode the genome with that system; a model-only consumer can ignore genetics. Isolated VMs embed module source, not these data files, so pass chosen data to them explicitly. Version the data, generator, genome and seeds together for reproducible results. Some legacy fauna and flora catalogs are still being migrated; see [refactor.md](../../../refactor.md).
+
 ## `std:life/fauna`
 
 ```c
@@ -43,8 +49,7 @@ Procedural 3D animal & wildlife generator built on `std:3d/rig` and `loki:sdf` (
 | `texture.Recipe coat(Spec spec)` | the whole skin as one picture: surface, colours and markings. With `spec.coated = true` before `build`, the mesh keeps only belly and shade in its colours and wraps this picture once around (`Part.coated`); paint it with `textures.maps`. Without it the markings are colours of the corners, as coarse as the mesh |
 | `HornStyle`, `float horn_size` | `Curved`, `Antler`, `Tusks`, `RhinoHorn`, `Triple`, `Crown`, `Cattle`, `Hooked` |
 | 25 presets | `wolf`, `deer`, `bear`, `fox`, `horse`, `eagle`, `crow`, `robin`, `shark`, `trout`, `koi`, `lizard`, `crocodile`, `snake`, `beetle`, `ant`, `spider`, `cow`, `sheep`, `goat`, `chamois`, `ibex`, `boar`, `gull`, `duck` (+ `*_spec`, `preset_names()`, `from_name(name, seed, lod)`) |
-| `spec_for_taxon(taxon, seed, lod)` | maps GBIF/iNaturalist family names (`Canidae`, `Cervidae`, `Accipitridae`, `Salmonidae`, etc.) |
-| `string preset_for(string taxon)` | the preset that looks like a latin species, genus or family, `""` if none does. `spec_for_taxon` always gives one |
+| Optional taxonomy mapping | `std:demo/fauna_taxa.preset_for(taxon)` maps a Latin name, genus or family to a demo animal name, or `""` if none matches. The application chooses how to resolve that name. |
 | `Agent agent(Animal, home, initial, seed)` | `update(dt, neighbors, threat, has_threat, ground)` — `Graze`, `Wander`, `Flock` (boids), `Swim`, `Perch`, `Flee` |
 
 ## `std:prefab/fauna/animal`
@@ -299,7 +304,7 @@ math.Rng rng = math.rng(7);
 texture_genes.Genome g = texture_genes.random(rng);
 texture.Image img = texture.tile(texture_genes.recipe(g), 256);
 print(texture_genes.describe(g), texture_genes.to_hex(g));
-texture_genes.Genome child = texture_genes.breed(g, texture_genes.preset("lava"), rng);
+texture_genes.Genome child = texture_genes.breed(g, texture_genes.random(rng), rng);
 ```
 
 Textures from three `u64`s, made of the layers of [`loki:texture`](../media/texture.md). Every value gives one, they repeat without a seam, and no window is needed; with one, `sdl:textures` makes `maps(texture_genes.recipe(g), 256)` for 3D. How the genes work is in [`std:life/genes`](#stdlifegenes). [examples/2d/texture_genes](../../../examples/2d/texture_genes/texture_genes.loki) shows random ones to choose and breed.
@@ -311,7 +316,7 @@ Textures from three `u64`s, made of the layers of [`loki:texture`](../media/text
 | `texture.Recipe recipe(g)` | the texture |
 | `Genome random(rng, family = -1, strange = 0.2)` | `strange` is how often one has colours and lights that its family doesn't have on Earth, 0 to 1. `family`: `int(Family.Rock)`, or any |
 | `Genome natural(g, rng)` | the same patterns in colours of Earth, without glow |
-| `Genome preset(name)`, `preset_names()` | 21 plain ones: `grass`, `sand`, `stone`, `lava`, `bricks`... Close to the recipes of `std:art/shiny`, not the same |
+| Optional texture genomes | 21 named examples are in `std/prefab/texture/genes/genomes.toml`; decode caller-supplied TOML with `std:prefab/genetics`, check `genetics.system`, then use `texture_genes.from_hex` |
 | `Genome like(recipe, family, style, cells, colour = -1)`, `coloured(g, recipe, colour = -1)` | a plain one in the colours of a recipe, or of one `0xRRGGBB`; the same for one you have |
 | `crossover(a, b, rng, blend)`, `mutate(g, rng, rate, lock_family, drama)`, `breed(a, b, rng, rate, lock_family, drama)` | as for animals. The family stays unless `lock_family` is false |
 | `similarity(a, b)` | 0 to 1 by what the genes mean |
@@ -345,8 +350,8 @@ Plants from three `u64`s. The large ones are grown by [`std:life/foliage`](#stdl
 | `tufts.Plant to_cover(g)` | for `groundcover.Cover.add`: grass, reeds and flowers, or a small one of any other kind |
 | `Genome random(rng, kind = -1, strange = 0.2)`, `natural(g, rng)` | `strange` is how often one has colours and shapes from elsewhere. `kind`: `int(Kind.Palm)`, or any |
 | `Genome preset(name)`, `preset_names()` | 37 plain ones: `oak`, `maple`, `spruce`, `cactus`, `reeds`... |
-| `string preset_for(string taxon)` | the preset that looks most like a latin name, genus or family: `"Picea abies"` is `spruce`; `""` if none does |
-| `float tall(string preset)` | metres that it grows to on Earth. The meshes of `build` are smaller: scale them by `tall(name) / plant.height` |
+| `flora_taxa.preset_for(taxon)` | optional `std:demo/flora_taxa` policy for matching a Latin name, genus or family to a demo plant name; `""` if none matches |
+| `flora_taxa.tall(preset)` | optional demo estimate of metres that a named plant grows on Earth. The meshes of `build` are smaller: scale them by `tall(name) / plant.height` |
 | `Genome like(kind, style, leaf, bark, warmth, water, autumn, bloom, bloom_colour)`, `dressed(g, leaf, bark)` | a plain one of your own; one in other colours, `0xRRGGBB`, such as `texture_genes.tone(t)` |
 | `Genome single(g, seed)` | one of the species, a little different, by its gene `vary`. `build` does it itself |
 | `float suits(g, warmth, water, altitude, slope)` | 0 to 1: how well it does at a place. All from 0 to 1; water above 0.95 is under water |
@@ -384,7 +389,7 @@ Buildings from three `u64`s: sixteen uses in the ways of 28 cultures of the Eart
 | `Genome moved(g, culture)` | the same building, as others would make it |
 | `Genome neighbour(g, rng, use = -1)` | another one of the same town: its culture and colours in another size. Without a `use` mostly houses and shops |
 | `float suits(culture, warmth, water, altitude)` | 0 to 1: how much a place is like its home, with the numbers of `flora_genes.suits` |
-| `Genome preset(name)`, `preset_names()` | 45: `cottage`, `castle`, `cathedral`, `blue_mosque`, `pagoda`, `step_pyramid`, `skyscraper`, `ruined_abbey`... |
+| Optional building genomes | 45 named examples are in `std/prefab/building/genomes.toml`; decode caller-supplied TOML with `std:prefab/genetics`, check `genetics.system`, then use `building_genes.from_hex` |
 | `Genome plain(use, culture, seed = 5)`, `like(use, culture, shape, width, floors, rise, towers, tiers)` | with all genes in the middle; with those that show most |
 | `int tone(g)` | the colour of its walls, for maps |
 | `crossover`, `mutate`, `breed`, `similarity`, `decode`, `encode`, `all`, `of`, `to_hex`, `from_hex`, `describe` | as for plants. The use stays unless `lock_use` is false. `PLAN`, `STYLE` and `SKIN` are the tables of genes |

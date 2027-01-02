@@ -1,0 +1,36 @@
+// Optional world policy mapping observed taxa to example plants.
+import "std:life/flora_genes";
+
+// Latin names of genera, families and orders, for the preset that looks most like them
+const map[string]string TAXA = {
+    "picea": "spruce", "abies": "spruce", "pseudotsuga": "spruce", "tsuga": "spruce", "cedrus": "spruce", "larix": "larch", "taxodium": "larch", "metasequoia": "larch",
+    "pinus": "scots_pine", "pinus pinea": "stone_pine", "pinus halepensis": "stone_pine", "pinus pinaster": "stone_pine", "araucaria": "stone_pine", "podocarpus": "stone_pine",
+    "cupressus": "cypress", "juniperus": "cypress", "thuja": "cypress", "chamaecyparis": "cypress", "taxus": "cypress", "cupressaceae": "cypress", "pinaceae": "spruce", "pinales": "spruce",
+    "quercus": "oak", "castanea": "oak", "juglans": "oak", "ulmus": "oak", "tilia": "oak", "ficus": "oak", "mangifera": "oak", "platanus": "oak", "ceiba": "oak", "shorea": "oak", "fagaceae": "oak",
+    "fagus": "beech", "carpinus": "beech", "nothofagus": "beech", "magnolia": "beech", "acer": "maple", "aesculus": "maple", "liquidambar": "maple", "fraxinus": "maple", "sorbus": "maple", "prunus": "maple", "malus": "maple",
+    "betula": "birch", "alnus": "birch", "populus tremula": "birch", "populus": "poplar", "betulaceae": "birch",
+    "acacia": "acacia", "vachellia": "acacia", "senegalia": "acacia", "albizia": "acacia", "delonix": "acacia", "terminalia": "acacia", "prosopis": "acacia", "robinia": "acacia",
+    "eucalyptus": "eucalyptus", "corymbia": "eucalyptus", "melaleuca": "eucalyptus", "casuarina": "eucalyptus", "olea": "olive", "laurus": "olive", "citrus": "olive", "pistacia": "olive", "arbutus": "olive", "avicennia": "olive", "rhizophora": "olive",
+    "salix": "willow", "salicaceae": "willow", "arecaceae": "palm", "arecales": "palm",
+    "calluna": "heather", "erica": "heather", "empetrum": "heather", "vaccinium": "heather", "ericaceae": "heather", "cytisus": "broom", "genista": "broom", "ulex": "broom", "spartium": "broom",
+    "corylus": "bush", "crataegus": "bush", "sambucus": "bush", "rosa": "bush", "rubus": "bush", "rhododendron": "bush", "cornus": "bush", "viburnum": "bush", "lonicera": "bush", "cistus": "bush", "artemisia": "bush", "larrea": "bush", "pinus mugo": "bush", "juniperus communis": "bush",
+    "agave": "agave", "yucca": "agave", "asparagaceae": "agave", "aloe": "tree_aloe", "aloidendron": "tree_aloe", "dracaena": "tree_aloe", "euphorbia": "organ_pipe", "carnegiea": "cactus", "opuntia": "barrel_cactus", "cactaceae": "cactus",
+    "polypodiales": "fern", "polypodiopsida": "fern", "poaceae": "grass", "phragmites": "reeds", "typha": "reeds", "juncus": "reeds"
+};
+// Metres that trees and shrubs grow to on Earth. The others are as high as their genes say
+const map[string]float TALL = {
+    "oak": 22.0, "birch": 18.0, "maple": 19.0, "poplar": 24.0, "acacia": 9.0, "pine": 22.0, "scots_pine": 24.0, "cypress": 15.0, "stone_pine": 16.0, "palm": 13.0, "willow": 13.0, "bush": 2.6, "broom": 2.0, "agave": 1.4, "tree_aloe": 5.0,
+    "cactus": 8.0, "barrel_cactus": 1.0, "organ_pipe": 5.0, "fern": 1.0, "dead_tree": 12.0, "spruce": 27.0, "larch": 25.0, "beech": 25.0, "eucalyptus": 28.0, "olive": 8.0, "heather": 0.8
+};
+
+// The preset for a latin name, a genus, a family or an order, or for the name of a preset. "": none looks like it
+string preset_for(string taxon) {
+    string k = lower(taxon);
+    if (TAXA.has(k)) return TAXA[k];
+    for (string name : flora_genes.preset_names()) if (name == k) return name;
+    int space = str_find(k, " ");
+    return space > 0 && TAXA.has(k[:space]) ? TAXA[k[:space]] : "";
+}
+// Metres that the plant of a preset grows to
+float tall(string name) { return TALL.has(name) ? TALL[name] : flora_genes.build(flora_genes.preset(name), 0, 2).height; }
+

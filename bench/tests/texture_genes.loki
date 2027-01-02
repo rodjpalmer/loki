@@ -1,8 +1,28 @@
 // std:life/texture_genes: any 192 bits are a texture, it repeats, and it can be looked at.
 import "loki:math";
+import "loki:fs";
+import "loki:io";
+import prefab "std:prefab/genetics";
 import "loki:texture";
 import "std:life/genes";
 import t "std:life/texture_genes";
+
+prefab.Collection! stock() {
+    fs.File file = try (try fs.local("std/prefab/texture/genes/genomes.toml")).open("r");
+    defer file.close();
+    return try prefab.read(string(try io.read_all(file)), "texture/genes/genomes.toml");
+}
+
+t.Genome! preset(string name) {
+    prefab.Collection items = try stock();
+    if (items.genetics.system != "std:life/texture_genes") return error(.Invalid, "unsupported texture genetics system");
+    for (prefab.Preset p : items.presets) if (p.name == name) return try t.from_hex(p.genome);
+    return error(.NotFound, "no texture preset " + name);
+}
+
+string[]! preset_names() {
+    return [p.name for p in (try stock()).presets];
+}
 
 float light(int c) {
     return (float((c >> 16) & 255) * 0.30 + float((c >> 8) & 255) * 0.59 + float(c & 255) * 0.11) / 255.0;
@@ -62,7 +82,7 @@ test "every family: not flat, not black, not white, no seam" {
 
 test "families keep to themselves" {
     math.Rng rng = math.rng(4);
-    t.Genome g = t.preset("bricks");
+    t.Genome g = (try preset("bricks"));
     for (int i = 0; i < 40; i++) g = t.mutate(g, rng, 0.3);
     assert(t.decode(g).structure.family == int(t.Family.Built));
     bool left = false;
@@ -72,8 +92,8 @@ test "families keep to themselves" {
 
 test "children are between their parents" {
     math.Rng rng = math.rng(5);
-    t.Genome a = t.preset("grass");
-    t.Genome b = t.preset("lava");
+    t.Genome a = (try preset("grass"));
+    t.Genome b = (try preset("lava"));
     assert(t.similarity(a, a) > 0.999 && t.similarity(a, b) < 0.7);
     for (int i = 0; i < 20; i++) {
         t.Genome c = t.breed(a, b, rng, 0.0);
@@ -86,22 +106,22 @@ test "children are between their parents" {
 test "liquids move, the ground doesn't unless it glows" {
     math.Rng rng = math.rng(6);
     for (int i = 0; i < 15; i++) assert(!t.recipe(t.random(rng, i, 0.0)).moves());
-    texture.Recipe water = t.recipe(t.preset("water"));
+    texture.Recipe water = t.recipe((try preset("water")));
     assert(water.moves() && sum(texture.tile(water, 32)) == sum(texture.tile(water.at(1.0), 32)));
     assert(sum(texture.tile(water, 32)) != sum(texture.tile(water.at(0.5), 32)));
 }
 
 test "presets look like their names" {
-    for (string n : t.preset_names()) assert(t.recipe(t.preset(n)).layers.len > 1, n);
-    int grass = t.tone(t.preset("grass"));
+    for (string n : (try preset_names())) assert(t.recipe((try preset(n))).layers.len > 1, n);
+    int grass = t.tone((try preset("grass")));
     assert(((grass >> 8) & 255) > (grass >> 16) && ((grass >> 8) & 255) > (grass & 255));
-    int water = t.tone(t.preset("water"));
+    int water = t.tone((try preset("water")));
     assert((water & 255) > (water >> 16));
-    texture.Image glow = texture.tile_maps(t.recipe(t.preset("lava")), 32).glow;
+    texture.Image glow = texture.tile_maps(t.recipe((try preset("lava"))), 32).glow;
     int lit = 0;
     for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) if (light(glow.color(x, y)) > 0.2) lit += 1;
     assert(lit > 100);
-    assert(t.describe(t.preset("lava")).len > 0 && t.describe(t.preset("snow")) == "white snow");
+    assert(t.describe((try preset("lava"))).len > 0 && t.describe((try preset("snow"))) == "white snow");
 }
 
 test "seeds give what they always gave" {

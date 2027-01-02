@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "1802004DA4D4CD4C-28234731291191C8-E599AD5EC68C4E49"
+
+[spec]
+name = "snake"
+plan = "Sprawling"
+surface = "ReptileSkin"
+seed = 1
+lod = 0
+coated = false
+length = 1.85
+height = 0.14
+width = 0.14
+neck_len = 0.0
+head_size = 0.0
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.0
+wingspan = 0.0
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 11
+pattern = "Banded"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.42
+shininess = 48.0
+
+[spec.primary]
+r = 0.3843137254901961
+g = 0.5254901960784314
+b = 0.24313725490196078
+
+[spec.secondary]
+r = 0.20392156862745098
+g = 0.25098039215686274
+b = 0.12549019607843137
+
+[spec.belly]
+r = 0.8156862745098039
+g = 0.792156862745098
+b = 0.5882352941176471
+
+[spec.accent]
+r = 0.6352941176470588
+g = 0.5568627450980392
+b = 0.25098039215686274
+
+[spec.eye_color]
+r = 0.8431372549019608
+g = 0.6352941176470588
+b = 0.13333333333333333

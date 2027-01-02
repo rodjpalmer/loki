@@ -43,9 +43,9 @@ as each part is actually completed.
   ten TOML examples, share fauna validation, and give Explorer its own nomad
   asset. VM, no-JIT, native, bundled strict-bastion and embedded-VM tests pass.
 - [ ] Apply the same fauna conventions to animals, birds, insects and fish
-  without duplicating their shared generators. Snapshots and a reader are in
-  place, but the old named code remains in use. Untangle biome selection and
-  Explorer's species mapping from named fauna.
+  without duplicating their shared generators. The fauna and breeding
+  examples load packaged TOML and taxonomy is in optional demo policy, but
+  the old named code remains in use by biome, Explorer and tests.
 - [ ] Keep basic land/water/air traits available where useful; leave specific
   biome/habitat catalogs and species selection to optional world assembly.
   Do not reinterpret legacy genome affinity bits without a migration.
@@ -67,9 +67,12 @@ as each part is actually completed.
 - [ ] Restore the older UI, theme and form test suites blocked by the
   pre-existing `loki:term` `switch!` parser error.
 - [ ] Separate plants, buildings and textures into reusable factories and
-  optional domain genetics, with named instances in TOML.
+  optional domain genetics, with named instances in TOML. Building and texture
+  named genomes have moved to TOML; flora snapshots and the example use
+  `prefab/flora`, but core flora catalogs and named foliage templates remain.
 - [ ] Define asset replacement contracts and explicit optional-data packaging
-  for app assets, bundles, workers and native executables.
+  for app assets, bundles, workers and native executables. The app-owned asset
+  contract is documented in `refactor.md`; worker/VM provisioning remains open.
 - [ ] Audit the other procedural domains and app-specific factories; separate
   app policy from reusable systems without requiring prefab stock.
 - [ ] Stabilize genome compatibility once the new patterns settle.
@@ -322,7 +325,7 @@ Odin's LLVM backend emits code for all targets; the practical hurdle is the link
 Three `u64`s are a whole living world: ground, rock, water, plants, animals and sky that belong together. The full design, with all genes, rules and tests, is in [doc/plan-biomes.md](doc/plan-biomes.md). In this order, each step with its tests:
 
 - [x] **`std:life/genes`**, and `std:life/fauna_genes` on top of it: a chromosome is a struct with tags. See [the page](doc/API/std/life.md#stdlifegenes).
-- [x] **`std:life/texture_genes`**: sixteen families, `random`, `preset`, `breed`. See [the page](doc/API/std/life.md#stdlifetexture_genes).
+- [x] **`std:life/texture_genes`**: sixteen families, `random`, `breed`; named genomes are optional prefab data. See [the page](doc/API/std/life.md#stdlifetexture_genes).
 - [x] **`std:life/flora_genes`**: sixteen kinds, large ones for `foliage` and small ones for `groundcover`. See [the page](doc/API/std/life.md#stdlifeflora_genes).
 - [x] **`std:life/building_genes`**: sixteen uses in 32 cultures, from huts to cathedrals, with `loki:csg`. See [the page](doc/API/std/life.md#stdlifebuilding_genes).
 - [x] **`std:demo/biome`**: a kit of land, water, plants, animals, weather and a town; nineteen presets, `Atlas`, and a code to share. See [the page](doc/API/std/life.md#stddemobiome).

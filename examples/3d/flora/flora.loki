@@ -11,6 +11,7 @@
 //   U          summer and autumn          C       copy the genome under the mouse
 //   M          a meadow of the parents (or of all), in the hundreds       Esc  leave
 
+import "loki:app";
 import "loki:math";
 import "sdl:desktop";
 import "sdl:g3d";
@@ -21,6 +22,7 @@ import "std:3d/groundcover";
 import "std:life/flora_genes";
 import "std:life/foliage";
 import "std:life/texture_genes";
+import flora_prefab "std:prefab/genetics";
 import "std:vec3";
 
 const int COLS = 6;
@@ -43,6 +45,7 @@ g3d.Mesh ground;
 g3d.Material soil;
 g3d.Mesh ring;
 Bed[] beds = [];
+flora_genes.Genome[] presets = [];
 groundcover.Cover meadow;           // null: the beds
 int kind = -1;
 float strange = 0.2;
@@ -54,7 +57,28 @@ float clock = 0.0;
 float moved = 0.0;
 Event ev = {};
 
+void! load_presets() {
+    string source = "flora/genomes.toml";
+    flora_prefab.Collection stock = try flora_prefab.read(try app.assets.read_text(source), source);
+    if (stock.genetics.system != "std:life/flora_genes")
+        return error(.Invalid, source + ": unsupported genetics system " + stock.genetics.system);
+    presets.clear();
+    for (flora_prefab.Preset p : stock.presets) {
+        flora_genes.Genome g = flora_genes.from_hex(p.genome) catch (e) {
+            return error(source + ": " + p.name, e);
+        };
+        presets.push(g);
+    }
+}
+
+test "flora example loads its own prefab genomes" {
+    try load_presets();
+    assert(presets.len == 37);
+    assert(flora_genes.kind(presets[0]) == .Broadleaf);
+}
+
 bool! init() {
+    try load_presets();
     try window_open_3d("Flora genes", 1400, 860);
     view = try gpu.window_target(4);
     shade = try g3d.shadow_target(2048);
@@ -178,7 +202,7 @@ bool! frame(float dt) {
                     case .Return: try breed();
                     case .K:      kind = (kind + 1) % 16; try fresh();
                     case .A:      kind = -1; try fresh();
-                    case .P:      try show([flora_genes.preset(n) for n in flora_genes.preset_names()[0:COLS * ROWS]]);
+                    case .P:      try show(presets[0:imin(COLS * ROWS, presets.len)]);
                     case .U:      autumn = 1.0 - autumn; try show([b.genome for b in beds]);
                     case .M:      sow();
                     case .C:

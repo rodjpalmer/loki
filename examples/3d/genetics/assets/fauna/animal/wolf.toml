@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "08020871B4D959A8-28034125B2092D95-14AA0D5E636D65D9"
+
+[spec]
+name = "wolf"
+plan = "Quadruped"
+surface = "Fur"
+seed = 1
+lod = 0
+coated = false
+length = 1.35
+height = 0.85
+width = 0.42
+neck_len = 0.9
+head_size = 0.3
+snout_len = 0.72
+tail_len = 1.15
+tail_radius = 0.068
+leg_thickness = 0.056
+wingspan = 0.0
+ears = "Pointed"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = false
+elytra = false
+mane = false
+leg_pairs = 0
+spine_segments = 0
+pattern = "Dorsal"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.1
+shininess = 14.0
+
+[spec.primary]
+r = 0.4627450980392157
+g = 0.4627450980392157
+b = 0.47843137254901963
+
+[spec.secondary]
+r = 0.24313725490196078
+g = 0.24313725490196078
+b = 0.26666666666666666
+
+[spec.belly]
+r = 0.807843137254902
+g = 0.792156862745098
+b = 0.7607843137254902
+
+[spec.accent]
+r = 0.29411764705882354
+g = 0.2823529411764706
+b = 0.27450980392156865
+
+[spec.eye_color]
+r = 0.8431372549019608
+g = 0.6862745098039216
+b = 0.24313725490196078

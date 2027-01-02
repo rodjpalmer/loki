@@ -1,0 +1,70 @@
+version = 1
+
+[genetics]
+system = "std:life/fauna_genes"
+genome = "0982004DA4D4D545-283349240941A5D1-FD11042B5C243B29"
+
+[spec]
+name = "beetle"
+plan = "Arthropod"
+surface = "Chitin"
+seed = 1
+lod = 0
+coated = false
+length = 0.72
+height = 0.46
+width = 0.42
+neck_len = 0.0
+head_size = 0.0
+snout_len = 0.0
+tail_len = 0.0
+tail_radius = 0.0
+leg_thickness = 0.024
+wingspan = 0.0
+ears = "None"
+horns = "None"
+horn_size = 0.0
+front_leg_scale = 0.0
+hind_leg_scale = 0.0
+fin_scale = 0.0
+dorsal_crest = "None"
+tail_tip = "None"
+hooked_beak = false
+hooves = false
+dorsal_fin = false
+scutes = false
+mandibles = true
+elytra = true
+mane = false
+leg_pairs = 3
+spine_segments = 0
+pattern = "Dorsal"
+pattern_scale = 0.0
+pattern_contrast = 0.0
+specular = 0.68
+shininess = 80.0
+
+[spec.primary]
+r = 0.1411764705882353
+g = 0.3843137254901961
+b = 0.4627450980392157
+
+[spec.secondary]
+r = 0.08627450980392157
+g = 0.16470588235294117
+b = 0.2196078431372549
+
+[spec.belly]
+r = 0.10980392156862745
+g = 0.12549019607843137
+b = 0.14901960784313725
+
+[spec.accent]
+r = 0.18823529411764706
+g = 0.611764705882353
+b = 0.5803921568627451
+
+[spec.eye_color]
+r = 0.08627450980392157
+g = 0.06274509803921569
+b = 0.07058823529411765

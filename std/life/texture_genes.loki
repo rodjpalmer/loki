@@ -4,7 +4,7 @@
 //     math.Rng rng = math.rng(7);
 //     texture_genes.Genome g = texture_genes.random(rng);
 //     texture.Image img = texture.tile(texture_genes.recipe(g), 256);
-//     Genome child = texture_genes.breed(g, texture_genes.preset("lava"), rng);
+//     Genome child = texture_genes.breed(g, texture_genes.random(rng), rng);
 //
 // Three chromosomes of 64 bits, which can be swapped freely:
 //     structure - what it is made of (the family), its patterns, cells, cracks, layers and spots
@@ -687,47 +687,6 @@ string to_hex(Genome g) {
 
 Genome! from_hex(string s) {
     return of(try genes.from_hex(s, 3));
-}
-
-// ---------------------------------------------------------------------------
-// To begin with
-// ---------------------------------------------------------------------------
-
-string[] preset_names() {
-    return ["grass", "sand", "stone", "marble", "mud", "gravel", "sandstone", "moss", "leaves", "ice", "snow", "clay",
-            "flesh", "scales", "crystal", "bricks", "cobbles", "planks", "water", "slime", "lava"];
-}
-
-// Close to a recipe of std:art/shiny, not the same: made by hand, that has layers which no gene knows
-Genome preset(string name) {
-    match (lower(name)) {
-        case "sand":      return like(shiny.sand(), .Sand, 0, 6);
-        case "stone":     return like(shiny.stone(), .Rock, 0, 6);
-        case "marble":    return like(shiny.marble(), .Rock, 1, 6);
-        case "mud":       return like(shiny.mud(), .Soil, 0, 8);
-        case "gravel":    return like(shiny.gravel(), .Gravel, 0, 12);
-        case "sandstone": return like(shiny.sandstone(), .Strata, 0, 8, 0xC89E70);
-        case "moss":      return like(shiny.moss(), .Moss, 0, 8, 0x4F7D30);
-        case "leaves":    return like(shiny.forest_floor(), .Litter, 1, 6);
-        case "ice":       return like(shiny.ice(), .Ice, 0, 4);
-        case "snow":      return like(shiny.snow(), .Snow, 0, 6);
-        case "clay":      return like(shiny.cracked_clay(), .Crust, 0, 6);
-        case "flesh":     return like(shiny.mud(), .Flesh, 0, 6, 0xB05A50);
-        case "scales":    return like(shiny.scales(), .Scales, 0, 7);
-        case "crystal":   return like(shiny.crystal(), .Crystal, 0, 6);
-        case "bricks":    return like(shiny.bricks(), .Built, 0, 4);
-        case "cobbles":   return like(shiny.cobbles(), .Built, 4, 6);
-        case "planks":    return like(shiny.planks(), .Built, 5, 5);
-        case "water":     return like(shiny.water(), .Liquid, 1, 6);
-        case "slime":     return like(shiny.spore_slime(), .Liquid, 2, 6);
-        case "lava":
-            Decoded d = decode(like(shiny.lava(), .Liquid, 3, 6));
-            return encode(d with {
-                colour = d.colour with { harmony = 0, second_sat = 1, second_val = 0, val = 7, hue = 3, sat = 3, contrast = 2, glow_hue = 1, glow_sat = 3 },
-                surface = d.surface with { glow = 7, waves = 4 }
-            });
-        default:          return like(shiny.grass(), .Turf, 0, 8);
-    }
 }
 
 // A plain one of a family, in the colours of a recipe (or in one colour of your own)

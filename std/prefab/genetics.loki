@@ -1,0 +1,43 @@
+// Optional named genomes. The caller supplies data and handles the declared system.
+import "loki:toml";
+
+struct Genetics { string system; }
+class Preset { string name; string genome; }
+class Collection { int version; Genetics genetics; Preset[] presets; }
+
+void! fields(toml.Object object, Type type, string path) {
+    for (string name, Any value : object)
+        if (type.field(name) == null) return error(.Invalid, path + "." + name + ": unknown field");
+}
+
+Collection! read(string text, string source) {
+    Any parsed = toml.decode(text, null) catch (e) { return error("reading " + source, e); };
+    toml.Object root = toml.Object(parsed);
+    try fields(root, type_of(Collection), source);
+    if (!root.has("version") || !root.has("genetics") || !(root["genetics"] is toml.Object))
+        return error(.Invalid, source + ": version and genetics table are required");
+    toml.Object genetics = toml.Object(root["genetics"]);
+    try fields(genetics, type_of(Genetics), source + ": genetics");
+    if (!genetics.has("system") || !(genetics["system"] is string) || string(genetics["system"]) == "")
+        return error(.Invalid, source + ": genetics.system is required");
+    if (!root.has("presets") || !(root["presets"] is toml.Array))
+        return error(.Invalid, source + ": presets must be an array");
+    for (int i, Any item : toml.Array(root["presets"])) {
+        string at = source + ": presets[" + string(i) + "]";
+        if (!(item is toml.Object)) return error(.Invalid, at + " must be a table");
+        toml.Object preset = toml.Object(item);
+        try fields(preset, type_of(Preset), at);
+        if (!preset.has("name") || !preset.has("genome"))
+            return error(.Invalid, at + ": name and genome are required");
+    }
+    Collection result = Collection(toml.decode(text, type_of(Collection)) catch (e) { return error("reading " + source, e); });
+    if (result.version != 1) return error(.Invalid, source + ": unsupported version " + string(result.version));
+    if (result.presets.len == 0) return error(.Invalid, source + ": presets must not be empty");
+    for (int i, Preset preset : result.presets) {
+        if (preset.name == "" || preset.genome == "")
+            return error(.Invalid, source + ": preset name and genome must not be empty");
+        for (int j = 0; j < i; j++) if (result.presets[j].name == preset.name)
+            return error(.Invalid, source + ": duplicate preset " + preset.name);
+    }
+    return result;
+}

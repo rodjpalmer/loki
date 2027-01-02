@@ -3,7 +3,9 @@
 import "std:earth/nature";
 import "std:demo/biome";
 import "std:life/fauna";
+import "std:demo/fauna_taxa";
 import "std:life/flora_genes";
+import "std:demo/flora_taxa";
 
 biome.Site site(nature.Site facts) {
     biome.Site s = biome.Site{
@@ -26,7 +28,7 @@ biome.Site site(nature.Site facts) {
     map[string]float plants = {};
     for (nature.Observation p : facts.plants) {
         if (p.kind != "needle" && p.kind != "leaf" && p.kind != "palm" && p.kind != "shrub") continue;
-        string name = flora_genes.preset_for(p.latin) == "" ? p.family : p.latin;
+        string name = flora_taxa.preset_for(p.latin) == "" ? p.family : p.latin;
         if (name == "") continue;
         float seen = p.seen > 0.0 ? p.seen : 1.0;
         if (p.kind == "shrub") seen *= 0.25;
@@ -36,7 +38,7 @@ biome.Site site(nature.Site facts) {
     for (nature.Observation p : facts.animals) {
         string name = "";
         for (string word : [p.latin, p.genus, p.family]) {
-            name = fauna.preset_for(word);
+            name = fauna_taxa.preset_for(word);
             if (name != "") break;
         }
         if (name == "") continue;

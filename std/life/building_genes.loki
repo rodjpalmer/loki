@@ -1910,68 +1910,6 @@ string describe(Genome g) {
     return s;
 }
 
-// ---------------------------------------------------------------------------
-// Presets
-// ---------------------------------------------------------------------------
-
-string[] preset_names() {
-    return ["cottage", "farm", "chalet", "gabled_house", "villa", "chateau", "townhouse", "adobe", "longhouse", "round_hut", "teahouse", "windmill", "tavern", "bazaar",
-            "castle", "samurai_castle", "town_hall", "capitol", "palace", "cathedral", "stave_church", "onion_church", "greek_temple", "roman_temple", "egyptian_temple",
-            "mosque", "blue_mosque", "mud_mosque", "taj", "gopuram", "pagoda", "stupa", "shrine", "step_pyramid", "stone_circle", "triumphal_arch", "torii", "obelisk",
-            "skyscraper", "office", "elven_hall", "dwarven_hold", "orc_fort", "neon_tower", "ruined_abbey"];
-}
-
-// The cottage for a name that it doesn't know
-Genome preset(string name) {
-    match (lower(name)) {
-        case "farm":            return like(.Barn, .Colonial, 0, 9) with { skin = genes.encode(SKIN, SkinGenes{ .wall_paint = 7, .wall_hue = 0, .wall_sat = 2, .wall_val = 3, .light = 2 }) };
-        case "chalet":          return like(.House, .Alpine, 0, 10, 3);
-        case "gabled_house":    return like(.Shop, .Hanseatic, 0, 4, 7);
-        case "villa":           return like(.Manor, .Mediterranean, 3, 5, 2);
-        case "chateau":         return like(.Palace, .French, 0, 6, 2);
-        case "townhouse":       return like(.House, .French, 0, 5, 7);
-        case "adobe":           return like(.House, .Pueblo, 3, 8, 3);
-        case "longhouse":       return like(.House, .Nordic, 0, 13, 0);
-        case "round_hut":       return like(.Hut, .African, 7, 7, 0);
-        case "teahouse":        return like(.House, .Japanese, 0, 6, 0);
-        case "windmill":        return like(.Workshop, .Hanseatic, 6, 8, 4);
-        case "tavern":          return like(.Inn, .English, 0, 7, 3);
-        case "bazaar":          return like(.Market, .Persian, 0, 9);
-        case "castle":          return like(.Castle, .Gothic, 0, 8, 4, 5, 5);
-        case "samurai_castle":  return like(.Castle, .Japanese, 1, 8, 4, 6, 4);
-        case "town_hall":       return like(.Hall, .Hanseatic, 0, 7, 3, 3, 3);
-        case "capitol":         return like(.Palace, .Colonial, 0, 6, 3, 4, 6);
-        case "palace":          return like(.Palace, .Mughal, 0, 6, 3, 3, 4);
-        case "cathedral":       return like(.Temple, .Gothic, 5, 10, 6, 6, 7);
-        case "stave_church":    return like(.Temple, .Nordic, 0, 8, 3, 4);
-        case "onion_church":    return like(.Temple, .Russian, 0, 7, 3, 3, 5);
-        case "greek_temple":    return like(.Temple, .Greek, 0, 9, 3);
-        case "roman_temple":    return like(.Temple, .Roman, 6, 9, 3);
-        case "egyptian_temple": return like(.Temple, .Egyptian, 0, 9, 3);
-        case "mosque":          return like(.Temple, .Ottoman, 3, 8, 3, 4, 6);
-        case "blue_mosque":     return like(.Temple, .Persian, 3, 8, 3, 4, 3);
-        case "mud_mosque":      return like(.Temple, .Sahel, 0, 8, 3, 3, 6);
-        case "taj":             return like(.Temple, .Mughal, 3, 9, 3, 5, 6) with { skin = genes.encode(SKIN, SkinGenes{ .wall_paint = 1, .light = 3, .lit = 1 }) };
-        case "gopuram":         return like(.Temple, .Dravidian, 0, 8, 3, 5);
-        case "pagoda":          return like(.Temple, .Chinese, 0, 7, 3, 3, 3, 5);
-        case "stupa":           return like(.Temple, .Tibetan, 0, 8);
-        case "shrine":          return like(.Shrine, .Japanese, 0, 11);
-        case "step_pyramid":    return like(.Temple, .Maya, 0, 9, 3, 4, 3, 5);
-        case "stone_circle":    return like(.Temple, .African, 0, 9);
-        case "triumphal_arch":  return like(.Gate, .Roman, 5, 9, 3, 3, 0);
-        case "torii":           return like(.Gate, .Japanese, 0, 7);
-        case "obelisk":         return like(.Monument, .Egyptian, 0, 7, 3, 6);
-        case "skyscraper":      return like(.Tower, .Deco, 0, 9, 7, 6, 3, 6);
-        case "office":          return like(.Tower, .Modern, 0, 11, 2, 1, 3, 1);
-        case "elven_hall":      return like(.Temple, .Elven, 0, 8, 3, 5, 5);
-        case "dwarven_hold":    return like(.Castle, .Dwarven, 0, 8, 3, 2, 5);
-        case "orc_fort":        return like(.Castle, .Orcish, 0, 6, 1, 4, 5, 5);
-        case "neon_tower":      return like(.Tower, .Cyber, 0, 9, 6, 5, 3, 5);
-        case "ruined_abbey":    return like(.Temple, .Gothic, 5, 8, 4, 3, 3) with { skin = genes.encode(SKIN, SkinGenes{ .light = 1, .ruin = 6 }) };
-        default:                return like(.House, .English, 0, 5, 3);
-    }
-}
-
 // The use, the culture and the genes of the plan that show most; all others in the middle
 Genome like(Use use, Culture culture, int shape = 0, int width = 7, int floors = 3, int rise = 3, int towers = 3, int tiers = 3) {
     Decoded d = decode(plain(use, culture));
