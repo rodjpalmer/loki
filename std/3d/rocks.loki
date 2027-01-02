@@ -1,6 +1,7 @@
 // std:3d/rocks - explicit procedural rock solids for loki:csg.
 import "loki:csg";
 import "loki:math";
+import "loki:sdf";
 
 struct Spec {
     string name;
@@ -84,4 +85,53 @@ csg.Solid build(Spec spec, int seed = 1) {
     csg.Solid out = csg.shape_union_all(parts);
     for (csg.Solid part : parts) csg.free_solid(part);
     return out;
+}
+
+sdf.MeshData sdf_mesh(Spec spec, int seed = 1) {
+    if (spec.width <= 0.0 || spec.height <= 0.0 || spec.depth <= 0.0)
+        return sdf.mesh(sdf.sphere(0.001), -0.01, -0.01, -0.01, 0.01, 0.01, 0.01, 8, 0.3, 1.0);
+
+    math.Rng rng = math.rng(seed);
+    int lobes = imax(1, imin(spec.lobes, 12));
+    float rough = clamp(spec.roughness, 0.0, 1.0);
+    sdf.Field field;
+
+    for (int i = 0; i < lobes; i++) {
+        float angle = lobes == 1 ? 0.0 : TAU * float(i) / float(lobes);
+        float ring = spec.shape == "pebble" ? 0.06 : spec.shape == "crag" || spec.shape == "spire" ? 0.18 : 0.24;
+        float rr = rng.next_range(0.55, 1.0);
+        float x = cos(angle) * ring * rr * spec.width;
+        float z = sin(angle) * ring * rr * spec.depth;
+        float y = spec.shape == "pebble" ? spec.height * rng.next_range(0.40, 0.55)
+            : spec.shape == "crag" || spec.shape == "spire"
+            ? spec.height * (0.18 + 0.64 * float(i) / float(imax(1, lobes - 1)))
+            : spec.height * rng.next_range(0.40, 0.65);
+
+        float rx = spec.width * rng.next_range(0.38 - rough * 0.10, 0.50 + rough * 0.12);
+        float ry = spec.height * rng.next_range(0.20 - rough * 0.05, 0.36 + rough * 0.10);
+        float rz = spec.depth * rng.next_range(0.38 - rough * 0.10, 0.50 + rough * 0.12);
+        sdf.Field lobe = sdf.ellipsoid(rx, ry, rz)
+            |> sdf.translate(x, y, z)
+            |> sdf.rotate(rng.next_range(-12.0, 12.0) * rough,
+                           rng.next_range(-180.0, 180.0),
+                           rng.next_range(-12.0, 12.0) * rough);
+        field = i == 0 ? lobe : sdf.smooth_union(field, lobe, 0.12 + rough * 0.12);
+    }
+
+    field = sdf.displace(field, 0.035 + rough * 0.10, 5.0 + rough * 4.0, seed & 63);
+    field = spec.material == "basalt" ? field |> sdf.paint(72, 78, 82)
+        : spec.material == "stone" ? field |> sdf.paint(150, 144, 132)
+        : field |> sdf.paint(118, 108, 94);
+
+    float px = spec.width * 0.85;
+    float py = spec.height * 0.95;
+    float pz = spec.depth * 0.85;
+    sdf.MeshData mesh = sdf.mesh(field,
+        -px, -spec.height * 0.08, -pz,
+        px, py + spec.height * 0.08, pz,
+        spec.height > 4.0 ? 32 : 24,
+        0.55,
+        2.5);
+    sdf.free_field(field);
+    return mesh;
 }

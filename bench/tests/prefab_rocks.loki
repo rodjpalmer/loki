@@ -1,6 +1,7 @@
 import "loki:csg";
 import "loki:fs";
 import "loki:io";
+import "loki:sdf";
 import rocks "std:3d/rocks";
 import prefab "std:prefab/rocks";
 
@@ -13,6 +14,8 @@ string! contents(fs.Path path) {
 test "rock prefab catalog validates and builds" {
     fs.Path path = try fs.local("std/prefab/rocks/rocks.toml");
     prefab.Collection stock = try prefab.read(try contents(path), path.name);
+    fs.Path app_copy = try fs.local("examples/3d/rockery/assets/rocks.toml");
+    assert((try contents(path)) == (try contents(app_copy)), "rockery copy differs from canonical stock");
     assert(stock.version == 1);
     assert(stock.rocks.len == 4);
     rocks.Spec boulder = try prefab.find(stock, "weathered_boulder");
@@ -35,4 +38,14 @@ test "rock builders make custom shapes and reject bad prefabs" {
     bool rejected = false;
     prefab.read(bad, "bad.toml") catch (e) { rejected = true; };
     assert(rejected);
+}
+
+test "rock SDF builder produces meshes" {
+    rocks.Spec boulder = rocks.boulder("test") with { roughness = 0.6 };
+    sdf.MeshData pebble = rocks.sdf_mesh(rocks.pebble("pebble"), 12);
+    sdf.MeshData crag = rocks.sdf_mesh(rocks.crag("crag"), 13);
+    sdf.MeshData b = rocks.sdf_mesh(boulder, 14);
+    assert(pebble.vertex_count > 100 && pebble.triangle_count > 100);
+    assert(crag.vertex_count > 100 && crag.triangle_count > 100);
+    assert(b.vertex_count > 100 && b.triangle_count > 100);
 }

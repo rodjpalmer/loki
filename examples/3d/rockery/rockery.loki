@@ -1,0 +1,180 @@
+// Rockery - procedural CSG rocks from explicit specs and optional TOML prefabs.
+//
+//   loki examples/3d/rockery
+//
+//   Left/Right or drag   orbit        Wheel   zoom
+//   1                    CSG mode      2       SDF mode
+//   R                    new seed      Esc     quit
+
+import "loki:app";
+import "loki:csg";
+import "loki:math";
+import "loki:sdf";
+import "sdl:g3d";
+import "sdl:gpu";
+import "std:3d/camera3d";
+import "std:3d/rocks";
+import "std:vec3";
+import prefab "std:prefab/rocks";
+
+class RockView {
+    string name;
+    g3d.Model model;
+    g3d.Transform at;
+}
+
+Event ev = {};
+gpu.Target view;
+g3d.Mesh ground;
+g3d.Material ground_mat;
+RockView[] rock_views = [];
+prefab.Collection stock;
+float yaw = 0.0;
+float height = 5.5;
+float away = 18.0;
+int seed = 42;
+bool dragging = false;
+float moved = 0.0;
+enum RenderKind { Csg, Sdf }
+RenderKind render_kind = .Csg;
+
+g3d.Material rock_material(string name) {
+    match (name) {
+        case "basalt": return g3d.material(72, 78, 82) with { specular = 0.18, shininess = 20 };
+        case "stone": return g3d.material(150, 144, 132) with { specular = 0.12, shininess = 16 };
+        case "rock": return g3d.material(118, 108, 94) with { specular = 0.10, shininess = 14 };
+    }
+    return g3d.material(128, 128, 128);
+}
+
+g3d.Model model_of(csg.Solid solid) {
+    csg.MeshData[] parts = csg.to_parts(solid);
+    g3d.Model model = g3d.Model{
+        .parts = [g3d.ModelPart{
+            .name = part.material,
+            .mesh = g3d.mesh(part.vertices, part.indices),
+            .material = rock_material(part.material),
+        } for part in parts]
+    };
+    csg.free_solid(solid);
+    return model;
+}
+
+g3d.Model sdf_model_of(sdf.MeshData mesh) {
+    g3d.Model model = g3d.Model{
+        .parts = [g3d.ModelPart{
+            .name = "rock",
+            .mesh = g3d.mesh(mesh.vertices, mesh.indices),
+            .material = g3d.material(255, 255, 255),
+        }]
+    };
+    return model;
+}
+
+void clear_rocks() {
+    for (RockView rock : rock_views)
+        for (g3d.ModelPart part : rock.model.parts)
+            g3d.free_mesh(part.mesh);
+    rock_views = [];
+}
+
+void rebuild() {
+    clear_rocks();
+    float[] xs = [-7.5, -3.5, 0.5, 4.5];
+    float[] zs = [1.5, -2.0, 1.8, -1.2];
+    for (int i, prefab.Rock rock : stock.rocks) {
+        if (render_kind == .Csg) {
+            csg.Solid solid = rocks.build(rock.spec, seed + i * 37);
+            rock_views.push(RockView{
+                .name = rock.name,
+                .model = model_of(solid),
+                .at = g3d.Transform{ .x = xs[i], .z = zs[i], .yaw = float(i * 31) },
+            });
+        } else {
+            sdf.MeshData mesh = rocks.sdf_mesh(rock.spec, seed + i * 37);
+            rock_views.push(RockView{
+                .name = rock.name,
+                .model = sdf_model_of(mesh),
+                .at = g3d.Transform{ .x = xs[i], .z = zs[i], .yaw = float(i * 31) },
+            });
+        }
+    }
+
+    rocks.Spec custom = rocks.crag("garden_crag") with {
+        .width = 2.6,
+        .height = 4.2,
+        .depth = 2.2,
+        .roughness = 0.72,
+        .lobes = 7,
+        .material = "stone",
+    };
+    if (render_kind == .Csg) {
+        csg.Solid solid = rocks.build(custom, seed + 99);
+        rock_views.push(RockView{
+            .name = "code-built garden crag",
+            .model = model_of(solid),
+            .at = g3d.Transform{ .x = 7.8, .z = 2.0, .yaw = 23.0 },
+        });
+    } else {
+        sdf.MeshData mesh = rocks.sdf_mesh(custom, seed + 99);
+        rock_views.push(RockView{
+            .name = "code-built garden crag",
+            .model = sdf_model_of(mesh),
+            .at = g3d.Transform{ .x = 7.8, .z = 2.0, .yaw = 23.0 },
+        });
+    }
+}
+
+bool! init() {
+    try window_open_3d("Rockery", 1120, 680);
+    view = try gpu.window_target(4);
+    ground = g3d.plane(40, 40, 24);
+    ground_mat = g3d.material(86, 96, 72) with { specular = 0.03 };
+
+    string source = "rocks.toml";
+    stock = try prefab.read(try app.assets.read_text(source), source);
+    rebuild();
+    return true;
+}
+
+bool frame(float dt) {
+    while (poll_event(ev)) {
+        match (ev.type) {
+            case .Quit: return false;
+            case .MouseDown: dragging = true; moved = 0.0;
+            case .MouseUp: dragging = false;
+            case .MouseMove:
+                if (dragging) {
+                    yaw -= ev.dx * 0.006;
+                    moved += abs(ev.dx) + abs(ev.dy);
+                }
+            case .MouseWheel: away = clamp(away - ev.y * 1.2, 8.0, 32.0);
+            case .KeyDown:
+                match (ev.key) {
+                    case .Escape: return false;
+                    case .R: seed = seed + 1; rebuild();
+                    case .Num1: render_kind = .Csg; rebuild();
+                    case .Num2: render_kind = .Sdf; rebuild();
+                    case .Left: yaw -= 0.12;
+                    case .Right: yaw += 0.12;
+                    default:;
+                }
+        }
+    }
+
+    g3d.Camera cam = camera3d.orbit(vec3.of(0, 1.5, 0), yaw, away, height).camera() with { fov = 38 };
+    g3d.begin(view, cam, 170, 190, 205);
+    g3d.ambient(185, 190, 205, 0.48);
+    g3d.sun(-0.65, -1.0, -0.45, 255, 244, 220, 1.8);
+
+    g3d.draw(ground, g3d.Transform{ .y = -0.8 }, ground_mat);
+    for (RockView rock : rock_views)
+        g3d.draw_model(rock.model, rock.at);
+    g3d.end();
+
+    int w = window_width();
+    int h = window_height();
+    draw_texture(view.texture, 0, 0, w, h);
+    present();
+    return true;
+}
